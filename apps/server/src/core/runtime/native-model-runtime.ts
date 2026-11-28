@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { isAbsolute } from "node:path";
 import { ModelRuntime, type CreateModelRuntimeOptions } from "@earendil-works/pi-coding-agent";
 import { bundledTransportPatched } from "./transport-gate.js";
-import { nativeCatalogStore } from "./pi-boundary.js";
+import { catalogStore } from "./models-store.js";
 import { ProviderError } from "./provider-errors.js";
 import type { Api, Model, Context, ModelsApiStreamOptions, ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 
@@ -34,8 +34,7 @@ export async function nativeModelRuntime(options: CreateModelRuntimeOptions & { 
     const runtime = await ModelRuntime.create({
       ...options,
       modelsStore:
-        options.modelsStore ??
-        (!options.modelsPath && options.modelsStorePath ? await nativeCatalogStore(options.modelsStorePath) : undefined),
+        options.modelsStore ?? (!options.modelsPath && options.modelsStorePath ? catalogStore(options.modelsStorePath) : undefined),
       refreshOnCreate: false,
       allowModelNetwork: false,
     });
