@@ -98,11 +98,15 @@ export class Visit {
   /** The page, taken to an address. */
   async open(url: string, size?: Size): Promise<Page> {
     const page = await this.ready(size);
+    // Loading a page is use: the browser is not at rest until it is done.
+    clearTimeout(this.idle);
     try {
       await page.goto(url, { waitUntil: "load", timeout: NAVIGATION_MS });
     } catch (error) {
       const why = error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error);
       throw new Error(`Could not open ${url}: ${why.replace(/^page\.goto: /, "").replace(/ at http.*$/, "")}`);
+    } finally {
+      this.rest();
     }
     return page;
   }
@@ -141,9 +145,15 @@ export class Visit {
       return await this.started(size);
     } finally {
       // The clock starts when the browser is there, so a slow start is not mistaken for no use.
-      this.idle = setTimeout(() => void this.close(), this.idleMs);
-      this.idle.unref();
+      this.rest();
     }
+  }
+
+  /** The browser is at rest from now: left unused for long enough, it closes. */
+  private rest(): void {
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => void this.close(), this.idleMs);
+    this.idle.unref();
   }
 
   private async started(size?: Size): Promise<Page> {

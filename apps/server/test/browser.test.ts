@@ -352,10 +352,11 @@ describe("the browser tools, with this machine's browser", () => {
   });
 
   live("an unused browser closes, and the next use starts a clean one", async () => {
-    const visit = new Visit(launch, 150);
+    // At rest long enough for a slow machine to run the line after opening; the clock starts once the page has loaded.
+    const visit = new Visit(launch, 1500);
     const page = await visit.open(origin);
     await page.evaluate("localStorage.setItem('kept', 'yes')");
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     await assert.rejects(visit.showing(), /No page is open/);
     const again = await visit.open(origin);
     assert.equal(await again.evaluate("localStorage.getItem('kept')"), null);
