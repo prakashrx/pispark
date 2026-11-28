@@ -5,6 +5,8 @@ name: Release
 # Each holds pispark-<version>-<os>-<arch>.tar.gz for Windows x64, Linux x64 and Linux arm64, and
 # SHA256SUMS. PiSpark's launcher and the install scripts read these (docs/install.md).
 # What a release says is docs/releases/<package version>.md, written with each change (docs/releasing.md).
+# Rehearsal: a pull request that changes how releases are made or what goes in them builds every
+# archive and collects them as publishing would, without signing or publishing anything.
 on:
   push:
     tags: ["v*.*.*"]
@@ -12,18 +14,27 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release.mjs
+      - package.json
+      - package-lock.json
+      - apps/*/package.json
+      - apps/launcher/**
 
 # Each job asks for what it needs; only publishing writes.
 permissions:
   contents: read
 
 concurrency:
-  group: release
-  cancel-in-progress: false
+  # Releases one at a time; a rehearsal only waits for its own pull request's last push.
+  group: ${{ github.event_name == 'pull_request' && format('rehearsal-{0}', github.event.number) || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   version:
-    if: github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -48,7 +59,12 @@ jobs:
             if gh release view "v$base" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "v$base is already released; raise the version in package.json so builds of main are newer."; exit 1
             fi
-            version="$base-main.${{ github.run_number }}"
+            # A rehearsal is named for its pull request, so it can't be mistaken for a build of main.
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              version="$base-pr.${{ github.event.number }}"
+            else
+              version="$base-main.${{ github.run_number }}"
+            fi
             channel=latest
           fi
           # A release says what is new: its notes are written with the changes, before it is built.
@@ -87,7 +103,31 @@ jobs:
           path: release/*.tar.gz
           if-no-files-found: error
 
+  # A pull request's rehearsal: the archives collected and checked as publishing would, nothing written.
+  rehearse:
+    if: github.event_name == 'pull_request'
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+      - name: Archives and checksums
+        working-directory: release
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          for platform in win-x64 linux-x64 linux-arm64; do
+            archive="pispark-$VERSION-$platform.tar.gz"
+            [ -s "$archive" ] || { echo "$archive is missing"; exit 1; }
+            tar -tzf "$archive" | grep -q '/release.json$' || { echo "$archive has no release.json"; exit 1; }
+          done
+          sha256sum *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS
+
   publish:
+    if: github.event_name != 'pull_request'
     needs: [version, build]
     runs-on: ubuntu-24.04
     permissions:

@@ -16,7 +16,7 @@ An install follows one channel ([install](install.md)): Stable sees only Stable 
 ## Merging to main
 
 1. The change comes with its notes: lines added to `docs/releases/<version>.md` for the version in `package.json` (see [Release notes](#release-notes)).
-2. CI (`.github/workflows/ci.yml`) runs the checks, the tests, the build, the smoke run and the browser suite.
+2. CI (`.github/workflows/ci.yml`) runs the checks, the tests, the build, the smoke run and the browser suite. A pull request that changes how releases are made or what goes in them (the release workflow or script, package files, the launcher) also rehearses the release: `<version>-pr.<number>` is built for every platform and its archives collected and checked as publishing would, with nothing signed or published.
 3. After the merge, when CI passes on main, `.github/workflows/release.yml` builds the archives for Windows x64, Linux x64 and Linux arm64 and publishes a Latest prerelease, `<version>-main.<run>`, whose text is the notes file. It keeps the newest 10 builds of main and deletes older ones.
 
 Nothing else is needed: a Latest install offers the new build on its About page.

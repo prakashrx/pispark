@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node dev.mjs --dev",
     "check": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx --test --test-force-exit --test-timeout=120000 test/*.test.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js"
   },
