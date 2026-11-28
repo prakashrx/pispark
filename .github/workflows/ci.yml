@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its run still going; every commit to main runs to the end (releases follow it).
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.event.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     name: Verify (${{ matrix.os }})
@@ -18,24 +23,36 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.23.4"
           cache: npm
       # Install scripts are how a poisoned package runs code: none run here (docs/development.md).
-      - run: npm ci --ignore-scripts
+      - id: install
+        run: npm ci --ignore-scripts
       - run: npm audit signatures
-      - run: npm run check
-      - run: npm test
-      - run: npm run build
-      - run: npm run smoke
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser -w @pispark/web
+      # Once installed, every check runs even when one before it failed, so a red run lists every problem at once.
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run check:format
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run check --workspaces
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+      - id: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run smoke
+      - id: browsers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npx playwright install --with-deps chromium
+      - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        run: npm run test:browser -w @pispark/web
         env:
           PISPARK_TEST_PRODUCTION: '1'
           PISPARK_TEST_RESULTS: ${{ runner.temp }}/pispark-browser-results
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: browser-results-${{ matrix.os }}

@@ -27,7 +27,7 @@ The root dev command starts both workspaces and stops the other when either exit
 | `npm run smoke` | `make smoke` | Check built entry, API, HTML, JS/CSS and favicon over HTTP |
 | `npm start` | `make start` | Serve the production build |
 
-Make is optional. All npm scripts work in Windows PowerShell/cmd as well as Unix shells. CI runs install, check, test, build, HTTP smoke and the production Chromium suite on Ubuntu and Windows using Node 22.23.4. The pinned SDK requires Node 22.19.0+, but PiSpark startup also requires patched bundled undici on every supported major. SDK-compatible patches are not necessarily supported hosts.
+Make is optional. All npm scripts work in Windows PowerShell/cmd as well as Unix shells. CI runs install, check, test, build, HTTP smoke and the production Chromium suite on Ubuntu and Windows using Node 22.23.4. Once installed, every step runs even after one before it failed, so a red run lists every problem at once; a new push to a pull request cancels its run still going. A failing server or launcher test ends the run with its name rather than leaving it waiting (`--test-force-exit`, 2 minutes per test at most). `npm run build` fails when the web app would ship two copies of one package (`apps/web/vite.config.ts` lists the few Mermaid needs). The pinned SDK requires Node 22.19.0+, but PiSpark startup also requires patched bundled undici on every supported major. SDK-compatible patches are not necessarily supported hosts.
 
 ## Configuration
 
@@ -100,8 +100,9 @@ Dependencies are a way in, so they are kept few and installed carefully:
 - **Locked:** `package-lock.json` is committed, and CI installs exactly it (`npm ci`).
 - **No install scripts:** CI and release builds install with `--ignore-scripts`, the usual way a poisoned package runs code. Nothing PiSpark needs depends on them (esbuild finds its binary through its platform package).
 - **Signatures:** `npm audit signatures` checks every package against the registry's signatures before anything is built.
-- **Updates wait:** Dependabot proposes updates as one grouped pull request a week for npm and one for GitHub Actions, never for a version less than 7 days old (`.github/dependabot.yml`). Most poisoned releases are found and pulled within days. Nothing merges itself.
+- **Updates wait:** Dependabot proposes updates as grouped pull requests once a week (npm, Pi on its own, GitHub Actions), never for a version less than 7 days old, and skips the majors that are migrations of their own (`.github/dependabot.yml`). Most poisoned releases are found and pulled within days. Nothing merges itself.
 - **Actions pinned:** every GitHub Action is used at a full commit SHA, with its version beside it, so a moved tag can't change what runs. Workflows read the repository only; the release's publish job alone can write.
+- **Checked from a clean install:** a dependency change counts as tested only from a fresh `npm ci` (delete every `node_modules` first): a copy left from an earlier install can hide a package npm placed where nothing finds it. CI always starts clean.
 - **Releases attested:** each release archive gets a signed build provenance attestation (Sigstore). `gh attestation verify <archive> --repo prakashrx/pispark` checks it came from this repository's release workflow.
 
 ## Dependency findings

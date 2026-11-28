@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx --test --test-force-exit --test-timeout=120000 test/*.test.ts",
     "build": "node build.mjs"
   },
   "devDependencies": {
