@@ -87,6 +87,8 @@ export class Visit {
   private page?: Page;
   private idle?: NodeJS.Timeout;
   private noticed: string[] = [];
+  /** Told when the browser has closed, however that came about. */
+  onClose?: () => void;
 
   constructor(
     private readonly start: () => Promise<Browser> = launch,
@@ -126,9 +128,11 @@ export class Visit {
   }
 
   private forget(): void {
+    const open = !!this.page;
     this.browser = undefined;
     this.page = undefined;
     this.noticed = [];
+    if (open) this.onClose?.();
   }
 
   private async ready(size?: Size): Promise<Page> {
@@ -154,14 +158,22 @@ export class Visit {
 
   private watched(page: Page): Page {
     const note = (line: string) => this.noticed.length < MAX_PROBLEMS && this.noticed.push(short(line));
-    page.on("console", (message) => message.type() === "error" && note(`console: ${message.text()}`));
+    // A request that failed is told once, with its address, by the two handlers below; a browser asks for a favicon unbidden.
+    page.on(
+      "console",
+      (message) =>
+        message.type() === "error" && !message.text().startsWith("Failed to load resource") && note(`console: ${message.text()}`),
+    );
     page.on("pageerror", (error) => note(`error: ${error.message}`));
     page.on("requestfailed", (request) =>
       note(`failed: ${request.method()} ${request.url()} (${request.failure()?.errorText ?? "no answer"})`),
     );
     page.on(
       "response",
-      (response) => response.status() >= 400 && note(`${response.status()}: ${response.request().method()} ${response.url()}`),
+      (response) =>
+        response.status() >= 400 &&
+        !response.url().endsWith("/favicon.ico") &&
+        note(`${response.status()}: ${response.request().method()} ${response.url()}`),
     );
     return page;
   }

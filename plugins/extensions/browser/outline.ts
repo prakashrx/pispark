@@ -47,6 +47,12 @@ export function find(outline: string, words: string, max = 20): { text: string; 
   };
 }
 
+/** What an outline calls the element with a reference: `button "Save"`. */
+export function named(outline: string, ref: string): string | undefined {
+  const line = outline.split("\n").find((each) => each.includes(`[ref=${ref}]`));
+  return line ? /^\s*- '?([a-z]+(?: "[^"]*")?)/.exec(line)?.[1] : undefined;
+}
+
 /**
  * What is in one outline and not the other: `+` for what appeared, `-` for what went, and where the
  * focus is when it moved. Empty when nothing changed. Focus is said once, not as two changed lines.

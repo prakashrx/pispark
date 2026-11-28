@@ -21,6 +21,12 @@ It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, th
 - **A picture** is sent only when asked for, and only to a model that takes images. PiSpark shows it in the tool's card.
 - **A large page** is not forced into the conversation. The outline has a budget of 6 KiB; one that does not fit is saved whole in the session's folder and the reply says where.
 
+## The Browser view
+
+While a page is open, the session offers a view called **Browser** (an ordinary `session.view` with the extension's own Svelte component). It shows the page live, its address and its size. Each thing the agent did is kept as a step, up to thirty: what it did, the page afterwards, a mark where it pointed, and what the page reported. Step back through them, or return to live. You can switch the page between phone, tablet and desktop, and close the browser. The view goes when the browser closes.
+
+The mark is drawn in the view only; the agent's own pictures never carry it. The pictures are files in the extension's folder for the session (`extensions/browser/` in the session's folder), removed when the browser closes.
+
 ## What it keeps and reaches
 
 - One browser and one page per session. It starts on first use and closes when the session ends or after fifteen minutes unused. Each start is a clean profile held in memory: no sign-ins, nothing saved, downloads off.

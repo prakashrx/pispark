@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { reason } from "../../../plugins/extensions/browser/act.js";
+import { reason, told } from "../../../plugins/extensions/browser/act.js";
 import browser from "../../../plugins/extensions/browser/index.js";
-import { changed, find, fit } from "../../../plugins/extensions/browser/outline.js";
+import { changed, find, fit, named } from "../../../plugins/extensions/browser/outline.js";
 import { Visit, address, launch, sizeOf } from "../../../plugins/extensions/browser/visit.js";
 
 const OUTLINE = [
@@ -115,6 +115,31 @@ const PAGE = `<!doctype html><title>Orders</title>
 <script>console.error("boom from the page")</script>`;
 const LONG = `<!doctype html><title>Long</title><ul>${Array.from({ length: 600 }, (_, n) => `<li><a href="/item/${n}">Item number ${n}</a></li>`).join("")}</ul>`;
 
+interface Offer {
+  point: string;
+  key: string;
+  component?: URL;
+  files?: string;
+  props?: {
+    url: string;
+    size: { width: number };
+    frame: number;
+    steps: { n: number; what: string; at?: { x: number; y: number }; problems: string[] }[];
+  };
+  calls?: Record<string, (data: unknown) => Promise<unknown>>;
+}
+
+test("a step is told as a person would say it", () => {
+  assert.equal(named(OUTLINE, "e9"), 'button "Save"');
+  assert.equal(named(`- 'link "Agent: Default" [ref=e4]':`, "e4"), 'link "Agent: Default"');
+  assert.equal(named(OUTLINE, "e99"), undefined);
+  assert.equal(told({ action: "click", target: "e9" }, OUTLINE), 'Clicked button "Save"');
+  assert.equal(told({ action: "click", target: "#save" }, OUTLINE), "Clicked #save");
+  assert.equal(told({ action: "press", value: "Enter" }, OUTLINE), "Pressed Enter");
+  assert.equal(told({ action: "wait", value: "Saved", gone: true }, OUTLINE), 'Waited for "Saved" to go');
+  assert.equal(told({ action: "scroll" }, OUTLINE), "Scrolled down");
+});
+
 /** The tools as a session would have them, over a fake Pi. */
 function session(dir: string, images = true) {
   type Result = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] };
@@ -123,7 +148,14 @@ function session(dir: string, images = true) {
     { execute(id: string, input: object, signal: AbortSignal | undefined, update: undefined, ctx: object): Promise<Result> }
   >();
   let end: (() => Promise<void>) | undefined;
+  const offers: Offer[] = [];
   const pi = {
+    events: {
+      emit(channel: string, offer: Offer) {
+        assert.equal(channel, "pispark:view");
+        offers.push(offer);
+      },
+    },
     on(event: string, handler: () => Promise<void>) {
       assert.equal(event, "session_shutdown");
       end = handler;
@@ -136,6 +168,8 @@ function session(dir: string, images = true) {
   const ctx = { model: { input: images ? ["text", "image"] : ["text"] }, sessionManager: { getSessionDir: () => dir } };
   return {
     names: [...tools.keys()],
+    /** What the session's "Browser" view was last offered as; without a component it was withdrawn. */
+    view: () => offers.at(-1),
     end: () => end?.(),
     async run(name: "open" | "look" | "act", input: object, signal?: AbortSignal) {
       const result = await tools.get(`browser_${name}`)!.execute("call", input, signal, undefined, ctx);
@@ -189,6 +223,7 @@ describe("the browser tools, with this machine's browser", () => {
 
   live("three tools, and nothing is open until one is used", async () => {
     assert.deepEqual(tools.names, ["browser_open", "browser_look", "browser_act"]);
+    assert.equal(tools.view(), undefined, "no view is offered before a page is open");
     await assert.rejects(tools.run("look", {}), /No page is open\. Open one with browser_open\./);
     await assert.rejects(tools.run("open", { url: "file:///etc/passwd" }), /Only web addresses|web address/);
   });
@@ -216,6 +251,33 @@ describe("the browser tools, with this machine's browser", () => {
       (await tools.run("act", { action: "hover", target: ref(outline, /button "Save"/) })).text,
       /^Nothing changed in the outline\.$/,
     );
+  });
+
+  live("the Browser view shows the page live and keeps each step, with where the agent pointed", async () => {
+    const view = tools.view();
+    assert.ok(view?.component && existsSync(view.component), "the view's component is a file of the extension");
+    assert.deepEqual([view.point, view.key, view.files], ["session.view", "browser", join(dir, "extensions", "browser")]);
+    assert.equal(view.props?.size.width, 390);
+    assert.deepEqual(
+      view.props?.steps.map((step) => step.what),
+      [`Opened ${origin}/`, 'Filled textbox "Name"', 'Clicked button "Save"', 'Clicked button "Delete"', 'Hovered over button "Save"'],
+    );
+    const [opened, , saved] = view.props!.steps;
+    assert.deepEqual(opened?.problems, ["console: boom from the page"]);
+    assert.ok(saved?.at && saved.at.x > 0 && saved.at.x < 390 && saved.at.y > 0, "a click is kept with where it landed");
+    const files = readdirSync(view.files!);
+    for (const step of view.props!.steps) assert.ok(files.includes(`step-${step.n}.jpg`), `step ${step.n} has its picture`);
+    assert.ok(view.props!.frame > 0 && files.includes(`page-${view.props!.frame}.jpg`), "the newest live picture is there");
+
+    await view.calls!.size!("desktop");
+    assert.match((await tools.run("look", {})).text, /Size: 1280×800 \(desktop\)/);
+    assert.equal(tools.view()?.props?.size.width, 1280, "the view is told the new size");
+    const before = tools.view()!.props!.frame;
+    await tools.run("act", { action: "run", value: "document.body.style.background = 'teal'" });
+    for (let waited = 0; tools.view()!.props!.frame === before && waited < 3000; waited += 100)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(tools.view()!.props!.frame > before, "live pictures keep coming at the new size");
+    await view.calls!.size!("phone");
   });
 
   live("an action that cannot work fails and says why", async () => {
@@ -277,8 +339,16 @@ describe("the browser tools, with this machine's browser", () => {
     const waiting = tools.run("act", { action: "wait", value: "words that never come" }, stop.signal);
     stop.abort();
     await assert.rejects(waiting, /^Error: Stopped\.$/);
+    const folder = tools.view()!.files!;
     await tools.end();
     await assert.rejects(tools.run("look", {}), /No page is open/);
+    assert.deepEqual(tools.view(), { point: "session.view", key: "browser" }, "the view goes when the browser closes");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(
+      readdirSync(folder).filter((file) => file.endsWith(".jpg")),
+      [],
+      "and its pictures with it",
+    );
   });
 
   live("an unused browser closes, and the next use starts a clean one", async () => {

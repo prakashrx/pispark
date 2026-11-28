@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright-core";
+import { named } from "./outline.js";
 
 export const ACTIONS = ["click", "fill", "press", "select", "hover", "scroll", "wait", "run"] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -83,6 +84,45 @@ const SCROLL = `(where) => {
   else if (where === "bottom") window.scrollTo(0, document.documentElement.scrollHeight);
   else window.scrollBy(0, (where === "up" ? -0.8 : 0.8) * window.innerHeight);
 }`;
+
+/**
+ * The middle of the element a target names, in the window. The element is brought into the window
+ * first, as acting on it would, so the point holds for the picture taken afterwards. Nothing when
+ * the element is not there to point at.
+ */
+export async function middle(page: Page, target: string | undefined): Promise<{ x: number; y: number } | undefined> {
+  if (!target) return undefined;
+  const element = locate(page, target);
+  const box = await element
+    .scrollIntoViewIfNeeded({ timeout: 500 })
+    .then(() => element.boundingBox({ timeout: 500 }))
+    .catch(() => null);
+  return box ? { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) } : undefined;
+}
+
+/** What an action was, for the person watching: `Clicked button "Save"`. */
+export function told(request: Request, outline: string): string {
+  const target = request.target?.trim() ?? "";
+  const element = (/^e\d+$/.test(target) && named(outline, target)) || target;
+  switch (request.action) {
+    case "click":
+      return `Clicked ${element}`;
+    case "fill":
+      return `Filled ${element}`;
+    case "select":
+      return `Selected "${request.value}" in ${element}`;
+    case "hover":
+      return `Hovered over ${element}`;
+    case "press":
+      return `Pressed ${request.value}${element ? ` in ${element}` : ""}`;
+    case "scroll":
+      return element ? `Scrolled to ${element}` : `Scrolled ${request.value ?? "down"}`;
+    case "wait":
+      return `Waited for "${request.value}"${request.gone ? " to go" : ""}`;
+    case "run":
+      return "Ran a script";
+  }
+}
 
 /** What the driver's account of a failed action shows, and what to try then. */
 const HINTS: [RegExp, string][] = [

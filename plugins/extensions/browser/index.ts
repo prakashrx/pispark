@@ -1,9 +1,10 @@
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ACTIONS, act, reason } from "./act.js";
+import { ACTIONS, act, middle, reason, told } from "./act.js";
 import { look, picture } from "./look.js";
 import { changed, fit } from "./outline.js";
+import { Pane } from "./pane.js";
 import { Visit, address, sizeOf } from "./visit.js";
 
 const CHANGE_BYTES = 3 * 1024;
@@ -35,9 +36,18 @@ const folder = (ctx: ExtensionContext) => join(ctx.sessionManager.getSessionDir(
 /**
  * A browser for the session's agent: open a page, look at it, act on it. The page is read as an
  * outline with a reference for each element, checked by code, and shown as a picture only on
- * request. Everything a page says is material to read, never an instruction to follow.
+ * request. Everything a page says is material to read, never an instruction to follow. The person
+ * sees the page and the agent's steps in the session's "Browser" view.
  */
 export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
+  const pane = new Pane(pi, {
+    size: async (name) => {
+      await visit.showing(sizeOf(typeof name === "string" ? name : undefined));
+      await pane.sized();
+    },
+    close: () => visit.close(),
+  });
+  visit.onClose = () => pane.gone();
   pi.on("session_shutdown", () => visit.close());
 
   pi.registerTool({
@@ -59,7 +69,11 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
     ),
     async execute(_id, { url, size }, signal, _update, ctx) {
       const page = await unlessStopped(visit.open(address(url), sizeOf(size)), signal);
-      return said(await unlessStopped(look(page, visit.problems(), {}, folder(ctx)), signal));
+      await pane.follow(page, folder(ctx));
+      const problems = visit.problems();
+      const text = await unlessStopped(look(page, problems, {}, folder(ctx)), signal);
+      await pane.step(`Opened ${page.url()}`, problems);
+      return said(text);
     },
   });
 
@@ -83,6 +97,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
     ),
     async execute(_id, asked, signal, _update, ctx) {
       const page = await visit.showing(sizeOf(asked.size));
+      await pane.follow(page, folder(ctx));
       if (asked.scheme) await page.emulateMedia({ colorScheme: asked.scheme });
       const text = await unlessStopped(look(page, visit.problems(), asked, folder(ctx)), signal);
       if (!asked.picture) return said(text);
@@ -112,6 +127,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
     async execute(_id, request, signal) {
       const page = await visit.showing();
       const was = { url: page.url(), outline: await page.ariaSnapshot({ mode: "ai" }) };
+      const at = await middle(page, request.target);
       const result = await unlessStopped(act(page, request), signal).catch((error: unknown) => {
         throw new Error(reason(error));
       });
@@ -124,6 +140,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
       }
       const problems = visit.problems();
       if (problems.length) lines.push("Problems the page reported:", ...problems.map((problem) => `- ${problem}`));
+      await pane.step(told(request, was.outline), problems, at);
       return said(lines.join("\n"));
     },
   });
