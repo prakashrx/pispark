@@ -12,7 +12,7 @@ import { fork, spawn } from "node:child_process";
 import { once } from "node:events";
 import { SessionRuntime, RuntimeError } from "../src/core/runtime/session-runtime.js";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { assertPiBoundary } from "../src/core/runtime/pi-boundary.js";
+import { PINNED_PI, assertPiBoundary } from "../src/core/runtime/pi-boundary.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { addControlledExtension, selectLocal, testHome } from "./fixtures/home.js";
 import { sessionItems, sessionNotices, sessionText, inFlight } from "./fixtures/session.js";
@@ -217,7 +217,7 @@ test("SessionRuntime: errors are safe, missing model/auth/resources rejected, in
       hasCode("invalid-input"),
     );
     assert.throws(() => assertPiBoundary("0.85.0", () => {}), hasCode("sdk-version"));
-    assert.throws(() => assertPiBoundary("1.5.2", undefined), hasCode("sdk-version"));
+    assert.throws(() => assertPiBoundary(PINNED_PI, undefined), hasCode("sdk-version"));
     const wrongModel = new SessionRuntime({
       ...f.configuration,
       fixedModel: { ...f.configuration.fixedModel!, id: "not-allowed" },
