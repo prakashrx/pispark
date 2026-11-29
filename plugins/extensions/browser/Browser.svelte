@@ -1,7 +1,7 @@
 <script lang="ts">
   /** The page a session's agent has open: live, or as it was after one of the agent's steps. */
   type Size = { width: number; height: number };
-  type Step = { n: number; what: string; url: string; size: Size; at?: { x: number; y: number }; problems: string[] };
+  type Step = { n: number; picture: number; what: string; url: string; size: Size; at?: { x: number; y: number }; problems: string[] };
   type Host = {
     call: (name: string, data?: unknown) => Promise<unknown>;
     file: (path: string) => string;
@@ -33,7 +33,7 @@
   const step = $derived(at < 0 ? undefined : steps[at]);
   const shown = $derived(step?.size ?? size);
   const address = $derived(step?.url ?? url);
-  const picture = $derived(step ? host.file(`step-${step.n}.jpg`) : frame ? host.file(`page-${frame}.jpg`) : undefined);
+  const picture = $derived(step ? host.file(`step-${step.picture}.jpg`) : frame ? host.file(`page-${frame}.jpg`) : undefined);
 
   /** Earlier or later than what shows. Past the last step is the live page. */
   function move(by: number) {

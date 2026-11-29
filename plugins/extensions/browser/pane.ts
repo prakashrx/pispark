@@ -16,6 +16,8 @@ export interface Point {
 /** One thing the agent did, as the person sees it: what, where on the page, and what the page said. */
 export interface Step {
   n: number;
+  /** The step whose picture shows the page after this one: its own, or an earlier one's when nothing looked different. */
+  picture: number;
   what: string;
   url: string;
   size: Size;
@@ -39,6 +41,8 @@ export class Pane {
   private taken = 0;
   private frame = 0;
   private latest?: Buffer;
+  /** The newest step's picture, to tell whether the next one looks any different. */
+  private shown?: Buffer;
   private writing?: NodeJS.Timeout;
   /** The size the live pictures are taken at. */
   private cast?: Size;
@@ -50,12 +54,12 @@ export class Pane {
     private readonly calls: Record<string, Call>,
   ) {}
 
-  /** Shows this page, and follows it as it changes. */
+  /** Shows this page, and follows it as it changes. A tab the page opened carries on the same steps. */
   async follow(page: Page, folder: string): Promise<void> {
     if (this.page !== page) {
+      await this.page?.screencast.stop().catch(() => {});
       this.page = page;
       this.folder = folder;
-      this.steps = [];
       this.cast = undefined;
       await mkdir(folder, { recursive: true });
     }
@@ -75,22 +79,33 @@ export class Pane {
     this.offer();
   }
 
-  /** Something the agent did, kept with a picture of the page afterwards. */
-  async step(what: string, problems: string[], at?: Point): Promise<void> {
+  /**
+   * Something done to the page, kept with a picture of the page afterwards. With `always` off it is
+   * a step only when the page looks different (a wait, a script). A picture the same as the last
+   * one is not stored again.
+   */
+  async step(what: string, problems: string[], at?: Point, always = true): Promise<void> {
     const page = this.page;
     if (!page) return;
-    const n = ++this.taken;
     const picture = await page.screenshot({ type: "jpeg", quality: 60, scale: "css" }).catch(() => undefined);
-    if (!picture || !(await this.keep(page, `step-${n}.jpg`, picture))) return;
+    if (!picture) return;
+    const last = this.steps.at(-1);
+    const same = !!last && !!this.shown?.equals(picture);
+    if (same && !always) return;
+    const n = ++this.taken;
+    if (!same && !(await this.keep(page, `step-${n}.jpg`, picture))) return;
+    this.shown = picture;
     this.steps.push({
       n,
+      picture: same ? last.picture : n,
       what,
       url: page.url(),
       size: page.viewportSize() ?? SIZES.desktop,
       ...(at ? { at } : {}),
       problems: problems.slice(0, MAX_PROBLEMS),
     });
-    for (const old of this.steps.splice(0, Math.max(0, this.steps.length - MAX_STEPS))) this.drop(`step-${old.n}.jpg`);
+    for (const old of this.steps.splice(0, Math.max(0, this.steps.length - MAX_STEPS)))
+      if (!this.steps.some((step) => step.picture === old.picture)) this.drop(`step-${old.picture}.jpg`);
     this.offer();
   }
 
@@ -101,9 +116,10 @@ export class Pane {
     this.cast = undefined;
     clearTimeout(this.writing);
     this.writing = undefined;
-    for (const step of this.steps) this.drop(`step-${step.n}.jpg`);
+    for (const step of this.steps) this.drop(`step-${step.picture}.jpg`);
     this.drop(`page-${this.frame}.jpg`);
     this.steps = [];
+    this.shown = undefined;
     this.pi.events.emit("pispark:view", { point: "session.view", key: "browser" });
   }
 

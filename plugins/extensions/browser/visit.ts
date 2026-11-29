@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type Dialog, type Page, type Request } from "playwright-core";
 
 export interface Size {
   width: number;
@@ -16,6 +16,23 @@ export const SIZES = {
 const NAVIGATION_MS = 30_000;
 const IDLE_MS = 15 * 60_000;
 const MAX_PROBLEMS = 20;
+/** A page is settled when nothing has loaded or changed for this long. */
+const QUIET_MS = 150;
+/** A page that never goes quiet (it streams, polls or animates) is read anyway after this long. */
+const SETTLE_MS = 3_000;
+/** A request still open after this long is a stream, not something loading. */
+const STREAM_MS = 2_000;
+
+/** Resolves once the document has not changed for `quiet` ms, or after `limit` ms. Runs in the page, so it is text (see `LAYOUT` in look.ts). */
+const UNCHANGED = `([quiet, limit]) => new Promise((done) => {
+  let timer;
+  const end = () => { watching.disconnect(); done(); };
+  const again = () => { clearTimeout(timer); timer = setTimeout(end, quiet); };
+  const watching = new MutationObserver(again);
+  watching.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  again();
+  setTimeout(end, limit);
+})`;
 
 /** A size by its name, or as `1024x768`. */
 export function sizeOf(text: string | undefined): Size | undefined {
@@ -80,13 +97,20 @@ const short = (text: string) => (text.length > 300 ? `${text.slice(0, 299)}…` 
 /**
  * One browser and one page for a session. The browser starts on first use and closes when the
  * session ends or after a while unused; the next use starts it again. Each start is a clean profile
- * held in memory, so nothing is kept between starts.
+ * held in memory, so nothing is kept between starts. A tab the page opens becomes the page, and
+ * closing it brings the one before back.
  */
 export class Visit {
   private browser?: Browser;
-  private page?: Page;
+  /** The page and the tabs it opened, the one in use last. */
+  private pages: Page[] = [];
   private idle?: NodeJS.Timeout;
   private noticed: string[] = [];
+  private dialogs: string[] = [];
+  /** What is still loading, and since when. */
+  private loading = new Map<Request, number>();
+  /** How the next dialog is answered; without it an alert is closed and a question is declined. */
+  answer?: "accept" | "dismiss";
   /** Told when the browser has closed, however that came about. */
   onClose?: () => void;
 
@@ -117,11 +141,44 @@ export class Visit {
     return this.ready(size);
   }
 
+  private get page(): Page | undefined {
+    return this.pages.at(-1);
+  }
+
   /** What the page has complained of since this was last asked: console errors, failed requests and error answers. */
   problems(): string[] {
     const noticed = this.noticed;
     this.noticed = [];
     return noticed;
+  }
+
+  /** The dialogs the page has shown since this was last asked, each with how it was answered. */
+  asked(): string[] {
+    const dialogs = this.dialogs;
+    this.dialogs = [];
+    return dialogs;
+  }
+
+  /**
+   * Waits until the page has stopped loading and changing, so it is read as a person would see it.
+   * False when it was still busy at the limit: a page that streams, polls or animates never stops.
+   */
+  async settle(): Promise<boolean> {
+    const end = Date.now() + SETTLE_MS;
+    const left = () => Math.max(0, end - Date.now());
+    const busy = () => [...this.loading.values()].some((since) => Date.now() - since < STREAM_MS);
+    for (;;) {
+      const page = this.page;
+      if (!page) return true;
+      const was = busy();
+      // A page on its way somewhere else has no document to watch: wait for the next one.
+      await page
+        .waitForLoadState("load", { timeout: left() })
+        .then(() => page.evaluate(`(${UNCHANGED})(${JSON.stringify([QUIET_MS, left()])})`))
+        .catch(() => {});
+      if (!was && !busy() && page === this.page) return true;
+      if (!left()) return false;
+    }
   }
 
   async close(): Promise<void> {
@@ -134,8 +191,10 @@ export class Visit {
   private forget(): void {
     const open = !!this.page;
     this.browser = undefined;
-    this.page = undefined;
+    this.pages = [];
     this.noticed = [];
+    this.dialogs = [];
+    this.loading.clear();
     if (open) this.onClose?.();
   }
 
@@ -161,13 +220,32 @@ export class Visit {
       const browser = (this.browser = await this.start());
       browser.on("disconnected", () => this.browser === browser && this.forget());
       const context = await browser.newContext({ viewport: size ?? SIZES.desktop, acceptDownloads: false, serviceWorkers: "block" });
-      this.page = this.watched(await context.newPage());
+      // A tab the page opens is where its work went on: it becomes the page.
+      context.on("page", (opened) => this.watched(opened));
+      this.watched(await context.newPage());
     } else if (size) await this.page.setViewportSize(size);
-    return this.page;
+    return this.page!;
   }
 
-  private watched(page: Page): Page {
+  private watched(page: Page): void {
+    if (this.pages.includes(page)) return;
+    // A tab the page opened starts at the size the browser began with: it takes the size the page has now.
+    const size = this.page?.viewportSize();
+    if (size) void page.setViewportSize(size).catch(() => {});
+    this.pages.push(page);
+    page.on("close", () => {
+      this.pages = this.pages.filter((each) => each !== page);
+      // The last one gone is the browser done with.
+      if (!this.pages.length && this.browser) void this.close();
+    });
+    page.on("dialog", (dialog) => void this.answered(dialog));
     const note = (line: string) => this.noticed.length < MAX_PROBLEMS && this.noticed.push(short(line));
+    page.on("request", (request) => {
+      // A new page starts here: what the one before complained of is not this one's.
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) this.noticed = [];
+      if (!["eventsource", "websocket"].includes(request.resourceType())) this.loading.set(request, Date.now());
+    });
+    page.on("requestfinished", (request) => this.loading.delete(request));
     // A request that failed is told once, with its address, by the two handlers below; a browser asks for a favicon unbidden.
     page.on(
       "console",
@@ -175,9 +253,12 @@ export class Visit {
         message.type() === "error" && !message.text().startsWith("Failed to load resource") && note(`console: ${message.text()}`),
     );
     page.on("pageerror", (error) => note(`error: ${error.message}`));
-    page.on("requestfailed", (request) =>
-      note(`failed: ${request.method()} ${request.url()} (${request.failure()?.errorText ?? "no answer"})`),
-    );
+    page.on("requestfailed", (request) => {
+      this.loading.delete(request);
+      const why = request.failure()?.errorText ?? "no answer";
+      // A request the page itself gave up, as when it leaves, is not a failure.
+      if (why !== "net::ERR_ABORTED") note(`failed: ${request.method()} ${request.url()} (${why})`);
+    });
     page.on(
       "response",
       (response) =>
@@ -185,6 +266,12 @@ export class Visit {
         !response.url().endsWith("/favicon.ico") &&
         note(`${response.status()}: ${response.request().method()} ${response.url()}`),
     );
-    return page;
+  }
+
+  /** A dialog stops the page until it is answered, so it is answered at once and told afterwards. */
+  private async answered(dialog: Dialog): Promise<void> {
+    const accept = this.answer ? this.answer === "accept" : dialog.type() === "alert";
+    this.dialogs.push(`${dialog.type()} "${short(dialog.message())}": ${accept ? "accepted" : "declined"}`);
+    await (accept ? dialog.accept() : dialog.dismiss()).catch(() => {});
   }
 }
