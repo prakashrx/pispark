@@ -27,7 +27,8 @@ type Call = (data: unknown) => Promise<unknown>;
 
 /**
  * The session's "Browser" view: the page its agent has open, live, and the steps the agent took.
- * It is offered while a page is open and withdrawn when the browser closes. Pictures travel as
+ * It is offered while a page is open and withdrawn when the browser closes. A page needs room, so
+ * the view asks for half the screen, and it asks to be shown the first time a page opens. Pictures travel as
  * files in the extension's folder for the session, because a view's props are small; the props say
  * which file is the newest. Terminal Pi has no listener for the offer, so there this does nothing.
  */
@@ -41,6 +42,8 @@ export class Pane {
   private writing?: NodeJS.Timeout;
   /** The size the live pictures are taken at. */
   private cast?: Size;
+  /** The view asked to be shown once; after that the person opens it when they want it. */
+  private asked = false;
 
   constructor(
     private readonly pi: ExtensionAPI,
@@ -140,10 +143,14 @@ export class Pane {
   private offer(): void {
     const page = this.page;
     if (!page) return;
+    const first = !this.asked;
+    this.asked = true;
     this.pi.events.emit("pispark:view", {
       point: "session.view",
       key: "browser",
       title: "Browser",
+      wide: true,
+      ...(first ? { attention: true } : {}),
       component: new URL("./Browser.svelte", import.meta.url),
       files: this.folder,
       props: { url: page.url(), size: page.viewportSize() ?? SIZES.desktop, frame: this.frame, steps: this.steps },

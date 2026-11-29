@@ -57,6 +57,8 @@
   const compact = $derived(layout.size === "compact");
   /** The view has the whole width, not a column beside the conversation. */
   let wide = $state(false);
+  /** The bar of the panel or screen a view shows in, for the view's own controls. */
+  let viewBar = $state<HTMLElement>();
   // An app's session opens on its home view, at full width, once. After that the address says what shows.
   let homeShown = false;
   $effect(() => {
@@ -140,9 +142,9 @@
 {#snippet detailsMenu()}{#if detailsActions.length}<Menu label="Details actions" items={detailsActions} />{/if}{/snippet}
 
 {#if compact && view}
-  <Screen title={view.title ?? view.key} back={{ name: "session", id: session.id }} flush scroll={false}>
+  <Screen title={view.title ?? view.key} back={{ name: "session", id: session.id }} flush scroll={false} bind:bar={viewBar}>
     {#snippet notices()}<SessionNotices />{/snippet}
-    <SessionView {view} />
+    <SessionView {view} bar={viewBar} />
   </Screen>
 {:else if compact && panelRoute}
   <Screen
@@ -169,7 +171,9 @@
     <SidePanel
       title={view.title ?? view.key}
       flush
-      over={!layout.panelFits}
+      wide={view.wide}
+      bind:bar={viewBar}
+      over={!(view.wide ? layout.wideFits : layout.panelFits)}
       expanded={wide}
       wantsFocus={focusView}
       onfocused={() => (focusView = false)}
@@ -179,7 +183,7 @@
       onclose={closeView}
       closeLabel={`Close ${view.title ?? view.key}`}
     >
-      <SessionView {view} />
+      <SessionView {view} bar={viewBar} />
     </SidePanel>
   {:else if side}
     <SidePanel

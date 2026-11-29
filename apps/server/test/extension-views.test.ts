@@ -297,6 +297,22 @@ test("session.view takes offers: a key and a title each, six at most, requests t
     await offer({ key: "a", title: "First again" });
     await eventually(() => badges().join() === ",");
 
+    // A view may ask for half the screen instead of a column; only a view does.
+    const wide = () =>
+      runtime
+        .session(session.id)
+        .extensions.views.filter((v) => v.point === "session.view")
+        .map((v) => v.wide);
+    await offer({ key: "b", title: "Second", wide: true });
+    await eventually(() => wide()[1] === true);
+    assert.deepEqual(wide(), [undefined, true]);
+    await offer({ key: "b", title: "Second", wide: "yes" });
+    await eventually(() => refused("wide must be true or false") === 1);
+    await emit({ point: "session.input.below", wide: true });
+    await eventually(() => refused("session.input.below takes no wide: only a view does") === 1);
+    await offer({ key: "b", title: "Second" });
+    await eventually(() => wide()[1] === undefined);
+
     // Each request to be shown counts once; an update that does not ask leaves the count.
     await offer({ key: "b", title: "Second", attention: true });
     await offer({ key: "b", title: "Second", attention: true });

@@ -11,6 +11,12 @@ export const PANEL_MIN = 360;
 export const PANEL_MAX = 480;
 const PANEL_KEY = "pispark.panel-width";
 const clampPanel = (value: number) => Math.round(Math.min(PANEL_MAX, Math.max(PANEL_MIN, value)));
+/** A wide panel (a page, a preview) takes a share of the room beside the sidebar: half unless the person drags it. */
+const SHARE = 0.5;
+const SHARE_KEY = "pispark.panel-share";
+/** What the screen beside a panel keeps: 30 rem. */
+const SCREEN_MIN = 480;
+const SIDEBAR = 272;
 
 /**
  * How the window is laid out: its size class, and where the sidebar is. Expanded keeps the
@@ -27,6 +33,8 @@ class Layout {
   width = $state(1440);
   /** The side panel's width where it sits beside the screen. */
   panelWidth = $state(PANEL);
+  /** A wide panel's share of the room beside the sidebar. */
+  panelShare = $state(SHARE);
 
   constructor() {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -41,6 +49,8 @@ class Layout {
     try {
       const saved = Number(localStorage.getItem(PANEL_KEY));
       if (saved) this.panelWidth = clampPanel(saved);
+      const share = Number(localStorage.getItem(SHARE_KEY));
+      if (share > 0 && share < 1) this.panelShare = share;
     } catch {
       /* The default width when browser storage is unavailable. */
     }
@@ -61,8 +71,32 @@ class Layout {
    * and landscape tablets. Otherwise it lays over the screen.
    */
   get panelFits(): boolean {
-    const sidebar = this.sidebarShown ? 272 : 0;
-    return this.size !== "compact" && this.width - sidebar - this.panelWidth >= 480;
+    return this.size !== "compact" && this.room - this.panelWidth >= SCREEN_MIN;
+  }
+  /** The room beside the sidebar: the screen's, and a side panel's when one shows. */
+  private get room(): number {
+    return this.width - (this.sidebarShown ? SIDEBAR : 0);
+  }
+  /** The widest a wide panel gets: the screen beside it keeps its 30 rem. */
+  get wideMax(): number {
+    return Math.max(PANEL_MIN, this.room - SCREEN_MIN);
+  }
+  /** A wide panel's width: its share of the room, within what fits. */
+  get wideWidth(): number {
+    return Math.round(Math.min(this.wideMax, Math.max(PANEL_MIN, this.room * this.panelShare)));
+  }
+  /** A wide panel sits beside the screen when both keep their least width. */
+  get wideFits(): boolean {
+    return this.size !== "compact" && this.room >= PANEL_MIN + SCREEN_MIN;
+  }
+  /** The person resized a wide panel; its share of the room is remembered, so it follows the window. */
+  resizeWide(width: number) {
+    this.panelShare = Math.min(this.wideMax, Math.max(PANEL_MIN, width)) / this.room;
+    try {
+      localStorage.setItem(SHARE_KEY, this.panelShare.toFixed(3));
+    } catch {
+      /* Kept for this visit only. */
+    }
   }
   /** The person resized the side panel; the width is remembered. */
   resizePanel(width: number) {

@@ -226,5 +226,23 @@ test("an extension offers whole views of the session: the person switches, the c
   await expect(reply).toBeVisible();
   await expect(page.getByRole("main")).toBeFocused();
 
+  // A view that asks for room gets about half of it, and its own controls sit in the panel's bar,
+  // where they work, in place of the title and of Back.
+  const wide = page.getByRole("complementary", { name: "Second page" });
+  await views.getByRole("link", { name: "Second page" }).click();
+  await expect(area.getByRole("heading", { name: "Second page" })).toBeVisible();
+  expect((await wide.boundingBox())!.width).toBeGreaterThan(480);
+  const tool = wide.locator("header").getByRole("button", { name: "Second tool" });
+  await tool.click();
+  await expect(area.getByText("Tool used 1")).toBeVisible();
+  await expect(wide.getByRole("button", { name: "Back to Details" })).toBeHidden();
+  await expect(reply).toBeVisible();
+  // On a phone the same controls are in the screen's top bar.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".topbar").getByRole("button", { name: "Second tool" })).toBeVisible();
+  expect(await fits()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(wide).toBeVisible();
+
   expect(errors).toEqual([]);
 });

@@ -54,6 +54,7 @@ const LAYOUT = `(small) => {
   };
 }`;
 
+const NOTHING = "nothing found";
 const quoted = (names: string[]) => names.map((name) => `"${name}"`).join(", ");
 
 function checks(found: Layout): string {
@@ -62,7 +63,13 @@ function checks(found: Layout): string {
     found.small.length ? `tap targets under ${SMALL_TARGET} px: ${quoted(found.small)}` : "",
     found.clipped.length ? `text cut off: ${quoted(found.clipped)}` : "",
   ].filter(Boolean);
-  return lines.length ? lines.join("; ") : "nothing found";
+  return lines.length ? lines.join("; ") : NOTHING;
+}
+
+/** How many layout faults a reading of the page names. */
+export function faults(reading: string): number {
+  const found = /^Layout checks: (.*)$/m.exec(reading)?.[1];
+  return !found || found === NOTHING ? 0 : found.split("; ").length;
 }
 
 /**

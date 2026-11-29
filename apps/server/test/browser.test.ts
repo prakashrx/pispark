@@ -118,6 +118,8 @@ const LONG = `<!doctype html><title>Long</title><ul>${Array.from({ length: 600 }
 interface Offer {
   point: string;
   key: string;
+  wide?: boolean;
+  attention?: boolean;
   component?: URL;
   files?: string;
   props?: {
@@ -147,30 +149,35 @@ function session(dir: string, images = true) {
     string,
     { execute(id: string, input: object, signal: AbortSignal | undefined, update: undefined, ctx: object): Promise<Result> }
   >();
-  let end: (() => Promise<void>) | undefined;
+  const heard = new Map<string, () => Promise<void> | void>();
+  /** Every offer of the "Browser" view, oldest first, and what the extension draws in the conversation. */
   const offers: Offer[] = [];
+  const drawn: Offer[] = [];
   const pi = {
     events: {
       emit(channel: string, offer: Offer) {
         assert.equal(channel, "pispark:view");
-        offers.push(offer);
+        (offer.point === "session.view" ? offers : drawn).push(offer);
       },
     },
-    on(event: string, handler: () => Promise<void>) {
-      assert.equal(event, "session_shutdown");
-      end = handler;
+    on(event: string, handler: () => Promise<void> | void) {
+      assert.ok(["session_start", "session_shutdown"].includes(event), event);
+      heard.set(event, handler);
     },
     registerTool(tool: NonNullable<ReturnType<typeof tools.get>> & { name: string }) {
       tools.set(tool.name, tool);
     },
   } as unknown as ExtensionAPI;
   browser(pi);
+  void heard.get("session_start")?.();
   const ctx = { model: { input: images ? ["text", "image"] : ["text"] }, sessionManager: { getSessionDir: () => dir } };
   return {
     names: [...tools.keys()],
     /** What the session's "Browser" view was last offered as; without a component it was withdrawn. */
     view: () => offers.at(-1),
-    end: () => end?.(),
+    offers,
+    drawn,
+    end: () => heard.get("session_shutdown")?.(),
     async run(name: "open" | "look" | "act", input: object, signal?: AbortSignal) {
       const result = await tools.get(`browser_${name}`)!.execute("call", input, signal, undefined, ctx);
       const text = result.content.find((part) => part.type === "text");
@@ -224,6 +231,11 @@ describe("the browser tools, with this machine's browser", () => {
   live("three tools, and nothing is open until one is used", async () => {
     assert.deepEqual(tools.names, ["browser_open", "browser_look", "browser_act"]);
     assert.equal(tools.view(), undefined, "no view is offered before a page is open");
+    assert.deepEqual(
+      tools.drawn.map((each) => [each.point, !!each.component && existsSync(each.component)]),
+      [["item.tool:browser_open", true]],
+      "a page the agent opens is drawn in the conversation by the extension's own component",
+    );
     await assert.rejects(tools.run("look", {}), /No page is open\. Open one with browser_open\./);
     await assert.rejects(tools.run("open", { url: "file:///etc/passwd" }), /Only web addresses|web address/);
   });
@@ -257,6 +269,15 @@ describe("the browser tools, with this machine's browser", () => {
     const view = tools.view();
     assert.ok(view?.component && existsSync(view.component), "the view's component is a file of the extension");
     assert.deepEqual([view.point, view.key, view.files], ["session.view", "browser", join(dir, "extensions", "browser")]);
+    assert.ok(
+      tools.offers.every((offer) => offer.wide === true),
+      "a page needs room: the view asks for half the screen",
+    );
+    assert.deepEqual(
+      tools.offers.map((offer) => offer.attention ?? false).filter(Boolean),
+      [true],
+      "the view asks to be shown once, when the first page opens",
+    );
     assert.equal(view.props?.size.width, 390);
     assert.deepEqual(
       view.props?.steps.map((step) => step.what),
