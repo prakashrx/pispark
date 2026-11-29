@@ -1,26 +1,36 @@
 <script lang="ts">
-  /** The page a session's agent has open: live, or as it was after one of the agent's steps. */
+  /**
+   * The page a session's browser has open: live, asleep, or as it was after one of the steps taken
+   * on it. Live, the person can use it (click, type, scroll) and point at something to talk about.
+   */
   type Size = { width: number; height: number };
-  type Step = { n: number; picture: number; what: string; url: string; size: Size; at?: { x: number; y: number }; problems: string[] };
+  type Spot = { x: number; y: number };
+  type Step = { n: number; picture: number; what: string; url: string; size: Size; at?: Spot; problems: string[] };
+  type Pointed = { name: string; words: string; box: { x: number; y: number; width: number; height: number } };
   type Host = {
     call: (name: string, data?: unknown) => Promise<unknown>;
     file: (path: string) => string;
     /** Puts an element in the bar of the panel or screen this view is shown in. */
     bar?: (node: HTMLElement) => void;
   };
+  type Session = { draft: string; setDraft: (text: string) => void };
   let {
     url = "",
     size = { width: 1280, height: 800 },
     frame = 0,
     steps = [],
+    asleep = false,
     host,
-  }: { url?: string; size?: Size; frame?: number; steps?: Step[]; host: Host } = $props();
+    session,
+  }: { url?: string; size?: Size; frame?: number; steps?: Step[]; asleep?: boolean; host: Host; session: Session } = $props();
 
   const SIZES = [
     ["phone", "Phone", 390],
     ["tablet", "Tablet", 768],
     ["desktop", "Desktop", 1280],
   ] as const;
+  /** The keys sent to the page besides letters. Tab and Escape stay with PiSpark. */
+  const KEYS = ["Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"];
   // svelte-ignore state_referenced_locally
   const bar = host.bar ?? (() => {});
 
@@ -28,12 +38,46 @@
   let chosen = $state<number | undefined>();
   let busy = $state(false);
   let error = $state<string | undefined>();
+  /** What the person is typing into the address, until they send it or leave it. */
+  let going = $state<string | undefined>();
+  let pointing = $state(false);
+  let pointed = $state<Pointed | undefined>();
+  /** A question the page asked of the person's click, and where the click was: they may say yes. */
+  let asked = $state<{ what: string; at: Spot } | undefined>();
+  /** The newest step, for a moment after it happened: its mark shows on the live page. */
+  let fresh = $state<number | undefined>();
+  let sheet = $state<HTMLElement>();
+  let keys = $state<HTMLInputElement>();
 
   const at = $derived(steps.findIndex((step) => step.n === chosen));
   const step = $derived(at < 0 ? undefined : steps[at]);
+  const last = $derived(steps.at(-1));
   const shown = $derived(step?.size ?? size);
   const address = $derived(step?.url ?? url);
   const picture = $derived(step ? host.file(`step-${step.picture}.jpg`) : frame ? host.file(`page-${frame}.jpg`) : undefined);
+  /** The page can be used: it is the live one and the browser is awake. */
+  const live = $derived(!step && !asleep);
+  const mark = $derived(step ? step.at : fresh !== undefined && fresh === last?.n ? last.at : undefined);
+
+  // The view is on screen: the browser stays awake, and the agent can be told someone is watching.
+  $effect(() => {
+    const say = () => document.visibilityState === "visible" && void host.call("watching").catch(() => {});
+    say();
+    const timer = setInterval(say, 60_000);
+    return () => clearInterval(timer);
+  });
+  $effect(() => {
+    fresh = last?.n;
+    const timer = setTimeout(() => (fresh = undefined), 1500);
+    return () => clearTimeout(timer);
+  });
+
+  // The box around what was pointed at is for a moment: the page moves on under it.
+  $effect(() => {
+    if (!pointed) return;
+    const timer = setTimeout(() => (pointed = undefined), 4000);
+    return () => clearTimeout(timer);
+  });
 
   /** Earlier or later than what shows. Past the last step is the live page. */
   function move(by: number) {
@@ -46,11 +90,114 @@
     error = undefined;
     try {
       await host.call(name, data);
+      chosen = undefined;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
       busy = false;
     }
+  }
+
+  /** What the person does on the page goes to it in the order it was done. */
+  let sent = Promise.resolve();
+  function send(name: string, data: unknown) {
+    sent = sent
+      .then(() => host.call(name, data))
+      .then(
+        () => void (error = undefined),
+        (e) => void (error = e instanceof Error ? e.message : String(e)),
+      );
+  }
+
+  /** Where on the page a pointer is, in the page's own pixels. */
+  function spot(event: MouseEvent): Spot {
+    const box = sheet!.getBoundingClientRect();
+    return { x: ((event.clientX - box.left) / box.width) * shown.width, y: ((event.clientY - box.top) / box.height) * shown.height };
+  }
+
+  /** Scrolling is sent a few times a second, however fast the wheel or the finger moves. */
+  let owed = 0;
+  let scrolling: ReturnType<typeof setTimeout> | undefined;
+  function scroll(where: Spot, by: number) {
+    owed += by;
+    scrolling ??= setTimeout(() => {
+      scrolling = undefined;
+      send("scroll", { ...where, by: owed });
+      owed = 0;
+    }, 80);
+  }
+
+  /** A press that moves is a drag, which scrolls; one that stays put is a click, or a pick while pointing. */
+  let press: { y: number; dragged: boolean } | undefined;
+  function down(event: PointerEvent) {
+    if (!live) return;
+    press = { y: event.clientY, dragged: false };
+    sheet!.setPointerCapture(event.pointerId);
+  }
+  function drag(event: PointerEvent) {
+    if (!press || pointing) return;
+    const by = press.y - event.clientY;
+    if (!press.dragged && Math.abs(by) < 8) return;
+    press = { y: event.clientY, dragged: true };
+    scroll(spot(event), (by / sheet!.getBoundingClientRect().height) * shown.height);
+  }
+  function up(event: PointerEvent) {
+    const was = press;
+    press = undefined;
+    if (!was || was.dragged) return;
+    if (pointing) return void pick(spot(event));
+    keys?.focus({ preventScroll: true });
+    click(spot(event));
+  }
+  /** A click on the page. If the page asks a question of it, the person is asked instead of the page being told yes. */
+  function click(where: Spot, accept = false) {
+    asked = undefined;
+    sent = sent
+      .then(() => host.call("click", { ...where, accept }))
+      .then(
+        (told) => {
+          const [first] = (told as { asked?: string[] } | undefined)?.asked ?? [];
+          if (first) asked = { what: first.replace(/^\w+ /, "").replace(/: declined$/, ""), at: where };
+        },
+        (e) => void (error = e instanceof Error ? e.message : String(e)),
+      );
+  }
+
+  /** Letters typed in quick succession go to the page together; a key such as Enter goes after them. */
+  let typed = "";
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  function flush() {
+    clearTimeout(typing);
+    typing = undefined;
+    if (typed) send("type", typed);
+    typed = "";
+  }
+  function letters() {
+    typed += keys!.value;
+    keys!.value = "";
+    typing ??= setTimeout(flush, 250);
+  }
+  function key(event: KeyboardEvent) {
+    if (!KEYS.includes(event.key)) return;
+    event.preventDefault();
+    flush();
+    send("press", event.key);
+  }
+
+  /** The person points at something: it is outlined, and words for it are added to their reply. */
+  async function pick(where: Spot) {
+    error = undefined;
+    try {
+      pointed = (await host.call("point", where)) as Pointed;
+      session.setDraft(`${session.draft ? `${session.draft.trimEnd()} ` : ""}${pointed.words} `);
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+  function point() {
+    pointing = !pointing;
+    pointed = undefined;
+    chosen = undefined;
   }
 </script>
 
@@ -64,11 +211,16 @@
     stroke-linejoin="round"
     aria-hidden="true"
   >
-    {#if name === "reload"}<path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+    {#if name === "back"}<path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    {:else if name === "reload"}<path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+    {:else if name === "point"}<path d="m4 4 6.5 16 2.3-6.7L19.5 11Z" /><path d="m13 13 6 6" />
+    {:else if name === "outside"}<path d="M14 4h6v6" /><path d="M20 4 10 14" /><path
+        d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
+      />
     {:else if name === "phone"}<rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18h2" />
     {:else if name === "tablet"}<rect x="4" y="2.5" width="16" height="19" rx="2" /><path d="M11 18h2" />
     {:else if name === "desktop"}<rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 21h8M12 17v4" />
-    {:else if name === "stop"}<path d="M12 3v9" /><path d="M6.3 6.8a8 8 0 1 0 11.4 0" />
+    {:else if name === "sleep"}<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />
     {:else if name === "earlier"}<path d="m15 18-6-6 6-6" />
     {:else if name === "later"}<path d="m9 18 6-6-6-6" />
     {/if}
@@ -77,41 +229,103 @@
 
 <div class="browser">
   <div class="bar" use:bar>
+    <button type="button" aria-label="Back a page" title="Back a page" disabled={busy} onclick={() => ask("back")}>
+      {@render icon("back")}
+    </button>
     <button type="button" aria-label="Reload" title="Reload" disabled={busy} onclick={() => ask("reload")}>
       {@render icon("reload")}
     </button>
-    <p class="address" title={address}>{address.replace(/^https?:\/\//, "")}</p>
-    <div class="sizes" role="group" aria-label="Page size">
-      {#each SIZES as [key, label, width] (key)}
-        <button
-          type="button"
-          aria-label={label}
-          title={`${label} · ${width} px wide`}
-          aria-pressed={size.width === width}
-          disabled={busy}
-          onclick={() => ask("size", key)}
-        >
-          {@render icon(key)}
-        </button>
-      {/each}
-    </div>
-    <button type="button" aria-label="Stop the browser" title="Stop the browser" disabled={busy} onclick={() => ask("close")}>
-      {@render icon("stop")}
+    <form
+      class="address"
+      onsubmit={(event) => {
+        event.preventDefault();
+        if (going?.trim()) void ask("go", going.trim()).then(() => (going = undefined));
+      }}
+    >
+      <input
+        type="text"
+        inputmode="url"
+        autocapitalize="off"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="Address"
+        title={address}
+        value={going ?? address.replace(/^https?:\/\//, "")}
+        oninput={(event) => (going = event.currentTarget.value)}
+        onblur={() => (going = undefined)}
+      />
+    </form>
+    <button
+      type="button"
+      aria-label="Point at something"
+      title="Point at something to add it to your reply"
+      aria-pressed={pointing}
+      disabled={!live}
+      onclick={point}
+    >
+      {@render icon("point")}
     </button>
+    <a class="tap" href={address} target="_blank" rel="noreferrer" aria-label="Open in my own browser" title="Open in my own browser">
+      {@render icon("outside")}
+    </a>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   <div class="stage">
     {#if picture}
-      <div class="page" style:--w={shown.width} style:--h={shown.height}>
-        <img src={picture} alt={step ? `The page after this step: ${step.what}` : "The page as it is now"} />
-        {#if step?.at}
+      <!-- The page takes a pointer as a page does; the keyboard reaches it through the field inside. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="page"
+        class:live
+        class:pointing
+        class:asleep
+        style:--w={shown.width}
+        style:--h={shown.height}
+        bind:this={sheet}
+        onpointerdown={down}
+        onpointermove={drag}
+        onpointerup={up}
+        onpointercancel={() => (press = undefined)}
+        onwheel={(event) => live && !pointing && scroll(spot(event), event.deltaY)}
+      >
+        <img
+          src={picture}
+          alt={step ? `The page after this step: ${step.what}` : asleep ? "The page as it last was" : "The page as it is now"}
+          draggable="false"
+        />
+        {#if mark}
           <span
             class="mark"
-            style:left={`${(step.at.x / shown.width) * 100}%`}
-            style:top={`${(step.at.y / shown.height) * 100}%`}
+            class:fresh={!step}
+            style:left={`${(mark.x / shown.width) * 100}%`}
+            style:top={`${(mark.y / shown.height) * 100}%`}
             aria-hidden="true"
           ></span>
+        {/if}
+        {#if pointed && live}
+          <span
+            class="pointed"
+            style:left={`${(pointed.box.x / shown.width) * 100}%`}
+            style:top={`${(pointed.box.y / shown.height) * 100}%`}
+            style:width={`${(pointed.box.width / shown.width) * 100}%`}
+            style:height={`${(pointed.box.height / shown.height) * 100}%`}
+            aria-hidden="true"
+          ></span>
+        {/if}
+        {#if live && !pointing}
+          <input
+            class="keys"
+            aria-label="Type into the page"
+            autocapitalize="off"
+            autocomplete="off"
+            bind:this={keys}
+            oninput={letters}
+            onkeydown={key}
+          />
+        {/if}
+        {#if asleep && !step}
+          <button type="button" class="wake words" disabled={busy} onclick={() => ask("wake")}>Wake the browser</button>
         {/if}
       </div>
     {:else}
@@ -126,9 +340,32 @@
   {/if}
   <div class="status">
     <p class="where" role="status">
-      {#if step}Step {at + 1} of {steps.length} · {step.what}{:else}<span class="live" aria-hidden="true"></span>Live{/if}
+      {#if step}Step {at + 1} of {steps.length} · {step.what}
+      {:else if asked}The page asked: {asked.what}
+      {:else if pointed}Added to your reply: {pointed.name}
+      {:else if pointing}Tap what you mean
+      {:else if asleep}<span class="dot" aria-hidden="true"></span>Asleep
+      {:else}<span class="dot live" aria-hidden="true"></span>Live{/if}
     </p>
     {#if step}<button type="button" class="words" onclick={() => (chosen = undefined)}>Back to live</button>{/if}
+    {#if asked && !step}
+      <button type="button" class="words" onclick={() => click(asked!.at, true)}>Yes</button>
+      <button type="button" class="words" onclick={() => (asked = undefined)}>No</button>
+    {/if}
+    <div class="sizes" role="group" aria-label="Page size">
+      {#each SIZES as [key, label, width] (key)}
+        <button
+          type="button"
+          aria-label={label}
+          title={`${label} · ${width} px wide`}
+          aria-pressed={size.width === width}
+          disabled={busy}
+          onclick={() => ask("size", key)}
+        >
+          {@render icon(key)}
+        </button>
+      {/each}
+    </div>
     {#if steps.length}
       <button type="button" aria-label="Earlier step" title="Earlier step" disabled={at === 0} onclick={() => move(-1)}>
         {@render icon("earlier")}
@@ -137,6 +374,15 @@
         {@render icon("later")}
       </button>
     {/if}
+    <button
+      type="button"
+      aria-label="Put the browser to sleep"
+      title="Put the browser to sleep: it frees its memory and wakes when it is used"
+      disabled={busy || asleep}
+      onclick={() => ask("sleep")}
+    >
+      {@render icon("sleep")}
+    </button>
   </div>
 </div>
 
@@ -175,19 +421,29 @@
     flex: 1 1 6rem;
     min-width: 0;
     margin: 0 0.25rem;
+  }
+  .address input {
+    width: 100%;
+    box-sizing: border-box;
     padding: 0.25rem 0.625rem;
+    border: 0;
     border-radius: var(--radius-md);
     background: var(--muted);
     color: var(--muted-foreground);
-    white-space: nowrap;
-    overflow: hidden;
+    font: inherit;
     text-overflow: ellipsis;
+  }
+  .address input:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+    color: var(--foreground);
   }
   .sizes {
     display: flex;
     gap: 0.125rem;
   }
-  button {
+  button,
+  .tap {
     display: grid;
     place-items: center;
     flex: none;
@@ -201,11 +457,13 @@
     font: inherit;
     cursor: pointer;
   }
-  button svg {
+  button svg,
+  .tap svg {
     width: 1rem;
     height: 1rem;
   }
-  button:hover:not(:disabled) {
+  button:hover:not(:disabled),
+  .tap:hover {
     background: var(--accent);
     color: var(--foreground);
   }
@@ -217,7 +475,8 @@
     opacity: 0.45;
     cursor: default;
   }
-  button:focus-visible {
+  button:focus-visible,
+  .tap:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 1px;
   }
@@ -248,12 +507,29 @@
       0 0 0 1px var(--border),
       0 1px 4px rgb(0 0 0 / 0.1);
   }
+  /* A finger on the live page scrolls the page, not the panel around it. */
+  .page.live {
+    touch-action: none;
+    cursor: default;
+  }
+  .page.pointing {
+    cursor: crosshair;
+  }
+  .page:focus-within {
+    box-shadow:
+      0 0 0 2px var(--ring),
+      0 1px 4px rgb(0 0 0 / 0.1);
+  }
   img {
     display: block;
     width: 100%;
     height: 100%;
+    user-select: none;
   }
-  /* Where the agent pointed, shown to the person only: a ring with a dot, so it does not rest on colour. */
+  .page.asleep img {
+    opacity: 0.55;
+  }
+  /* Where the page was pointed at, shown to the person only: a ring with a dot, so it does not rest on colour. */
   .mark {
     position: absolute;
     width: 1.5rem;
@@ -264,6 +540,56 @@
     background: radial-gradient(var(--accent-fill) 0 2px, transparent 3px);
     box-shadow: 0 0 0 2px #fff;
     pointer-events: none;
+  }
+  .mark.fresh {
+    animation: browser-mark 1.5s ease-out forwards;
+  }
+  @keyframes browser-mark {
+    60% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  /* What the person pointed at: a box around it. */
+  .pointed {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid var(--accent-fill);
+    border-radius: 3px;
+    box-shadow: 0 0 0 2px #fff;
+    pointer-events: none;
+  }
+  /* Takes the keyboard for the page without being seen; 16 px so a phone does not zoom in on it. */
+  .keys {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    font-size: 16px;
+    pointer-events: none;
+  }
+  .wake {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    height: 2rem;
+    padding: 0 0.875rem;
+    background: var(--background);
+    color: var(--foreground);
+    font-size: var(--text-sm);
+    box-shadow:
+      0 0 0 1px var(--border),
+      0 2px 8px rgb(0 0 0 / 0.15);
+  }
+  .wake:hover:not(:disabled) {
+    background: var(--background);
   }
   .status {
     flex: none;
@@ -287,11 +613,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .live {
+  /* Live is a filled dot and asleep a hollow one, beside the word. */
+  .dot {
     flex: none;
+    box-sizing: border-box;
     width: 0.5rem;
     height: 0.5rem;
+    border: 1.5px solid var(--muted-foreground);
     border-radius: 50%;
+  }
+  .dot.live {
+    border-color: var(--success, #15803d);
     background: var(--success, #15803d);
   }
   .quiet {
@@ -317,12 +649,22 @@
   }
   /* Fingers need more than a pointer does, whatever the panel's width. */
   @media (pointer: coarse) {
-    button {
+    button,
+    .tap {
       width: 2.75rem;
       height: 2.75rem;
     }
     button.words {
       width: auto;
+    }
+    .address input {
+      padding: 0.5rem 0.625rem;
+      font-size: 16px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mark.fresh {
+      animation: none;
     }
   }
 </style>

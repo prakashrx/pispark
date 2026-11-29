@@ -95,10 +95,10 @@ export async function launch(): Promise<Browser> {
 const short = (text: string) => (text.length > 300 ? `${text.slice(0, 299)}…` : text);
 
 /**
- * One browser and one page for a session. The browser starts on first use and closes when the
- * session ends or after a while unused; the next use starts it again. Each start is a clean profile
- * held in memory, so nothing is kept between starts. A tab the page opens becomes the page, and
- * closing it brings the one before back.
+ * One browser and one page for a session. The browser starts on first use. Left unused for a
+ * while it goes to sleep: it closes and gives its memory back, and the next use starts it again at
+ * the address it was on. Each start is a clean profile held in memory, so nothing is kept between
+ * starts. A tab the page opens becomes the page, and closing it brings the one before back.
  */
 export class Visit {
   private browser?: Browser;
@@ -111,8 +111,11 @@ export class Visit {
   private loading = new Map<Request, number>();
   /** How the next dialog is answered; without it an alert is closed and a question is declined. */
   answer?: "accept" | "dismiss";
-  /** Told when the browser has closed, however that came about. */
-  onClose?: () => void;
+  /** Where the page was when it was last used, to wake a sleeping browser there. */
+  private where?: { url: string; size: Size };
+  private woken = false;
+  /** Told when the browser has closed, however that came about: asleep when a next use will wake it. */
+  onClose?: (asleep: boolean) => void;
 
   constructor(
     private readonly start: () => Promise<Browser> = launch,
@@ -135,10 +138,32 @@ export class Visit {
     return page;
   }
 
-  /** The page as it is now, at another size if one is given. */
+  /** The page as it is now, at another size if one is given. A sleeping browser wakes at the address it was on. */
   async showing(size?: Size): Promise<Page> {
-    if (!this.page) throw new Error("No page is open. Open one with browser_open.");
-    return this.ready(size);
+    if (this.page) return this.ready(size);
+    if (!this.where) throw new Error("No page is open. Open one with browser_open.");
+    this.woken = true;
+    return this.open(this.where.url, size ?? this.where.size);
+  }
+
+  /** Whether the browser woke since this was last asked: the page was loaded again, so what was unsaved in it is gone. */
+  woke(): boolean {
+    const woken = this.woken;
+    this.woken = false;
+    return woken;
+  }
+
+  /** Someone is looking at the page: it is in use. */
+  touch(): void {
+    if (this.page) this.rest();
+  }
+
+  /** Closes the browser and remembers where it was. */
+  async sleep(): Promise<void> {
+    clearTimeout(this.idle);
+    const browser = this.browser;
+    this.forget();
+    await browser?.close().catch(() => {});
   }
 
   private get page(): Page | undefined {
@@ -181,11 +206,12 @@ export class Visit {
     }
   }
 
+  /** Closes the browser for good: nothing is left to wake. */
   async close(): Promise<void> {
-    clearTimeout(this.idle);
-    const browser = this.browser;
-    this.forget();
-    await browser?.close().catch(() => {});
+    const asleep = !this.page;
+    this.where = undefined;
+    await this.sleep();
+    if (asleep) this.onClose?.(false);
   }
 
   private forget(): void {
@@ -195,7 +221,7 @@ export class Visit {
     this.noticed = [];
     this.dialogs = [];
     this.loading.clear();
-    if (open) this.onClose?.();
+    if (open) this.onClose?.(!!this.where);
   }
 
   private async ready(size?: Size): Promise<Page> {
@@ -208,10 +234,12 @@ export class Visit {
     }
   }
 
-  /** The browser is at rest from now: left unused for long enough, it closes. */
+  /** The browser is at rest from now: left unused for long enough, it goes to sleep. */
   private rest(): void {
     clearTimeout(this.idle);
-    this.idle = setTimeout(() => void this.close(), this.idleMs);
+    const page = this.page;
+    if (page && page.url() !== "about:blank") this.where = { url: page.url(), size: page.viewportSize() ?? SIZES.desktop };
+    this.idle = setTimeout(() => void this.sleep(), this.idleMs);
     this.idle.unref();
   }
 
@@ -236,7 +264,7 @@ export class Visit {
     page.on("close", () => {
       this.pages = this.pages.filter((each) => each !== page);
       // The last one gone is the browser done with.
-      if (!this.pages.length && this.browser) void this.close();
+      if (!this.pages.length && this.browser) void this.sleep();
     });
     page.on("dialog", (dialog) => void this.answered(dialog));
     const note = (line: string) => this.noticed.length < MAX_PROBLEMS && this.noticed.push(short(line));

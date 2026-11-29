@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * A page the agent opened, as one quiet line in the conversation. While the session's browser is
-   * there, the line opens it.
+   * A page the agent opened, as one quiet line in the conversation. The line shows the session's
+   * browser, on the page it has now or, when it has none, on this one.
    */
   type Part = { type: string; text?: string };
   type Call = {
@@ -9,8 +9,8 @@
     status: "running" | "done" | "error" | "blocked" | "unfinished";
     result?: { details?: { url?: string; size?: string; problems?: number }; parts?: Part[] };
   };
-  type Session = { views: { key: string }[]; showView: (key?: string) => void };
-  let { data, session }: { data: Call; session: Session } = $props();
+  type Host = { call: (name: string, data?: unknown) => Promise<unknown> };
+  let { data, host }: { data: Call; host: Host } = $props();
 
   const told = $derived(data.result?.details);
   const where = $derived((told?.url ?? data.args?.url ?? "a page").replace(/^https?:\/\//, "").replace(/\/$/, ""));
@@ -23,7 +23,7 @@
       .filter(Boolean)
       .join(" · "),
   );
-  const there = $derived(session.views.some((view) => view.key === "browser"));
+  const address = $derived(told?.url ?? data.args?.url);
   const why = $derived(
     data.result?.parts
       ?.find((part) => part.type === "text")
@@ -41,15 +41,13 @@
 
 {#if data.status === "running"}
   <p class="opened"><span class="spinner" aria-hidden="true"></span><span class="words">Opening {where}…</span></p>
-{:else if data.status === "done" && there}
-  <button type="button" class="opened" title="Show the browser" onclick={() => session.showView("browser")}>
+{:else if data.status === "done"}
+  <button type="button" class="opened" title="Show the browser" onclick={() => void host.call("show", address).catch(() => {})}>
     {@render line()}
     <svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
       <path d="m9 18 6-6-6-6" />
     </svg>
   </button>
-{:else if data.status === "done"}
-  <p class="opened">{@render line()}</p>
 {:else}
   <p class="opened">
     <span class="words">

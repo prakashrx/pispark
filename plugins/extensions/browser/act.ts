@@ -62,6 +62,17 @@ async function run(page: Page, script: string): Promise<unknown> {
 }
 
 /**
+ * Goes to the page before. A browser's history starts on an empty page, which is not one to go back
+ * to, and going back inside an app loads nothing: so what tells is whether the address changed.
+ */
+export async function back(page: Page): Promise<void> {
+  const from = page.url();
+  await page.goBack({ waitUntil: "load", timeout: NAVIGATION_MS });
+  if (page.url() === "about:blank") await page.goForward({ waitUntil: "load", timeout: NAVIGATION_MS });
+  if (page.url() === from) throw new Error("There is no page to go back to.");
+}
+
+/**
  * Does one thing to the page. Resolves with what the action itself has to say, which only a script
  * does. Files to upload are named from `folder`.
  */
@@ -104,7 +115,7 @@ export async function act(page: Page, request: Request, folder: string): Promise
       break;
     }
     case "back":
-      if (!(await page.goBack({ waitUntil: "load", timeout: NAVIGATION_MS }))) throw new Error("There is no page to go back to.");
+      await back(page);
       break;
     case "wait": {
       const seconds = request.seconds ?? (request.value ? WAIT_SECONDS : 1);

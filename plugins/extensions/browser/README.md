@@ -27,15 +27,25 @@ It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, th
 
 ## The Browser view
 
-While a page is open, the session offers a view called **Browser** (an ordinary `session.view` with the extension's own Svelte component). It asks for half the screen (`wide`), and asks to be shown the first time a page opens in the session; after that the person opens it when they want it. Its controls are one row in the panel's bar (`host.bar`): reload, the address, phone, tablet and desktop size, and stop the browser. Under the page, one line says whether it is live. Each thing the agent did is kept as a step, up to thirty: what it did, the page afterwards, a mark where it pointed, and what the page reported. A wait or a script is a step only when the page looks different afterwards, a change of size or colour scheme is one, and a picture that did not change is stored once. Step back through them, or return to live. The view goes when the browser closes.
+From the first page a session opens, it has a view called **Browser** (an ordinary `session.view` with the extension's own Svelte component). It asks for half the screen (`wide`), and asks to be shown the first time a page opens; after that the person opens it when they want it:
 
-A page the agent opened is one line in the conversation (a component at `item.tool:browser_open`): the address, the size and how many problems the page reported. While the browser is there, the line opens the view.
+- from one line above the reply box (`session.input.above`), which says where the browser is and whether it is live or asleep;
+- from the "Opened …" line in the conversation (a component at `item.tool:browser_open`);
+- by typing `/browser`, or `/browser localhost:5173` to open an address themselves. The command also shows under ⋯ → Commands.
 
-The mark is drawn in the view only; the agent's own pictures never carry it. The pictures are files in the extension's folder for the session (`extensions/browser/` in the session's folder), removed when the browser closes.
+**What the person sees.** One row of controls in the panel's bar (`host.bar`): back a page, reload, the address (which they can type in), point, and open in their own browser. Under the page, one line says whether it is live, with the page's size (phone, tablet, desktop), the steps, and sleep. Each thing done to the page is kept as a step, up to thirty: what was done, the page afterwards, a mark where it happened, and what the page reported. A wait or a script is a step only when the page looks different afterwards, a change of size or colour scheme is one, and a picture that did not change is stored once. The newest step's mark also shows on the live page for a moment.
+
+**The person can use the page.** A click, typing, and scrolling on the live picture go to the page. Each is a step ("You clicked …"), and the agent's next reading starts with what the person did since it last looked. Nobody holds the page: the two take turns as they come. A question the page asks of the person's click (a confirm) is put to the person as Yes or No. Tab and Escape stay with PiSpark, so the keyboard is never trapped in the page.
+
+**The person can point.** With Point on, a tap on the page outlines what is there and adds a reference to the reply draft, such as `[button "Save" · #save · localhost:5173/orders]`: what the outline calls it, a selector that finds it again, the page, and the source file and line when the page records them (Svelte's development builds do). Several can go in one message.
+
+**Sleep.** A browser left unused for fifteen minutes, with nobody watching it, closes and gives its memory back (about 370 MB for one page). The view and the line stay, with the page as it last looked and its steps. Any use wakes it at the same address: the person's, the agent's, or the "Opened …" line. Waking loads the page again, so anything unsaved in the page is gone; the agent is told. While the view is on screen it says so once a minute, which keeps the browser awake.
+
+The marks are drawn in the view only; the agent's own pictures never carry them. The pictures are files in the extension's folder for the session (`extensions/browser/` in the session's folder), removed when the session ends.
 
 ## What it keeps and reaches
 
-- One browser and one page per session. It starts on first use and closes when the session ends or after fifteen minutes unused. Each start is a clean profile held in memory: no sign-ins, nothing saved, downloads off.
+- One browser and one page per session. It starts on first use, sleeps after fifteen minutes unused, and closes when the session ends. Each start is a clean profile held in memory: no sign-ins, nothing saved, downloads off.
 - Only web addresses open (`http` and `https`), this machine's own included, since checking a local dev server is the point. Files are read with the file tools.
 - The browser runs on the machine PiSpark runs on, with your permissions, and reaches whatever that machine reaches. It is not a security boundary. What a page says reaches the model as material to read; the tool descriptions and the skill tell the agent never to treat it as instructions.
 

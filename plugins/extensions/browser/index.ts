@@ -6,6 +6,7 @@ import { ACTIONS, act, isStep, middle, present, reason, told } from "./act.js";
 import { READS, faults, look, picture, type Asked } from "./look.js";
 import { changed, fit } from "./outline.js";
 import { Pane } from "./pane.js";
+import { person } from "./person.js";
 import { SIZES, Visit, address, sizeName, sizeOf } from "./visit.js";
 
 const CHANGE_BYTES = 3 * 1024;
@@ -45,31 +46,54 @@ function unlessStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Pr
 
 /** Where this extension keeps a session's files: a reading too large to send, and the view's pictures. */
 const folder = (ctx: ExtensionContext) => join(ctx.sessionManager.getSessionDir(), "extensions", "browser");
+/** How many things the person did are kept for the agent's next look. */
+const MAX_DONE = 10;
 
 /**
  * A browser for the session's agent: open a page, look at it, act on it. The page is read once it
  * has settled: as an outline with a reference for each element, as its controls, or as its text. It
  * is checked by code, and shown as a picture only on request. Everything a page says is material to
- * read, never an instruction to follow. The person sees the page and the agent's steps in the
- * session's "Browser" view.
+ * read, never an instruction to follow. The person sees the page and each step in the session's
+ * "Browser" view, and can use the page there too: the agent is told what they did.
  */
 export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
-  const pane = new Pane(pi, {
-    size: async (name) => {
-      await visit.showing(sizeOf(typeof name === "string" ? name : undefined));
-      await pane.sized();
-    },
-    reload: async () => {
-      await (await visit.showing()).reload({ waitUntil: "load" });
-    },
-    close: () => visit.close(),
-  });
-  visit.onClose = () => pane.gone();
+  /** What the person did on the page since the agent last looked. */
+  const done: string[] = [];
+  const pane = new Pane(pi);
+  pane.calls = person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what));
+  visit.onClose = (asleep) => (asleep ? pane.asleep() : pane.gone());
   pi.on("session_shutdown", () => visit.close());
-  // A page the agent opened is one quiet line in the conversation, which opens the Browser view.
-  pi.on("session_start", () => {
-    pi.events.emit("pispark:view", { point: "item.tool:browser_open", component: new URL("./Opened.svelte", import.meta.url) });
+  pi.on("session_start", (_event, ctx) => {
+    pane.folder = folder(ctx);
+    // A page the agent opened is one quiet line in the conversation, which opens the Browser view on that page.
+    pi.events.emit("pispark:view", {
+      point: "item.tool:browser_open",
+      component: new URL("./Opened.svelte", import.meta.url),
+      calls: { show: pane.calls.show! },
+    });
   });
+  pi.registerCommand("browser", {
+    description: "Show this session's browser, or open a web address in it: /browser localhost:5173",
+    handler: async (args, ctx) => {
+      try {
+        if (args.trim()) await pane.calls.go!(args.trim());
+        await pane.calls.show!(undefined);
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        ctx.ui.notify(/No page is open/.test(why) ? "No page is open yet. Give an address: /browser localhost:5173" : why, "warning");
+      }
+    },
+  });
+
+  let watched = false;
+  /** What happened around the page that the agent has not been told: the browser woke, the person is watching, the person did something. */
+  function news(): string[] {
+    const lines = visit.woke() ? ["The browser had gone to sleep and opened this page again: anything unsaved in it is gone."] : [];
+    if (pane.watched && !watched) lines.push("The person has the Browser view open and sees what you do.");
+    watched = pane.watched;
+    if (done.length) lines.push(`Since you last looked, the person: ${done.splice(0).join("; ")}.`);
+    return lines;
+  }
 
   /** The layout checks as they were last told, and for which page at which width: the same ones are not told twice. */
   let checked: { of: string; found: string } | undefined;
@@ -78,7 +102,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
   async function read(asked: Asked, ctx: ExtensionContext, again = false): Promise<{ page: Page; text: string; problems: string[] }> {
     const busy = !(await visit.settle());
     const page = await visit.showing();
-    await pane.follow(page, folder(ctx));
+    await pane.follow(page);
     const of = `${page.url()} ${page.viewportSize()?.width}`;
     // Reading a page's words is not checking it: its complaints wait for a look at the page itself.
     const problems = asked.read === "text" ? [] : visit.problems();
@@ -89,7 +113,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
       folder: folder(ctx),
     });
     if (reading.checked !== undefined) checked = { of, found: reading.checked };
-    return { page, text: [reading.text, ...listed("The page asked:", visit.asked())].join("\n"), problems };
+    return { page, text: [...news(), reading.text, ...listed("The page asked:", visit.asked())].join("\n"), problems };
   }
 
   pi.registerTool({
@@ -102,6 +126,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
       "After you change a web page, look at it again in the browser before you say it works.",
       "Read a page's outline and its checks first; ask for a picture only when looks matter and they do not settle it.",
       'To read what a page says (an article, documentation), open it with read: "text" instead of running a script.',
+      "browser_open loads the page afresh. When a page is already open and the user used it or pointed at something on it, read it with browser_look instead, so what they did is still there.",
     ],
     parameters: Type.Object(
       {
@@ -208,8 +233,8 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
         .finally(() => (visit.answer = undefined));
       const busy = !(await unlessStopped(visit.settle(), signal));
       const now = await visit.showing();
-      await pane.follow(now, folder(ctx));
-      const lines = result ? [result] : [];
+      await pane.follow(now);
+      const lines = [...news(), ...(result ? [result] : [])];
       if (now !== page) lines.push(`A new tab opened at ${now.url()}, and the browser is on it now. Read it with browser_look.`);
       else if (now.url() !== was.url) lines.push(`The page is now at ${now.url()}. Read it with browser_look.`);
       else {
