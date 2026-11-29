@@ -95,9 +95,9 @@ fresh(
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    // The notes written with the changes, drawn as Markdown: a heading per change, for the version this build is of.
+    // The notes written with the changes, drawn as Markdown, for the version this build is of. A version
+    // that has just been started has its title and no change yet.
     await expect(notes.getByRole("heading", { level: 1 })).toHaveText(/^PiSpark \d+\.\d+\.\d+$/);
-    await expect(notes.getByRole("heading", { level: 2 }).first()).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(notes).toHaveCount(0);
 
