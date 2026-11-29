@@ -1,0 +1,20 @@
+{
+  "name": "browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A browser for an agent: open a web page, read it as an outline, check its layout, act on it and look at it.",
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "playwright-core": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  }
+}
