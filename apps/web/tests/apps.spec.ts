@@ -50,6 +50,8 @@ fresh("an app is opened from the sidebar on its home view, and its sessions are 
   await app.click();
   await expect(started(page)).toHaveCount(2);
 
+  // Opening the app moves focus to what it opened, a moment after the click: the keyboard comes after that.
+  await expect(app).not.toBeFocused();
   // Folded by keyboard, the row itself says where you are.
   await toggle(page).focus();
   await page.keyboard.press("Enter");
