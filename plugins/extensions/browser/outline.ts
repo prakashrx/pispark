@@ -47,6 +47,40 @@ export function find(outline: string, words: string, max = 20): { text: string; 
   };
 }
 
+/** What a person can act on: an outline line that names one of these, or that the page marks as clickable. */
+const CONTROL =
+  /^- '?(button|link|textbox|searchbox|combobox|checkbox|radio|switch|slider|spinbutton|tab|menuitem|menuitemcheckbox|menuitemradio|option|treeitem)\b/;
+
+/** Only what can be acted on, one line each, without the nesting. */
+export function controls(outline: string): string {
+  return outline
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => CONTROL.test(line) || line.includes("[cursor=pointer]"))
+    .map((line) => line.replace(/:$/, ""))
+    .join("\n");
+}
+
+/** The lines of a text that hold some words, whatever their case, each with the line before and after it. At most `max` matches are shown. */
+export function near(text: string, words: string, max = 20): { text: string; matches: number } {
+  const wanted = words.trim().toLowerCase();
+  const lines = text.split("\n").filter((line) => line.trim());
+  const shown = new Set<number>();
+  let matches = 0;
+  lines.forEach((line, at) => {
+    if (!wanted || !line.toLowerCase().includes(wanted)) return;
+    matches += 1;
+    if (matches <= max) for (const each of [at - 1, at, at + 1]) if (lines[each] !== undefined) shown.add(each);
+  });
+  return {
+    text: [...shown]
+      .sort((a, b) => a - b)
+      .map((at) => lines[at])
+      .join("\n"),
+    matches,
+  };
+}
+
 /** What an outline calls the element with a reference: `button "Save"`. */
 export function named(outline: string, ref: string): string | undefined {
   const line = outline.split("\n").find((each) => each.includes(`[ref=${ref}]`));
