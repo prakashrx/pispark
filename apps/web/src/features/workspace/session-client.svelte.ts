@@ -4,7 +4,7 @@ import type { Catalog, HostSettings, SessionDoc, SessionInfo } from "../../../..
 import type { ModelChoice } from "../../../../server/src/contract/provider-protocol";
 import { sessionName, sessionState, type CommandUncertaintyKind } from "./session-presentation";
 import { attention } from "../../shell/attention.svelte";
-import { forgetViewChoice, Session } from "./session.svelte";
+import { Session } from "./session.svelte";
 import { CommandFailed, CommandGone, CommandUncertainty, Transport } from "./transport";
 import { Attachments, BLOCKED } from "./attachments.svelte";
 import { ProviderClient } from "../settings/provider-client.svelte";
@@ -14,6 +14,7 @@ import { ProcessClient, RoutineClient } from "../background/background-client.sv
 import { HostClient } from "../about/host-client.svelte";
 import { RemoteClient } from "../remote/remote-client.svelte";
 import { go } from "../../routes";
+import { router } from "../../shell/router.svelte";
 const context = Symbol("session-client");
 
 /** How many sessions stay in memory as they were last shown, so opening one again shows it at once. */
@@ -226,6 +227,8 @@ export class SessionClient {
         changed: (session) => this.track(id, session),
         refresh: () => this.refresh(),
         roomForDraft: () => [...this.opened.values()].filter((other) => other.draft).length < 32,
+        shownView: (sessionId) => (router.route.name === "session" && router.route.id === sessionId ? router.route.view : undefined),
+        showView: (sessionId, key) => go({ name: "session", id: sessionId, ...(key ? { view: key } : {}) }),
         notice: (message) => {
           this.error = message;
           this.errorKind = undefined;
@@ -519,7 +522,6 @@ export class SessionClient {
       }
       this.opened.delete(id);
     }
-    if (type === "delete") forgetViewChoice(id);
     await this.refresh();
     if (this.archived) await this.loadArchived();
     return true;

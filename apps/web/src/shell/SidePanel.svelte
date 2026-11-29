@@ -21,6 +21,9 @@
     backLabel = "Back",
     onclose,
     closeLabel = "Close panel",
+    flush = false,
+    wide = false,
+    bar = $bindable(),
     actions,
     children,
   }: {
@@ -37,6 +40,12 @@
     backLabel?: string;
     onclose: () => void;
     closeLabel?: string;
+    /** The content has the panel's whole area and scrolls itself (an extension's view). */
+    flush?: boolean;
+    /** About half the room instead of a column (a page, a preview). The person still drags its edge. */
+    wide?: boolean;
+    /** Where the content may put its own controls: in the bar, in place of the title. */
+    bar?: HTMLElement;
     actions?: Snippet;
     children: Snippet;
   } = $props();
@@ -52,13 +61,17 @@
     });
   });
 
+  const width = $derived(wide ? layout.wideWidth : layout.panelWidth);
+  const widest = $derived(wide ? layout.wideMax : PANEL_MAX);
+  const resize = (to: number) => (wide ? layout.resizeWide(to) : layout.resizePanel(to));
+
   // The column's left edge drags to resize it, or Left/Right with the handle focused.
   function drag(event: PointerEvent) {
     const handle = event.currentTarget as HTMLElement;
     const startX = event.clientX;
-    const startWidth = layout.panelWidth;
+    const startWidth = width;
     handle.setPointerCapture(event.pointerId);
-    const move = (next: PointerEvent) => layout.resizePanel(startWidth + startX - next.clientX);
+    const move = (next: PointerEvent) => resize(startWidth + startX - next.clientX);
     const end = () => {
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", end);
@@ -70,9 +83,9 @@
   }
   function resizeKey(event: KeyboardEvent) {
     const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
-    if (step) layout.resizePanel(layout.panelWidth + step);
-    else if (event.key === "Home") layout.resizePanel(PANEL_MIN);
-    else if (event.key === "End") layout.resizePanel(PANEL_MAX);
+    if (step) resize(width + step);
+    else if (event.key === "Home") resize(PANEL_MIN);
+    else if (event.key === "End") resize(widest);
     else return;
     event.preventDefault();
   }
@@ -101,9 +114,10 @@
   class="side-panel"
   class:over
   class:expanded
+  class:wide
   aria-labelledby={id}
   onkeydown={keydown}
-  style:width={over || expanded ? undefined : `${layout.panelWidth}px`}
+  style:width={over || expanded ? undefined : `${width}px`}
 >
   {#if !over && !expanded}<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
@@ -112,17 +126,18 @@
       aria-orientation="vertical"
       aria-label="Resize panel"
       aria-valuemin={PANEL_MIN}
-      aria-valuemax={PANEL_MAX}
-      aria-valuenow={layout.panelWidth}
+      aria-valuemax={widest}
+      aria-valuenow={width}
       tabindex="0"
       onpointerdown={drag}
       onkeydown={resizeKey}
     ></div>{/if}
   <header class="bar">
-    {#if onback}<button type="button" class="tap" aria-label={backLabel} title={backLabel} onclick={onback}>
+    {#if onback}<button type="button" class="tap back" aria-label={backLabel} title={backLabel} onclick={onback}>
         <Icon name="back" class="h-4 w-4" />
       </button>{/if}
     <h2 {id} class="title" tabindex="-1" bind:this={heading}>{title}</h2>
+    <div class="own" bind:this={bar}></div>
     {#if actions}{@render actions()}{/if}
     {#if onexpand}<button
         type="button"
@@ -138,7 +153,7 @@
       <Icon name="close" class="h-4 w-4" />
     </button>
   </header>
-  <div class="body">{@render children()}</div>
+  <div class="body" class:flush>{@render children()}</div>
 </aside>
 
 <style>
@@ -184,6 +199,10 @@
       width: 100%;
     }
   }
+  /* A page or a preview laid over the screen takes what it can use. */
+  .side-panel.over.wide {
+    width: min(720px, 100%);
+  }
   .side-panel.expanded {
     position: absolute;
     inset: 0;
@@ -213,6 +232,36 @@
     text-overflow: ellipsis;
     outline: none;
   }
+  /* The content's own controls take the title's place; the title still names the panel to assistive technology. */
+  .own {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+  .own:empty {
+    display: none;
+  }
+  .bar:has(.own:not(:empty)) {
+    padding-left: 0.5rem;
+  }
+  /* Beside a view's own controls, Back would read as one of them. Escape still steps back. */
+  .bar:has(.own:not(:empty)) > .back {
+    display: none;
+  }
+  /* A line between the view's controls and the panel's. */
+  .own:not(:empty) {
+    margin-right: 0.375rem;
+    padding-right: 0.375rem;
+    border-right: 1px solid var(--border);
+  }
+  .bar:has(.own:not(:empty)) .title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .tap {
     display: grid;
     place-items: center;
@@ -238,7 +287,13 @@
     /* Content lays itself out for the panel's width, not the window's. */
     container-type: inline-size;
   }
-  .expanded .body > :global(*) {
+  .body.flush {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+  }
+  .expanded .body:not(.flush) > :global(*) {
     max-width: 64rem;
     margin-inline: auto;
   }

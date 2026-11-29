@@ -61,7 +61,7 @@ export default function (pi) {
 
 **One rule:** a contribution point is the name of something an extension can contribute to. Points are named for what they belong to, not for where a screen puts them: an item of a session's history (`item.*`) or the session itself (`session.*`). Components contributed to a point are drawn there instead of PiSpark's default, in the order they were contributed; with none, the default shows. Show or update by emitting again; remove by leaving out `component`.
 
-**One component shape:** every component gets `session` (the session it is part of, see [the session](#the-session-a-component-is-given)), `data` (what that point draws, when it has something), `host` and the props the extension sent. `host.call(name, data)` runs a function its own contribution gave it and resolves with the result, or rejects with the extension's error. `host.file(path)` is the address of a file in the folder its contribution named. `host.Markdown` is the component PiSpark draws Markdown with, for an extension's own text: `<host.Markdown text={notes} />`.
+**One component shape:** every component gets `session` (the session it is part of, see [the session](#the-session-a-component-is-given)), `data` (what that point draws, when it has something), `host` and the props the extension sent. `host.call(name, data)` runs a function its own contribution gave it and resolves with the result, or rejects with the extension's error. `host.file(path)` is the address of a file in the folder its contribution named. `host.Markdown` is the component PiSpark draws Markdown with, for an extension's own text: `<host.Markdown text={notes} />`. A view also gets `host.bar`, which puts one of its elements in the bar of the panel or screen it is shown in, in place of the title, so its controls and PiSpark's (Back, Expand, Close) are one row: `<div use:host.bar>…</div>`.
 
 | Point | Where the workspace shows it | `data` | Pi's terminal equivalent |
 | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ export default function (pi) {
 | `session.header` | Under the session's notices, in every view | — | `setHeader` |
 | `session.status` | In the status line under the reply box, after the model | — | `setFooter` |
 | `session.details` | A panel in the session's Details, under the contribution's `title` (else its key), folded like PiSpark's own panels | — | — |
-| `session.view` | A whole view of the session, offered beside the conversation (see [views](#views-of-a-session)) | — | — |
+| `session.view` | A whole view of the session, shown beside the conversation (see [views](#views-of-a-session)) | — | — |
 | `session.input.above`, `session.input.below` | Above the reply box (in the shelf, after questions) and below it | — | `setWidget` above or below the editor |
 | `session.input.actions` | Small actions beside Send (toggles, buttons) | — | — |
 
@@ -80,7 +80,7 @@ Commands an extension registers with Pi are the session's actions (`registerComm
 
 PiSpark owns each point's frame (chips and actions sit in a row, blocks around the reply box are spaced like widgets), and the extension owns what is inside. Thinking, answer text, summaries and notices are PiSpark's own, as they are Pi's in the terminal.
 
-- **Event shape:** `{ point, component, props?, calls?, files?, key?, title? }`, and for a view also `attention?`. `title` (1 to 40 characters) names the contribution where PiSpark shows a heading, such as a Details panel; a view must have one. `component` is a `file:` URL (a `URL` or its string) or absolute path of a `.svelte` file inside the extension's own folder. `key` tells several contributions to one point apart. New props for the same file update the mounted component in place.
+- **Event shape:** `{ point, component, props?, calls?, files?, key?, title? }`, and for a view also `attention?`, `badge?` and `wide?`. `title` (1 to 40 characters) names the contribution where PiSpark shows a heading, such as a Details panel; a view must have one. `component` is a `file:` URL (a `URL` or its string) or absolute path of a `.svelte` file inside the extension's own folder. `key` tells several contributions to one point apart. New props for the same file update the mounted component in place.
 - **Calls:** `calls[name](data, { signal })` runs in the extension, in the server. A component reaches only the functions its own placement gave it, never the bus or another extension. Data and results are JSON of at most 64 KiB; a call is cancelled when the session closes (its `signal` aborts) and times out after 30 s; a session has at most 16 calls pending. A function that throws rejects the component's call with its message, and the session is unaffected.
 - **Files:** `files` is a folder (a `file:` URL or absolute path) the component may read from, for example the session's working folder or a data folder of the extension. `host.file("photos/1.jpg")` gives an address for an `<img>`, a `fetch` or a link; it reads the file as it is now. Only files inside that folder are served (at most 64 MiB each), as inert data: nothing in them runs. A placement that names no folder can read none.
 - **Static files:** a component imports an image, font, sound, video or PDF of its extension (`import logo from "./logo.svg"`) and gets its address. The file must be inside the extension's folder and at most 8 MiB. JSON and text imports are bundled into the component. Global `.css` imports are not supported; a component's `<style>` is.
@@ -105,7 +105,7 @@ A session has one session object in the browser, and everything that draws the s
 | `stop()` | Stops the run, or takes a waiting message off the queue |
 | `answer(dialogId, value)` | Answers an extension's question; `null` dismisses it |
 | `error` | What went wrong with the last thing asked of the session |
-| `views`, `shownView`, `showView(key?)` | The views offered of the session, the key of the one that shows (none while the conversation does), and showing one or, with no key, the conversation |
+| `views`, `shownView`, `showView(key?)` | The views offered of the session, the key of the one that shows with the conversation (none while the conversation shows alone), and opening one or, with no key, closing it |
 
 The shapes are the ones the server sends (`apps/server/src/contract/protocol.ts`: `SessionDoc`, `Item`). `host.call` and `host.file` stay on `host`, because they reach only what the component's own placement gave it.
 
@@ -122,19 +122,22 @@ pi.events.emit("pispark:view", {
 });
 ```
 
-An offer does not take the session over. The person chooses what shows:
+An offer does not take the session over. The person opens a view when they want it:
 
 | Rule | Behaviour |
 | --- | --- |
 | Offer | `key` and `title` are required: the key is a short name, the title is plain text of 1 to 40 characters. Emitting again with the same key updates the offer in place; leaving out `component` removes it. A session has at most 6 offers. A refused offer is a notice. |
-| Switch | When at least one view is offered, the top bar has a **Show** switch (on phones, under the title): **Conversation** first, then the offers in the order first made. |
-| Default | A session opens on the conversation. A session of an [app agent](agents.md#app-agents) opens on the agent's home view instead, once it is offered. |
-| Remembered | The view a person chose, the conversation included, is kept for that session in the browser. If it is not offered yet when the session opens, it shows once it is. |
-| Attention | An offer with `attention: true` asks to be shown, for example when a person runs the extension's command. If the person is looking at the session, the view shows, once per request; they can switch back. Requests made while nobody was looking are not replayed. |
-| While a view shows | It has the area under the top bar, at full width, and scrolls when it is taller; the conversation and the reply box step aside. If an extension's question is open, the header says the session is waiting and offers the conversation. |
-| Removal | When the view that shows is removed, the conversation shows again. |
+| Where it shows | Beside the conversation, in the session's side panel. The conversation and the reply box stay where they are. The panel can be widened to the full width, and closed. On a phone a view is a screen of its own, with Back to the conversation. |
+| Room | A column (360 to 480 px) unless the offer says `wide: true`, which asks for about half the screen: for a page, a preview, anything that is not a list. The person drags the panel's edge either way, and PiSpark remembers the width. |
+| How it is opened | The session's Details list its views first, in the order first offered. The Details button in the top bar opens them. |
+| Default | A session opens on the conversation alone. A session of an [app agent](agents.md#app-agents) opens on the agent's home view, at full width, once it is offered. |
+| Address | The address names the view that shows (`#/s/<session>/view/<key>`), so Back, a reload and a link keep it. A view the address names that is not offered yet shows once it is. Nothing else is remembered. |
+| Badge | An offer may carry `badge`: a count, or one to eight characters. It shows beside the view's name in Details, and on the Details button while that view is closed, so a person sees that something waits before opening it. Zero or nothing shows none; a count above 99 shows `99+`. |
+| Attention | An offer with `attention: true` asks to be shown, for example when a person runs the extension's command. If the person is looking at the session, the view opens beside the conversation, once per request; they can close it. Requests made while nobody was looking are not replayed. |
+| While a view shows | It has its panel's whole area, lays itself out for that width, and scrolls when it is taller. On a phone, where it hides the conversation, the header says when the session waits for an answer and offers the conversation. At full width on a wider screen, a question brings the conversation back beside it. |
+| Removal | When the view that shows is removed, the conversation is alone again. |
 
-`attention` belongs to views only; other points refuse it.
+`attention`, `badge` and `wide` belong to views only; other points refuse them.
 
 A view is an ordinary component: `session` for the session itself, `props` for what its extension wants it to show, `calls` for what it can do (for example `pi.sendUserMessage(...)` to have the agent work; the session then shows as working and can be stopped, like a run you started), `files` for what it reads. The layout inside is the extension's. Because every view is given the same session and nothing else, a view can be a page that hardly shows the conversation, or a different session altogether (the test fixture `apps/server/test/fixtures/frontend-extension` is a session drawn as a plain log with its own input, built from `session` alone). A view that keeps its data in files in the session's working folder can watch them and emit the offer again when the agent changes them.
 

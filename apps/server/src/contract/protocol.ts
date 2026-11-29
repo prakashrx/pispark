@@ -220,6 +220,10 @@ export interface ExtensionContribution {
   title?: string;
   /** How many times that view asked to be shown. A client acts on a rise it sees, never on what it finds. */
   attention?: number;
+  /** At `session.view`: a count or a few characters shown with the view's name before it is opened, such as what waits in it. */
+  badge?: string;
+  /** At `session.view`: the view asks for about half the screen beside the conversation (a page, a preview) instead of a column. */
+  wide?: true;
 }
 export interface ExtensionView {
   /** Components extensions contributed to the session's points. */

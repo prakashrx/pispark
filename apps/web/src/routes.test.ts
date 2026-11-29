@@ -8,6 +8,8 @@ test("every screen's address reads back as the same screen", () => {
     { name: "session", id: "a1/b c" },
     { name: "session", id: "a1", panel: "details" },
     { name: "session", id: "a1", panel: "tasks" },
+    { name: "session", id: "a1", view: "mind" },
+    { name: "session", id: "a1", view: "my board" },
     { name: "archived" },
     { name: "agents" },
     { name: "agents", id: "shop dev" },
@@ -25,5 +27,7 @@ test("an unknown or partial address goes home, never to an inherited name", () =
   expect(parseRoute("#/settings/nope")).toEqual({ name: "settings" });
   expect(parseRoute("#agents")).toEqual({ name: "agents" });
   expect(parseRoute("#/s/a1/details/nope")).toEqual({ name: "session", id: "a1", panel: "details" });
+  // A view needs its key; without one the address is the session.
+  expect(parseRoute("#/s/a1/view")).toEqual({ name: "session", id: "a1" });
   expect(parseRoute("#/s/a1/other")).toEqual({ name: "session", id: "a1" });
 });

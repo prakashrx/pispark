@@ -20,6 +20,7 @@
     hideTitle = false,
     rename,
     renaming = $bindable(false),
+    bar: own = $bindable(),
     actions,
     below,
     notices,
@@ -40,6 +41,8 @@
     rename?: (title: string) => Promise<void>;
     /** Editing the title now (the pencil, or the screen's own Rename action). */
     renaming?: boolean;
+    /** Where the content may put its own controls: in the top bar, in place of the title. */
+    bar?: HTMLElement;
     actions?: Snippet;
     /** A second row under the top bar (a session's view tabs on compact). */
     below?: Snippet;
@@ -114,6 +117,7 @@
           </button>
         </div>
       {:else}<h1 class="title">{title}</h1>{/if}
+      <div class="own" bind:this={own}></div>
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
     </header>
   {/if}
@@ -184,6 +188,23 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* The content's own controls take the title's place; the title still names the screen to assistive technology. */
+  .own {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+  .own:empty {
+    display: none;
+  }
+  .topbar:has(.own:not(:empty)) .title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .named {
     display: flex;

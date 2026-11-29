@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from "../../lib/ui/Button.svelte";
   import ContributionPoint from "./ContributionPoint.svelte";
+  import { layout } from "../../shell/layout.svelte";
   import { commandUncertainty } from "./session-presentation";
   import { useSession, useSessions } from "./session-client.svelte";
   import type { Snippet } from "svelte";
@@ -30,7 +31,8 @@
       session.error && !(session.errorCode === "execution" && saidInConversation) ? failedHere : undefined,
       doc?.error && !(doc.error === "execution" && saidInConversation) ? failed : undefined,
       doc?.interrupted && !saidInConversation ? interrupted : undefined,
-      session.shownView && info?.waiting ? waiting : undefined,
+      // Beside the conversation a view hides nothing; as a screen of its own it hides the question.
+      layout.size === "compact" && session.shownView && info?.waiting ? waiting : undefined,
       doc?.agentChanged ? agentChanged : doc?.pending?.reload ? reloading : undefined,
       doc?.holdAsked ? holdAsked : undefined,
     ].filter((notice): notice is Snippet => !!notice),

@@ -90,7 +90,8 @@ export default function (pi) {
   });
   // A whole view of the session, offered beside the conversation. It imports a static file and
   // reads a data file from `files`. "/page" offers it, "/page show" also asks to be shown,
-  // "/page off" removes it (as its own button does) and "/page second" offers another.
+  // "/page off" removes it (as its own button does) and "/page second" offers another, with a badge,
+  // which asks for half the screen and puts a control of its own in the panel's bar.
   const page = (how) => {
     if (how === "off") return show(pi, { point: "session.view", key: "page" });
     const second = how === "second";
@@ -99,10 +100,12 @@ export default function (pi) {
       key: second ? "second" : "page",
       title: second ? "Second page" : "Fixture page",
       component: file("./Page.svelte"),
-      props: { title: second ? "Second page" : "Fixture page" },
+      props: { title: second ? "Second page" : "Fixture page", tools: second },
       files: file("./data/"),
       calls: { remove: () => page("off") },
       ...(how === "show" ? { attention: true } : {}),
+      // The second page says two things wait in it.
+      ...(second ? { badge: 2, wide: true } : {}),
     });
   };
   pi.registerCommand("page", {

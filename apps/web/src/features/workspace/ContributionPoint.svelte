@@ -11,9 +11,10 @@
    * function its own placement gave it, and whose `file(path)` is the address of a file in the
    * folder that placement named, and whose `Markdown` component draws Markdown the way the
    * conversation does: `<host.Markdown text={…} />`) and the props its extension sent. PiSpark owns the frame around
-   * them. `only` draws just the contribution with that key: the one view that shows.
+   * them. `only` draws just the contribution with that key: the one view that shows. `bar` is where
+   * a view may put its own controls (`<div use:host.bar>`): the bar of the panel or screen it is shown in.
    */
-  let { point, data, only }: { point: string; data?: unknown; only?: string } = $props();
+  let { point, data, only, bar }: { point: string; data?: unknown; only?: string; bar?: () => HTMLElement | undefined } = $props();
   const session = useSession();
   const contributions = $derived(
     contributionsFor(session.doc?.extensions, point).filter((contribution) => only === undefined || contribution.key === only),
@@ -23,7 +24,17 @@
     call: (name: string, payload?: unknown) => session.call(point, key, name, payload),
     file: (path: string) => session.fileUrl(point, key, path),
     Markdown,
+    ...(bar ? { bar: intoBar } : {}),
   });
+  /** Moves an element of the view into the bar, for as long as both are there. Without a bar it stays where it is. */
+  function intoBar(node: HTMLElement) {
+    $effect(() => {
+      const target = bar?.();
+      if (!target) return;
+      target.append(node);
+      return () => node.remove();
+    });
+  }
   const propsOf = (props: unknown): Record<string, unknown> =>
     props && typeof props === "object" && !Array.isArray(props) ? (props as Record<string, unknown>) : props === undefined ? {} : { props };
 </script>

@@ -23,7 +23,9 @@ It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, th
 
 ## The Browser view
 
-While a page is open, the session offers a view called **Browser** (an ordinary `session.view` with the extension's own Svelte component). It shows the page live, its address and its size. Each thing the agent did is kept as a step, up to thirty: what it did, the page afterwards, a mark where it pointed, and what the page reported. Step back through them, or return to live. You can switch the page between phone, tablet and desktop, and close the browser. The view goes when the browser closes.
+While a page is open, the session offers a view called **Browser** (an ordinary `session.view` with the extension's own Svelte component). It asks for half the screen (`wide`), and asks to be shown the first time a page opens in the session; after that the person opens it when they want it. Its controls are one row in the panel's bar (`host.bar`): reload, the address, phone, tablet and desktop size, and stop the browser. Under the page, one line says whether it is live. Each thing the agent did is kept as a step, up to thirty: what it did, the page afterwards, a mark where it pointed, and what the page reported. Step back through them, or return to live. The view goes when the browser closes.
+
+A page the agent opened is one line in the conversation (a component at `item.tool:browser_open`): the address, the size and how many problems the page reported. While the browser is there, the line opens the view.
 
 The mark is drawn in the view only; the agent's own pictures never carry it. The pictures are files in the extension's folder for the session (`extensions/browser/` in the session's folder), removed when the browser closes.
 
