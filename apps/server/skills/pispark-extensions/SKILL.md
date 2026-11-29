@@ -78,7 +78,7 @@ export default function (pi: ExtensionAPI) {
 <p>{folder}</p>
 ```
 
-- `session.details` adds a foldable panel beside Context and Artifacts. `session.view` offers a whole view without replacing the conversation by default. The full tab fills the available workspace. Set the extension’s own readable width or gutters, and adapt its layout to the container size. For smaller additions, use `session.title`, `session.header`, `session.status`, or `session.input.above`, `.below` and `.actions`.
+- `session.details` adds a foldable panel beside Context and Artifacts. `session.view` offers a whole view: it opens in the side panel beside the conversation (360 to 480 px wide), can be widened to the full width, and is a screen of its own on a phone. Set the extension’s own readable width or gutters, and adapt its layout to the container size, since the same view is shown narrow and wide. A view may carry `badge` (a count, or up to eight characters) to say something waits in it before it is opened. For smaller additions, use `session.title`, `session.header`, `session.status`, or `session.input.above`, `.below` and `.actions`.
 - Use `item.tool:<name>` for a tool card or `item.custom:<type>` for custom entries and messages. See the docs for what each point passes as `data` and what it replaces.
 - The component can read its live `session`, contribution `data`, `host` and its own props. Re-emit with the same point and key to update props; omit `component` to remove it. Load expensive facts on demand rather than polling while the panel is closed. Use PiSpark's theme tokens and keep controls usable at both wide and narrow sizes.
 

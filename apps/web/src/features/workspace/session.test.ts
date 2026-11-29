@@ -36,6 +36,7 @@ test("a live stream the server ends on purpose is followed on at once, and the s
     refresh: async () => {},
     roomForDraft: () => true,
     notice: () => {},
+    ...noViews,
   });
   const timers = vi.spyOn(globalThis, "setTimeout");
   try {
@@ -77,7 +78,13 @@ test("a session the server unloads is followed on when a reply sent meanwhile al
     }),
   );
   const transport = new Transport();
-  const session = new Session("s", transport, { changed: () => {}, refresh: async () => {}, roomForDraft: () => true, notice: () => {} });
+  const session = new Session("s", transport, {
+    changed: () => {},
+    refresh: async () => {},
+    roomForDraft: () => true,
+    notice: () => {},
+    ...noViews,
+  });
   try {
     await session.show();
     await waitFor(() => expect(streams).toBe(2));
@@ -89,11 +96,14 @@ test("a session the server unloads is followed on when a reply sent meanwhile al
   }
 });
 
+/** A host for a session whose views the test does not look at. */
+const noViews = { shownView: () => undefined, showView: () => {} };
+
 /**
  * A session on screen whose live stream the test feeds: each `offer` is the session's views now.
- * `home` makes it the session of an app agent with that home view.
+ * `address` is the view the address names when the session opens, as after a reload or from a link.
  */
-function followed(id: string, home?: string) {
+function followed(id: string, address?: string) {
   let feed!: ReadableStreamDefaultController<Uint8Array>;
   vi.stubGlobal(
     "fetch",
@@ -107,10 +117,20 @@ function followed(id: string, home?: string) {
     }),
   );
   const transport = new Transport();
-  const session = new Session(id, transport, { changed: () => {}, refresh: async () => {}, roomForDraft: () => true, notice: () => {} });
+  const session = new Session(id, transport, {
+    changed: () => {},
+    refresh: async () => {},
+    roomForDraft: () => true,
+    notice: () => {},
+    // The app keeps the view in the address; here it is a variable.
+    shownView: (sessionId) => (sessionId === id ? address : undefined),
+    showView: (sessionId, key) => void (sessionId === id && (address = key)),
+  });
   let sent = 0;
   return {
     session,
+    /** The view the address names now. */
+    address: () => address,
     /** The server says which views are offered, as `key` or `key:attention`. */
     async offer(...views: string[]) {
       const title = String(++sent);
@@ -119,7 +139,6 @@ function followed(id: string, home?: string) {
           id,
           status: "idle",
           title,
-          ...(home ? { agent: { id: "app", name: "App", layered: false, home } } : {}),
           extensions: {
             views: views.map((view) => {
               const [key, attention] = view.split(":");
@@ -144,72 +163,57 @@ function followed(id: string, home?: string) {
   };
 }
 
-test("a session opens on the conversation; the view a person chose is remembered, and shows once it is offered", async () => {
-  localStorage.clear();
+test("the conversation shows alone until a view is opened; the address names the view, which shows while it is offered", async () => {
   const first = followed("views-1");
   try {
     await first.session.show();
     await first.offer();
     expect(first.session.shownView).toBeUndefined();
-    // Offered views do not take the session over: the conversation stays until the person chooses.
+    // Offered views do not take the session over: the conversation stays alone until the person opens one.
     await first.offer("desk", "log");
     expect(first.session.views.map((view) => view.key)).toEqual(["desk", "log"]);
     expect(first.session.shownView).toBeUndefined();
     first.session.showView("log");
     expect(first.session.shownView).toBe("log");
-    expect(localStorage.getItem("pispark:view:views-1")).toBe("log");
-    // The view goes away (its extension removed it): the conversation shows; back, it shows again.
+    expect(first.address()).toBe("log");
+    // The view goes away (its extension removed it): the conversation shows alone; back, it shows again.
     await first.offer("desk");
     expect(first.session.shownView).toBeUndefined();
     await first.offer("desk", "log");
     expect(first.session.shownView).toBe("log");
+    // Closing it is a place in the address too.
+    first.session.showView();
+    expect(first.session.shownView).toBeUndefined();
+    expect(first.address()).toBeUndefined();
   } finally {
     first.close();
   }
 
-  // Opened again later (a new page): the choice is read back, and waits for the view to be offered.
-  const again = followed("views-1");
+  // Opened from an address that names a view (a reload, a link): it shows once it is offered.
+  const again = followed("views-1", "log");
   try {
     await again.session.show();
     await again.offer("desk");
     expect(again.session.shownView).toBeUndefined();
     await again.offer("desk", "log");
     expect(again.session.shownView).toBe("log");
-    // Choosing the conversation is a choice too, and is kept.
-    again.session.showView();
-    expect(again.session.shownView).toBeUndefined();
-    expect(localStorage.getItem("pispark:view:views-1")).toBe("");
   } finally {
     again.close();
-  }
-
-  // A person who switched before the remembered view was offered keeps what they chose.
-  localStorage.setItem("pispark:view:views-2", "log");
-  const switched = followed("views-2");
-  try {
-    await switched.session.show();
-    await switched.offer("desk");
-    switched.session.showView("desk");
-    await switched.offer("desk", "log");
-    expect(switched.session.shownView).toBe("desk");
-  } finally {
-    switched.close();
   }
 });
 
 test("a view that asks to be shown is shown once, while the session is on screen; what it asked before is not replayed", async () => {
-  localStorage.clear();
-  const { session, offer, close } = followed("views-3");
+  const { session, offer, address, close } = followed("views-3");
   try {
     await session.show();
     // What the session finds when it opens is not acted on.
     await offer("desk:2", "log");
     expect(session.shownView).toBeUndefined();
-    // A new request, seen while the session is on screen, shows the view and is remembered.
+    // A new request, seen while the session is on screen, shows the view, by its address.
     await offer("desk:3", "log");
     expect(session.shownView).toBe("desk");
-    expect(localStorage.getItem("pispark:view:views-3")).toBe("desk");
-    // The person switches back; the same count never switches again.
+    expect(address()).toBe("desk");
+    // The person closes it; the same count never opens it again.
     session.showView();
     await offer("desk:3", "log");
     expect(session.shownView).toBeUndefined();
@@ -217,7 +221,7 @@ test("a view that asks to be shown is shown once, while the session is on screen
     await offer("desk:3", "log", "board:1");
     expect(session.shownView).toBe("board");
 
-    // Off screen and back: requests made meanwhile are found, not seen, so nothing switches.
+    // Off screen and back: requests made meanwhile are found, not seen, so nothing opens.
     session.showView();
     session.hide();
     await session.show();
@@ -227,33 +231,5 @@ test("a view that asks to be shown is shown once, while the session is on screen
     expect(session.shownView).toBe("desk");
   } finally {
     close();
-  }
-});
-
-test("an app's session opens on its home view until the person chooses another, the conversation included", async () => {
-  localStorage.clear();
-  const first = followed("app-1", "desk");
-  try {
-    await first.session.show();
-    // Nothing offers the home view yet: the conversation shows, and nothing is made up.
-    await first.offer("log");
-    expect(first.session.shownView).toBeUndefined();
-    await first.offer("log", "desk");
-    expect(first.session.shownView).toBe("desk");
-    first.session.showView();
-    expect(first.session.shownView).toBeUndefined();
-  } finally {
-    first.close();
-  }
-  // Opened again: the person chose the conversation, so the home view does not come back by itself.
-  const again = followed("app-1", "desk");
-  try {
-    await again.session.show();
-    await again.offer("log", "desk");
-    expect(again.session.shownView).toBeUndefined();
-    again.session.showView("log");
-    expect(again.session.shownView).toBe("log");
-  } finally {
-    again.close();
   }
 });

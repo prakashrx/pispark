@@ -6,7 +6,7 @@
    */
   import { onMount, tick, untrack } from "svelte";
   import { focusMain } from "../lib/focus";
-  import { routeTitle } from "../routes";
+  import { href, routeTitle } from "../routes";
   import { useSessions } from "../features/workspace/session-client.svelte";
   import { sessionName } from "../features/workspace/session-presentation";
   import NewSession from "../features/workspace/NewSession.svelte";
@@ -73,15 +73,21 @@
   });
   // Going somewhere closes the drawer, starts the screen at its top and moves focus there, so
   // screen readers start on the new screen. The first screen keeps focus where the page put it.
+  // A session's side panel is not another screen: where it sits beside the conversation, what it
+  // shows changes the address but not the screen, and the panel looks after focus itself.
   let first = true;
+  let screen = "";
   $effect(() => {
     void route;
-    untrack(() => {
+    const now = untrack(() => {
       layout.drawerOpen = false;
       if (route.name === "agents") sessions.agents.enterRoute();
+      return route.name === "session" && layout.size !== "compact" ? `session ${route.id}` : href(route);
     });
+    const moved = now !== screen;
+    screen = now;
     if (first) return void (first = false);
-    void tick().then(() => focusMain());
+    if (moved) void tick().then(() => focusMain());
   });
   $effect(() => {
     if (!drawer) return;

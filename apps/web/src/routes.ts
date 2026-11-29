@@ -18,8 +18,12 @@ export type DetailsView = (typeof detailsViews)[number];
 export type Route =
   | { name: "home" }
   | { name: "new" }
-  /** `panel`: a session's Details as their own screen (compact); wider, the side panel opens on it. */
-  | { name: "session"; id: string; panel?: DetailsView }
+  /**
+   * `panel`: a session's Details as their own screen (compact); wider, the side panel opens on it.
+   * `view`: a view an extension offers of the session, by its key: beside the conversation, or a
+   * screen of its own on compact.
+   */
+  | { name: "session"; id: string; panel?: DetailsView; view?: string }
   | { name: "archived" }
   /** Without an id, the list of agents; with one, that agent's editor. */
   | { name: "agents"; id?: string }
@@ -44,6 +48,7 @@ export function parseRoute(hash: string): Route {
       return second ? { name: "agents", id: second } : { name: "agents" };
     case "s":
       if (!second) return { name: "home" };
+      if (third === "view" && fourth) return { name: "session", id: second, view: fourth };
       if (third !== "details") return { name: "session", id: second };
       return { name: "session", id: second, panel: isView(fourth) ? fourth : "details" };
     case "settings":
@@ -61,6 +66,7 @@ export function href(route: Route): string {
       return "#/";
     case "session": {
       const session = `#/s/${encodeURIComponent(route.id)}`;
+      if (route.view) return `${session}/view/${encodeURIComponent(route.view)}`;
       if (!route.panel) return session;
       return route.panel === "details" ? `${session}/details` : `${session}/details/${route.panel}`;
     }

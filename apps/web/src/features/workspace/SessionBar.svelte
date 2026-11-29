@@ -5,7 +5,6 @@
   import StatusMark, { type StatusKind } from "../../lib/ui/StatusMark.svelte";
   import { layout } from "../../shell/layout.svelte";
   import ContributionPoint from "./ContributionPoint.svelte";
-  import SessionTabs from "./SessionTabs.svelte";
   import WorkingFrames from "./WorkingFrames.svelte";
   import { details } from "./details.svelte";
   import { canArchive, elapsed, sessionName, sessionState, sessionStatus, STATE_WORDS, type SessionState } from "./session-presentation";
@@ -17,9 +16,9 @@
 
   /**
    * What a session's top bar holds after its name (design language §1.2): an extension's title
-   * chips (where there is room), its state, the switch between its views, Details, and ⋯.
+   * chips (where there is room), its state, the side panel's button, and ⋯.
    */
-  let { tabs = true, onrename }: { tabs?: boolean; onrename?: () => void } = $props();
+  let { onrename }: { onrename?: () => void } = $props();
   const client = useSessions();
   const session = useSession();
   const doc = $derived(session.doc);
@@ -69,6 +68,16 @@
   // A command runs as if it were typed in the reply box and sent, so it needs what a reply needs.
   const ready = $derived(doc?.status === "idle" && !doc.compacting && session.connection === "Live" && !client.busy);
   let picking = $state(false);
+  // The side panel shows a view an extension offers, or the session's Details.
+  const panelOpen = $derived(!!session.shownView || details.view(session.id) !== undefined);
+  // What waits in a view that is not on screen shows on the button.
+  const badged = $derived(session.views.find((view) => view.badge && view.key !== session.shownView));
+  function togglePanel() {
+    if (compact) return details.show(session.id);
+    if (!session.shownView) return details.toggle(session.id);
+    details.close(session.id);
+    session.showView();
+  }
   async function copyLink() {
     const link = new URL(href({ name: "session", id: session.id }), location.href).href;
     try {
@@ -120,18 +129,18 @@
       </span>
     {:else}<StatusMark kind={kinds[current]} {label} words={!compact} detail={since ? elapsed(clock.now - since) : undefined} />{/if}
   </span>{/if}
-{#if tabs}<SessionTabs />{/if}
 <!-- Details: the side panel beside the conversation, or their own screen on compact. -->
 <Button
   variant="ghost"
   size="compact"
   data-details-toggle
-  aria-label="Details"
+  aria-label={badged ? `Details. ${badged.title ?? badged.key}: ${badged.badge}` : "Details"}
   title="Details"
-  aria-pressed={compact ? undefined : details.view(session.id) !== undefined}
-  onclick={() => (compact ? details.show(session.id) : details.toggle(session.id))}
+  aria-pressed={compact ? undefined : panelOpen}
+  onclick={togglePanel}
 >
   <Icon name="panel" class="h-[18px] w-[18px]" />
+  {#if badged}<span class="badge" aria-hidden="true">{badged.badge}</span>{/if}
 </Button>
 <Menu label="Session actions" title={sessionName(info)} items={actions} />
 {#if picking && doc}<CommandPicker
@@ -150,5 +159,16 @@
     font-size: var(--text-sm);
     color: var(--muted-foreground);
     white-space: nowrap;
+  }
+  .badge {
+    min-width: 1.125rem;
+    padding: 0 0.3rem;
+    border-radius: var(--radius-full);
+    background: var(--chip);
+    color: var(--foreground);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1.125rem;
+    text-align: center;
   }
 </style>

@@ -23,21 +23,24 @@ fresh("an app is opened from the sidebar on its home view, and its sessions are 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: "Log", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Log app", exact: true })).toBeVisible();
-  const show = page.getByRole("radiogroup", { name: "Show" });
-  await expect(show.getByRole("radio", { name: "Log" })).toBeChecked();
+  // The home view has the whole width, and the address names it.
+  const home = page.getByRole("complementary", { name: "Log", exact: true });
+  await expect(home.getByRole("button", { name: "Expand" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/view\/log$/);
   // It is listed under its app, which is open around it, and not among the sessions.
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
   await expect(started(page)).toHaveCount(1);
   await expect(started(page)).toHaveAttribute("aria-current", "page");
   await expect(sessions(page)).toContainText("No sessions yet.");
 
-  // Any session shows as a conversation, and that choice is kept for it.
-  await show.getByRole("radio", { name: "Log" }).focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("main")).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("main")).toBeVisible();
+  // Any session shows as a conversation: closing the view leaves it alone. Opened again, an app shows its home view.
+  await home.getByRole("button", { name: "Close Log" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Log", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Reply to session" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Log app", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Log", exact: true })).toBeVisible();
 
   // New session makes a second one, which opens on the home view again.
   await apps(page).getByRole("button", { name: "New session" }).click();
@@ -102,5 +105,5 @@ fresh("the editor makes an agent an app; with no view of that key, the app opens
   // Review has no extension that offers "board": nothing is made up, the conversation shows.
   await expect(page.getByRole("main")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Review", exact: true })).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "Show" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Views" })).toHaveCount(0);
 });

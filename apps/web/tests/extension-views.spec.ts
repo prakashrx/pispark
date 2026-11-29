@@ -92,9 +92,11 @@ test("an extension offers whole views of the session: the person switches, the c
   const reply = page.getByRole("textbox", { name: "Reply to session" });
   const ready = () => expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
   await ready();
-  // No view offered yet: no switch.
-  const show = page.getByRole("radiogroup", { name: "Show" });
-  await expect(show).toHaveCount(0);
+  // No view offered yet: Details lists none, and there is no switch in the header.
+  const views = page.getByRole("list", { name: "Views" });
+  const detailsButton = page.locator("[data-details-toggle]");
+  await expect(views).toHaveCount(0);
+  await expect(page.getByRole("radiogroup", { name: "Show" })).toHaveCount(0);
 
   // The session's ⋯ menu (Details, Commands…, Copy link, Archive). Escape closes it and focus returns
   // to its button. Commands… lists what the extensions registered with Pi; choosing one sends it as
@@ -132,22 +134,25 @@ test("an extension offers whole views of the session: the person switches, the c
   await page.keyboard.press("Enter");
   await expect(picker).toHaveCount(0);
 
-  // The view is offered, not shown: the conversation stays until the person chooses.
-  await expect(show.locator("label")).toHaveText(["Conversation", "Fixture page"]);
-  await expect(show.getByRole("radio", { name: "Conversation" })).toBeChecked();
+  // The view is offered, not shown: the conversation stays alone until the person opens it. Details lists it.
+  await expect(views.getByRole("link")).toHaveText(["Fixture page"]);
   await expect(reply).toBeVisible();
   const area = page.locator('[data-point="session.view"]');
   await expect(area).toHaveCount(0);
 
-  // By keyboard: the arrow keys move through the switch, and focus stays on it.
-  await show.getByRole("radio", { name: "Conversation" }).focus();
-  await page.keyboard.press("ArrowRight");
+  // By keyboard: the link opens the view in the side panel, beside the conversation. Focus goes to
+  // the panel's title, and the address names the view.
+  await views.getByRole("link", { name: "Fixture page" }).focus();
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("complementary", { name: "Fixture page" });
   await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
-  await expect(show.getByRole("radio", { name: "Fixture page" })).toBeChecked();
-  await expect(show.getByRole("radio", { name: "Fixture page" })).toBeFocused();
-  // The view has the area under the header, at its whole width; the reply box steps aside.
-  await expect(reply).toHaveCount(0);
+  await expect(panel.locator("h2").first()).toBeFocused();
+  await expect(page).toHaveURL(/#\/s\/[^/]+\/view\/page$/);
+  await expect(reply).toBeVisible();
   await expect(page.getByRole("region", { name: "Fixture page", exact: true }).first()).toBeVisible();
+  // Beside the conversation it is a column. Expand gives it the whole width; on a phone it is a screen of its own.
+  expect((await area.boundingBox())!.width).toBeLessThan(500);
+  await panel.getByRole("button", { name: "Expand" }).click();
   const main = (await page.getByRole("main").boundingBox())!;
   expect((await area.boundingBox())!.width).toBeGreaterThan(main.width - 2);
   for (const width of [1920, 390, 1440]) {
@@ -165,54 +170,59 @@ test("an extension offers whole views of the session: the person switches, the c
   await expect.poll(() => mark.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await expect(area.getByRole("listitem")).toHaveText(["First listing", "Second listing"]);
 
-  // The choice is remembered for this session: the same view shows after the page is loaded again.
+  // The address keeps the view: it shows after the page is loaded again. Closed by keyboard, focus
+  // returns to the Details button, the conversation is alone, and stays so after another reload.
   await page.reload();
   await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
-  await show.getByRole("radio", { name: "Fixture page" }).focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(show.getByRole("radio", { name: "Conversation" })).toBeFocused();
+  await page.getByRole("button", { name: "Close Fixture page" }).focus();
+  await page.keyboard.press("Enter");
   await expect(area).toHaveCount(0);
+  await expect(detailsButton).toBeFocused();
   await expect(page.getByRole("main")).toBeVisible();
   await page.reload();
   await expect(reply).toBeVisible();
-  await expect(show.getByRole("radio", { name: "Conversation" })).toBeChecked();
+  await expect(area).toHaveCount(0);
 
-  // A view that asks to be shown is shown; focus, which was in the reply box, moves to the view's region.
+  // A view that asks to be shown opens beside the conversation; focus, which was in the reply box, moves to its title.
   await ready();
   await reply.fill("/page show");
   await reply.press("Enter");
   await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
-  // Focus moves to the screen's main region, where the view now is.
-  await expect(page.getByRole("main")).toBeFocused();
-  await expect(page.getByRole("region", { name: "Fixture page", exact: true }).first()).toBeVisible();
-  // It asked once: the person switches back, and another offer does not move them.
-  await show.getByText("Conversation", { exact: true }).click();
+  await expect(panel.locator("h2").first()).toBeFocused();
+  // It asked once: the person closes it, and another offer opens nothing. Details lists both.
+  await panel.getByRole("button", { name: "Close Fixture page" }).click();
   await ready();
   await reply.fill("/page second");
   await reply.press("Enter");
-  await expect(show.locator("label")).toHaveText(["Conversation", "Fixture page", "Second page"]);
-  await expect(show.getByRole("radio", { name: "Conversation" })).toBeChecked();
+  // What waits in a closed view is said on the Details button, and beside the view's name once Details are open.
+  await expect(detailsButton).toHaveAccessibleName("Details. Second page: 2");
+  await detailsButton.click();
+  await expect(views.getByRole("link")).toHaveText(["Fixture page", "Second page"]);
+  await expect(views.getByRole("listitem").filter({ hasText: "Second page" })).toContainText("2");
+  await expect(area).toHaveCount(0);
 
-  // Narrow: the switch stays inside the header and nothing scrolls sideways, in either view.
+  // Narrow: nothing scrolls sideways. Details is a screen that lists the views, and a view is a
+  // screen of its own under its title.
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(show).toBeVisible();
+  await expect(reply).toBeVisible();
   expect(await fits()).toBe(true);
-  // The header is drawn again for the narrow layout: measure the switch once it is settled there.
-  await expect.poll(async () => (await show.boundingBox())?.width ?? 0).toBeGreaterThan(0);
-  const track = (await show.boundingBox())!;
-  expect(track.x).toBeGreaterThanOrEqual(0);
-  expect(track.x + track.width).toBeLessThanOrEqual(390);
-  await show.getByText("Fixture page", { exact: true }).click();
+  await detailsButton.click();
+  await views.getByRole("link", { name: "Fixture page" }).click();
   await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Fixture page", exact: true })).toBeVisible();
+  await expect(reply).toHaveCount(0);
   expect(await fits()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  // Beside the conversation again, the view is drawn anew in the side panel and reads its files again: let it finish.
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("listitem")).toHaveText(["First listing", "Second listing"]);
 
-  // When the extension removes the view that shows, the conversation is back and focus is in its region.
+  // When the extension removes the view that shows, the conversation is alone again and focus is in its region.
   await area.getByRole("button", { name: "Remove this page" }).focus();
   await page.keyboard.press("Enter");
   await expect(area).toHaveCount(0);
-  await expect(show.locator("label")).toHaveText(["Conversation", "Second page"]);
+  await expect(views.getByRole("link")).toHaveText(["Second page"]);
   await expect(reply).toBeVisible();
   await expect(page.getByRole("main")).toBeFocused();
 

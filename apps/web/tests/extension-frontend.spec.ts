@@ -19,18 +19,16 @@ test("an extension's own frontend runs the session: it shows the messages as the
   await ask.fill("hello");
   await ask.press("Enter");
 
-  // The session opens on the conversation; the extension's view is one choice away. It shows the
-  // first message and its answer, from the session.
-  const show = page.getByRole("radiogroup", { name: "Show" });
-  await expect(show.getByRole("radio", { name: "Conversation" })).toBeChecked();
-  await show.getByText("Log", { exact: true }).click();
+  // The session opens on the conversation; Details lists the extension's view. Opened, it shows
+  // the first message and its answer, from the session.
+  const views = page.getByRole("list", { name: "Views" });
+  await views.getByRole("link", { name: "Log", exact: true }).click();
   const log = page.getByRole("region", { name: "Log frontend" });
   await expect(log.locator('li[data-who="you"]')).toHaveText(["you> hello"]);
   await expect(log.locator('li[data-who="pi"]')).toHaveCount(1);
   await expect(log.getByRole("status")).toHaveText("state: idle");
-  // PiSpark's own reply box is not there; the session's header is.
-  await expect(page.getByRole("textbox", { name: "Reply to session" })).toHaveCount(0);
-  await expect(show.getByRole("radio", { name: "Log" })).toBeChecked();
+  // It sits beside PiSpark's own conversation and reply box: two frontends of one session.
+  await expect(page.getByRole("textbox", { name: "Reply to session" })).toBeVisible();
 
   // It sends with its own input, and the answer streams into it.
   const input = log.getByRole("textbox", { name: "Log input" });
@@ -47,15 +45,20 @@ test("an extension's own frontend runs the session: it shows the messages as the
   const question = log.getByRole("group", { name: "Proceed?" });
   await expect(question).toBeVisible();
   await expect(log.getByRole("status")).toHaveText("state: running");
-  // PiSpark says so too, whichever view shows, and offers the conversation, where its own question is.
+  // On a phone the view is a screen of its own, so PiSpark says there that the session waits and
+  // offers the conversation, where its own question is. Beside the conversation nothing is hidden.
   const waiting = page.getByRole("status").filter({ hasText: "This session is waiting for your answer." });
+  await expect(waiting).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(waiting.getByRole("button", { name: "Show conversation" })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(question).toBeVisible();
   await question.getByRole("button", { name: "yes" }).click();
   await expect(question).toHaveCount(0);
   await expect(log.getByRole("status")).toHaveText("state: idle");
 
   // PiSpark's frontend is the other one for the same session: the same messages, and its reply box.
-  await show.getByText("Conversation", { exact: true }).click();
+  await page.getByRole("button", { name: "Close Log", exact: true }).click();
   await expect(log).toHaveCount(0);
   const conversation = page.getByRole("main");
   const mine = conversation.locator(".user-bubble");
@@ -66,7 +69,8 @@ test("an extension's own frontend runs the session: it shows the messages as the
   await expect(mine).toHaveText(["hello", "second", "ui-confirm", "third"]);
   await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
   // Back in the extension's frontend, what was sent from PiSpark's is there too.
-  await show.getByText("Log", { exact: true }).click();
+  await page.locator("[data-details-toggle]").click();
+  await views.getByRole("link", { name: "Log", exact: true }).click();
   await expect(log.locator('li[data-who="you"]')).toHaveText(["you> hello", "you> second", "you> ui-confirm", "you> third"]);
 
   expect(errors).toEqual([]);

@@ -383,6 +383,8 @@ export default function mind(pi: ExtensionAPI) {
       title: "Mind",
       component: new URL("./Mind.svelte", import.meta.url),
       props: { snapshot },
+      // What waits on the person shows with the view's name, before it is opened.
+      badge: snapshot.waiting.filter((question) => question.answer === undefined).length,
       ...(attention ? { attention: true } : {}),
       calls: {
         answer: async (data: { id?: unknown; text?: unknown }) => answerQuestion(ctx, text(data?.id, 16), text(data?.text, 2000)),

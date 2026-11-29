@@ -1,11 +1,12 @@
 <script lang="ts">
   /**
    * A session's screen (set 3): its name, state and actions in the top bar; its notices; the
-   * conversation (or the view an extension offers) as Main, the screen's only scroll; and the
-   * dock: the shelf, the reply box and the status line. Its Details sit in the side panel beside
-   * it (design language §1.5), or on compact are screens of their own.
+   * conversation as Main, the screen's only scroll; and the dock: the shelf, the reply box and the
+   * status line. Beside it, in the side panel (design language §1.5): its Details, or a view one of
+   * its extensions offers. On compact those are screens of their own.
    */
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { focusMain } from "../../lib/focus";
   import Menu from "../../lib/ui/Menu.svelte";
   import { href } from "../../routes";
   import Screen from "../../shell/Screen.svelte";
@@ -15,11 +16,11 @@
   import Composer from "./Composer.svelte";
   import ReadOnlyReply from "./ReadOnlyReply.svelte";
   import ContributionPoint from "./ContributionPoint.svelte";
-  import SessionArea from "./SessionArea.svelte";
+  import Conversation from "./Conversation.svelte";
   import SessionBar from "./SessionBar.svelte";
   import SessionDetails, { detailsTitle } from "./SessionDetails.svelte";
   import SessionNotices from "./SessionNotices.svelte";
-  import SessionTabs from "./SessionTabs.svelte";
+  import SessionView from "./SessionView.svelte";
   import Shelf from "./Shelf.svelte";
   import ActivityStrip from "../started/ActivityStrip.svelte";
   import StatusLine from "./StatusLine.svelte";
@@ -54,6 +55,46 @@
   const asked = $derived(!!parent && ["working", "waiting", "asked"].includes(session.info!.ask!.state));
   const view = $derived(session.views.find((offer) => offer.key === session.shownView));
   const compact = $derived(layout.size === "compact");
+  /** The view has the whole width, not a column beside the conversation. */
+  let wide = $state(false);
+  // An app's session opens on its home view, at full width, once. After that the address says what shows.
+  let homeShown = false;
+  $effect(() => {
+    const home = session.info?.agent.home;
+    const route = router.route;
+    if (homeShown || !home || !session.views.some((offer) => offer.key === home)) return;
+    homeShown = true;
+    if (route.name !== "session" || route.id !== session.id || route.view || route.panel) return;
+    untrack(() => {
+      wide = true;
+      history.replaceState(history.state, "", href({ name: "session", id: session.id, view: home }));
+      router.sync();
+    });
+  });
+  // A question is asked in the conversation, so the conversation comes back beside the view.
+  $effect(() => {
+    if (session.info?.waiting) wide = false;
+  });
+  // A view the person opened takes focus, as Details do; one that was there when the screen opened does not.
+  let focusView = $state(false);
+  let lastView = untrack(() => view?.key);
+  $effect(() => {
+    const key = view?.key;
+    if (key === lastView) return;
+    lastView = key;
+    if (key) return void (focusView = true);
+    wide = false;
+    // Its extension took the view away while focus was in it: focus goes to the conversation, not to nowhere.
+    void tick().then(() => document.activeElement === document.body && focusMain());
+  });
+  function toDetails() {
+    details.show(session.id);
+    session.showView();
+  }
+  function closeView() {
+    details.close(session.id);
+    session.showView();
+  }
   // An extension's window title names the browser tab while this session is open.
   $effect(() => {
     const title = session.doc?.extensions.title;
@@ -87,7 +128,6 @@
   ]);
 </script>
 
-{#snippet tabs()}<SessionTabs />{/snippet}
 {#snippet replyDock()}
   <Shelf />
   {#if session.info}<ActivityStrip owner={session.info} />{/if}
@@ -99,7 +139,12 @@
 
 {#snippet detailsMenu()}{#if detailsActions.length}<Menu label="Details actions" items={detailsActions} />{/if}{/snippet}
 
-{#if compact && panelRoute}
+{#if compact && view}
+  <Screen title={view.title ?? view.key} back={{ name: "session", id: session.id }} flush scroll={false}>
+    {#snippet notices()}<SessionNotices />{/snippet}
+    <SessionView {view} />
+  </Screen>
+{:else if compact && panelRoute}
   <Screen
     title={detailsTitle(panelRoute, agent)}
     back={panelRoute === "details" ? { name: "session", id: session.id } : { name: "session", id: session.id, panel: "details" }}
@@ -114,15 +159,29 @@
     rename={session.info ? (title) => session.rename(title) : undefined}
     bind:renaming
     flush
-    scroll={!view}
-    dock={view ? undefined : replyDock}
-    below={compact && session.views.length ? tabs : undefined}
+    dock={replyDock}
   >
-    {#snippet actions()}<SessionBar tabs={!compact} onrename={() => (renaming = true)} />{/snippet}
+    {#snippet actions()}<SessionBar onrename={() => (renaming = true)} />{/snippet}
     {#snippet notices()}<SessionNotices />{/snippet}
-    <SessionArea {session} />
+    <Conversation />
   </Screen>
-  {#if side}
+  {#if view}
+    <SidePanel
+      title={view.title ?? view.key}
+      flush
+      over={!layout.panelFits}
+      expanded={wide}
+      wantsFocus={focusView}
+      onfocused={() => (focusView = false)}
+      onexpand={(expanded) => (wide = expanded)}
+      onback={toDetails}
+      backLabel="Back to Details"
+      onclose={closeView}
+      closeLabel={`Close ${view.title ?? view.key}`}
+    >
+      <SessionView {view} />
+    </SidePanel>
+  {:else if side}
     <SidePanel
       title={detailsTitle(side, agent)}
       over={!layout.panelFits}

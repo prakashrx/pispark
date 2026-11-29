@@ -29,6 +29,10 @@ export interface SessionHost {
   roomForDraft(): boolean;
   /** Something to say that is not about this session alone. */
   notice(message: string): void;
+  /** The key of the view of a session that the address says shows; none for its conversation alone. */
+  shownView(sessionId: string): string | undefined;
+  /** Goes to a view of a session, or back to its conversation alone (no key). */
+  showView(sessionId: string, key?: string): void;
 }
 
 /**
@@ -262,24 +266,17 @@ export class Session {
     return contributionsFor(this.doc?.extensions, "session.view");
   }
   /**
-   * The key of the view that shows; none while the conversation does. It is the person's choice
-   * for this session and, until they make one, the home view of an app agent.
+   * The key of the view that shows with the conversation; none while the conversation shows alone.
+   * It is what the address says, so Back, a reload and a link keep it. A view the address names
+   * that is not offered yet shows once it is.
    */
   get shownView(): string | undefined {
-    const key = this.chosenView ?? this.info?.agent?.home;
+    const key = this.host.shownView(this.id);
     return key && this.views.some((view) => view.key === key) ? key : undefined;
   }
-  /**
-   * Shows a view, or the conversation (no key). The choice is kept for this session in the
-   * browser: a view that is not offered yet shows once it is.
-   */
+  /** Shows a view, or the conversation alone (no key). */
   showView(key?: string) {
-    this.chosenView = key ?? "";
-    try {
-      localStorage.setItem(viewChoice(this.id), this.chosenView);
-    } catch {
-      /* The choice lasts for this visit when browser storage is unavailable. */
-    }
+    this.host.showView(this.id, key);
   }
 
   // ---- For the app that holds the session --------------------------------------------------------
@@ -288,8 +285,6 @@ export class Session {
   row = $state<SessionInfo>();
   /** The session's history and live document, as the server's operations keep them. */
   readonly live: LiveSession;
-  /** The view the person chose: "" is the conversation, unset is no choice yet. */
-  private chosenView = $state<string>();
   /** How often each view had asked to be shown when last looked; unset until the session shows. */
   private asked?: Map<string, number>;
   private draftRevision = 0;
@@ -307,11 +302,6 @@ export class Session {
     private readonly host: SessionHost,
   ) {
     this.live = new LiveSession((path) => transport.json(path));
-    try {
-      this.chosenView = localStorage.getItem(viewChoice(id)) ?? undefined;
-    } catch {
-      /* The conversation shows when browser storage is unavailable. */
-    }
   }
 
   /** The session is on screen: load it on the server if it is not, then follow it live. */
@@ -470,16 +460,5 @@ export class Session {
     if (!before) return;
     const asking = this.views.findLast((view) => (view.attention ?? 0) > (before.get(view.key) ?? 0));
     if (asking) this.showView(asking.key);
-  }
-}
-
-/** Where the browser keeps the view a person last chose for a session. */
-const viewChoice = (sessionId: string) => `pispark:view:${sessionId}`;
-/** A deleted session's view choice goes with it. */
-export function forgetViewChoice(sessionId: string) {
-  try {
-    localStorage.removeItem(viewChoice(sessionId));
-  } catch {
-    /* Nothing was kept. */
   }
 }

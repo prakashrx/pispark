@@ -21,6 +21,7 @@
     backLabel = "Back",
     onclose,
     closeLabel = "Close panel",
+    flush = false,
     actions,
     children,
   }: {
@@ -37,6 +38,8 @@
     backLabel?: string;
     onclose: () => void;
     closeLabel?: string;
+    /** The content has the panel's whole area and scrolls itself (an extension's view). */
+    flush?: boolean;
     actions?: Snippet;
     children: Snippet;
   } = $props();
@@ -138,7 +141,7 @@
       <Icon name="close" class="h-4 w-4" />
     </button>
   </header>
-  <div class="body">{@render children()}</div>
+  <div class="body" class:flush>{@render children()}</div>
 </aside>
 
 <style>
@@ -238,7 +241,13 @@
     /* Content lays itself out for the panel's width, not the window's. */
     container-type: inline-size;
   }
-  .expanded .body > :global(*) {
+  .body.flush {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+  }
+  .expanded .body:not(.flush) > :global(*) {
     max-width: 64rem;
     margin-inline: auto;
   }

@@ -49,6 +49,16 @@ interface Placed {
   title?: string;
   /** How many times a whole view asked to be shown. */
   attention?: number;
+  /** What a whole view shows with its name before it is opened. */
+  badge?: string;
+}
+
+/** A view's badge as it is shown: a count above zero, or one to eight characters. Nothing, an empty text and zero show none. */
+function badgeOf(badge: unknown): string | undefined {
+  if (badge === undefined || badge === null || badge === "" || badge === 0) return undefined;
+  if (typeof badge === "number" && Number.isInteger(badge) && badge > 0) return badge > 99 ? "99+" : String(badge);
+  if (typeof badge === "string" && /^[^\p{C}]{1,8}$/u.test(badge.trim())) return badge.trim();
+  throw new Error("a badge is a count or 1 to 8 characters");
 }
 
 /** The extension's own error from a call, given back to the component that made it. */
@@ -179,8 +189,8 @@ export class ExtensionViews {
   private place(data: unknown) {
     if (this.closed) return;
     if (!data || typeof data !== "object" || Array.isArray(data))
-      throw new Error("expected { point, component, props?, calls?, files?, key?, title?, attention? }");
-    const { point, key = "", title, attention, component, props, calls: given, files, ...rest } = data as Record<string, unknown>;
+      throw new Error("expected { point, component, props?, calls?, files?, key?, title?, attention?, badge? }");
+    const { point, key = "", title, attention, badge, component, props, calls: given, files, ...rest } = data as Record<string, unknown>;
     if (Object.keys(rest).length) throw new Error(`unknown field ${Object.keys(rest)[0]}`);
     if (typeof point !== "string" || !(ITEM_POINT.test(point) || this.drawn(point))) throw new Error(`unknown point ${String(point)}`);
     if (typeof key !== "string" || !KEY.test(key)) throw new Error("key must be a short name");
@@ -188,6 +198,7 @@ export class ExtensionViews {
     if (view && !key) throw new Error(`${point} needs a key`);
     // Any contribution may be titled (a panel's heading); only a view must be, and only a view asks to be shown.
     if (!view && attention !== undefined) throw new Error(`${point} takes no attention: only a view does`);
+    if (!view && badge !== undefined) throw new Error(`${point} takes no badge: only a view does`);
     if (!view && title !== undefined && (typeof title !== "string" || !TITLE.test(title.trim())))
       throw new Error("a title is 1 to 40 characters");
     const id = `${point}\u0000${key}`;
@@ -216,6 +227,7 @@ export class ExtensionViews {
       // Each request to be shown counts once, so a client can tell a new one from one it has seen.
       ...(typeof title === "string" ? { title: title.trim() } : {}),
       ...(view ? { attention: (previous?.attention ?? 0) + (attention ? 1 : 0) } : {}),
+      ...(view ? { badge: badgeOf(badge) } : {}),
     };
     this.placed.set(id, entry);
     this.host.changed();
@@ -318,7 +330,7 @@ export class ExtensionViews {
 
   /** What the browser mounts: compiled contributions, in the order they were placed. */
   view(): ExtensionContribution[] {
-    return [...this.placed.values()].flatMap(({ point, key, url, props, title, attention }) =>
+    return [...this.placed.values()].flatMap(({ point, key, url, props, title, attention, badge }) =>
       url
         ? [
             {
@@ -328,6 +340,7 @@ export class ExtensionViews {
               ...(props === undefined ? {} : { props }),
               ...(title === undefined ? {} : { title }),
               ...(attention ? { attention } : {}),
+              ...(badge ? { badge } : {}),
             },
           ]
         : [],
