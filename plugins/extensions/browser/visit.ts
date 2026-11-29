@@ -1,6 +1,14 @@
 import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { chromium, type Browser, type Dialog, type Page, type Request } from "playwright-core";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  type Dialog,
+  type Page,
+  type Request,
+} from "playwright-core";
 
 export interface Size {
   width: number;
@@ -13,11 +21,16 @@ export const SIZES = {
   desktop: { width: 1280, height: 800 },
 } as const satisfies Record<string, Size>;
 
+/** A window as narrow as a tablet or a phone is a touch device, as those are. */
+export const touch = (size: Size) => size.width <= SIZES.tablet.width;
+
 const NAVIGATION_MS = 30_000;
 const IDLE_MS = 15 * 60_000;
 const MAX_PROBLEMS = 20;
 /** A page is settled when nothing has loaded or changed for this long. */
 const QUIET_MS = 150;
+/** A page that has just loaded is given longer: it may draw itself a moment after it arrives. */
+const LOADED_QUIET_MS = 400;
 /** A page that never goes quiet (it streams, polls or animates) is read anyway after this long. */
 const SETTLE_MS = 3_000;
 /** A request still open after this long is a stream, not something loading. */
@@ -95,13 +108,54 @@ export async function launch(): Promise<Browser> {
 const short = (text: string) => (text.length > 300 ? `${text.slice(0, 299)}…` : text);
 
 /**
- * One browser and one page for a session. The browser starts on first use. Left unused for a
- * while it goes to sleep: it closes and gives its memory back, and the next use starts it again at
- * the address it was on. Each start is a clean profile held in memory, so nothing is kept between
- * starts. A tab the page opens becomes the page, and closing it brings the one before back.
+ * One browser serves every session of this PiSpark that needs one, because a browser is heavy and a
+ * window in it is not. Each session has a window to itself (a browser context) with its own
+ * cookies, storage and cache, so sessions share the browser's memory and nothing else. The browser
+ * closes with its last window. It is kept on the global object so that it is one however many times
+ * this file is loaded.
+ */
+const HELD = Symbol.for("pispark.browser");
+const held = ((globalThis as { [HELD]?: { browser?: Promise<Browser>; windows: number } })[HELD] ??= { windows: 0 });
+
+/** A window of the session's own in the shared browser, which is started if it is not running. */
+async function enter(start: () => Promise<Browser>, options: BrowserContextOptions): Promise<BrowserContext> {
+  held.windows += 1;
+  try {
+    if (!held.browser) {
+      const starting = (held.browser = start());
+      const gone = () => void (held.browser === starting && (held.browser = undefined));
+      starting.then((browser) => browser.on("disconnected", gone), gone);
+    }
+    const context = await (await held.browser).newContext(options);
+    context.on("close", leave);
+    return context;
+  } catch (error) {
+    leave();
+    throw error;
+  }
+}
+
+function leave(): void {
+  held.windows -= 1;
+  if (held.windows || !held.browser) return;
+  const closing = held.browser;
+  held.browser = undefined;
+  void closing.then(
+    (browser) => browser.close(),
+    () => {},
+  );
+}
+
+/**
+ * A session's window in the browser, and its one page. The window opens on first use. Left unused
+ * for a while it goes to sleep: it closes and gives its memory back, and the next use opens it
+ * again at the address it was on. Each window is a clean profile held in memory, so nothing is kept
+ * between them. A tab the page opens becomes the page, and closing it brings the one before back.
  */
 export class Visit {
-  private browser?: Browser;
+  private context?: BrowserContext;
+  /** The sign-ins a page keeps when it moves to a window of the other kind (see `device`). */
+  private carried?: Awaited<ReturnType<BrowserContext["storageState"]>>;
   /** The page and the tabs it opened, the one in use last. */
   private pages: Page[] = [];
   private idle?: NodeJS.Timeout;
@@ -109,11 +163,13 @@ export class Visit {
   private dialogs: string[] = [];
   /** What is still loading, and since when. */
   private loading = new Map<Request, number>();
+  /** The page has loaded since it last settled. */
+  private fresh = false;
   /** How the next dialog is answered; without it an alert is closed and a question is declined. */
   answer?: "accept" | "dismiss";
   /** Where the page was when it was last used, to wake a sleeping browser there. */
   private where?: { url: string; size: Size };
-  private woken = false;
+  private loaded?: "sleep" | "device";
   /** Told when the browser has closed, however that came about: asleep when a next use will wake it. */
   onClose?: (asleep: boolean) => void;
 
@@ -124,7 +180,7 @@ export class Visit {
 
   /** The page, taken to an address. */
   async open(url: string, size?: Size): Promise<Page> {
-    const page = await this.ready(size);
+    const page = await this.ready(size, false);
     // Loading a page is use: the browser is not at rest until it is done.
     clearTimeout(this.idle);
     try {
@@ -142,15 +198,18 @@ export class Visit {
   async showing(size?: Size): Promise<Page> {
     if (this.page) return this.ready(size);
     if (!this.where) throw new Error("No page is open. Open one with browser_open.");
-    this.woken = true;
+    this.loaded = "sleep";
     return this.open(this.where.url, size ?? this.where.size);
   }
 
-  /** Whether the browser woke since this was last asked: the page was loaded again, so what was unsaved in it is gone. */
-  woke(): boolean {
-    const woken = this.woken;
-    this.woken = false;
-    return woken;
+  /**
+   * Why the page was loaded again since this was last asked, if it was: the browser woke from sleep,
+   * or the page moved to another kind of device. Either way what was unsaved in it is gone.
+   */
+  again(): "sleep" | "device" | undefined {
+    const loaded = this.loaded;
+    this.loaded = undefined;
+    return loaded;
   }
 
   /** Someone is looking at the page: it is in use. */
@@ -158,12 +217,12 @@ export class Visit {
     if (this.page) this.rest();
   }
 
-  /** Closes the browser and remembers where it was. */
+  /** Closes the window and remembers where it was. */
   async sleep(): Promise<void> {
     clearTimeout(this.idle);
-    const browser = this.browser;
+    const context = this.context;
     this.forget();
-    await browser?.close().catch(() => {});
+    await context?.close().catch(() => {});
   }
 
   private get page(): Page | undefined {
@@ -187,9 +246,13 @@ export class Visit {
   /**
    * Waits until the page has stopped loading and changing, so it is read as a person would see it.
    * False when it was still busy at the limit: a page that streams, polls or animates never stops.
+   * What a page does on a timer cannot be seen coming: one that fills itself in later than a moment
+   * after it loads looks finished before it is.
    */
   async settle(): Promise<boolean> {
     const end = Date.now() + SETTLE_MS;
+    const quiet = this.fresh ? LOADED_QUIET_MS : QUIET_MS;
+    this.fresh = false;
     const left = () => Math.max(0, end - Date.now());
     const busy = () => [...this.loading.values()].some((since) => Date.now() - since < STREAM_MS);
     for (;;) {
@@ -199,7 +262,7 @@ export class Visit {
       // A page on its way somewhere else has no document to watch: wait for the next one.
       await page
         .waitForLoadState("load", { timeout: left() })
-        .then(() => page.evaluate(`(${UNCHANGED})(${JSON.stringify([QUIET_MS, left()])})`))
+        .then(() => page.evaluate(`(${UNCHANGED})(${JSON.stringify([quiet, left()])})`))
         .catch(() => {});
       if (!was && !busy() && page === this.page) return true;
       if (!left()) return false;
@@ -216,18 +279,21 @@ export class Visit {
 
   private forget(): void {
     const open = !!this.page;
-    this.browser = undefined;
+    this.context = undefined;
     this.pages = [];
     this.noticed = [];
     this.dialogs = [];
     this.loading.clear();
-    if (open) this.onClose?.(!!this.where);
+    // A page on its way to another window has not closed.
+    if (open && !this.carried) this.onClose?.(!!this.where);
   }
 
-  private async ready(size?: Size): Promise<Page> {
+  /** The page, at a size if one is given. With `stay` it is still on its address afterwards, whatever the size took. */
+  private async ready(size?: Size, stay = true): Promise<Page> {
     clearTimeout(this.idle);
     try {
-      return await this.started(size);
+      const now = this.page?.viewportSize();
+      return size && now && touch(size) !== touch(now) ? await this.device(size, stay) : await this.started(size);
     } finally {
       // The clock starts when the browser is there, so a slow start is not mistaken for no use.
       this.rest();
@@ -243,11 +309,36 @@ export class Visit {
     this.idle.unref();
   }
 
+  /**
+   * A phone has touch and a desktop has a mouse, and a window is one or the other from its start.
+   * So a change between the two moves the page to a new window, with its sign-ins, and loads it again.
+   */
+  private async device(size: Size, stay: boolean): Promise<Page> {
+    const url = this.page!.url();
+    this.carried = await this.context!.storageState();
+    await this.sleep();
+    const page = await this.started(size);
+    if (stay) {
+      this.loaded = "device";
+      await page.goto(url, { waitUntil: "load", timeout: NAVIGATION_MS });
+    }
+    return page;
+  }
+
   private async started(size?: Size): Promise<Page> {
     if (!this.page) {
-      const browser = (this.browser = await this.start());
-      browser.on("disconnected", () => this.browser === browser && this.forget());
-      const context = await browser.newContext({ viewport: size ?? SIZES.desktop, acceptDownloads: false, serviceWorkers: "block" });
+      const viewport = size ?? SIZES.desktop;
+      const carried = this.carried;
+      this.carried = undefined;
+      const context = (this.context = await enter(this.start, {
+        viewport,
+        acceptDownloads: false,
+        serviceWorkers: "block",
+        ...(touch(viewport) ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}),
+        ...(carried ? { storageState: carried } : {}),
+      }));
+      // The browser may close under the window, as when it crashes.
+      context.on("close", () => this.context === context && this.forget());
       // A tab the page opens is where its work went on: it becomes the page.
       context.on("page", (opened) => this.watched(opened));
       this.watched(await context.newPage());
@@ -264,13 +355,16 @@ export class Visit {
     page.on("close", () => {
       this.pages = this.pages.filter((each) => each !== page);
       // The last one gone is the browser done with.
-      if (!this.pages.length && this.browser) void this.sleep();
+      if (!this.pages.length && this.context) void this.sleep();
     });
     page.on("dialog", (dialog) => void this.answered(dialog));
     const note = (line: string) => this.noticed.length < MAX_PROBLEMS && this.noticed.push(short(line));
     page.on("request", (request) => {
       // A new page starts here: what the one before complained of is not this one's.
-      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) this.noticed = [];
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        this.noticed = [];
+        this.fresh = true;
+      }
       if (!["eventsource", "websocket"].includes(request.resourceType())) this.loading.set(request, Date.now());
     });
     page.on("requestfinished", (request) => this.loading.delete(request));

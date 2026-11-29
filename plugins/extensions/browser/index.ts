@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Page } from "playwright-core";
 import { Type } from "typebox";
@@ -48,6 +49,8 @@ function unlessStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Pr
 const folder = (ctx: ExtensionContext) => join(ctx.sessionManager.getSessionDir(), "extensions", "browser");
 /** How many things the person did are kept for the agent's next look. */
 const MAX_DONE = 10;
+const SLEPT = "The browser had gone to sleep and opened this page again: anything unsaved in it is gone.";
+const MOVED = "A phone has touch and a desktop has a mouse, so the page was loaded again for its new size: anything unsaved in it is gone.";
 
 /**
  * A browser for the session's agent: open a page, look at it, act on it. The page is read once it
@@ -88,7 +91,8 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
   let watched = false;
   /** What happened around the page that the agent has not been told: the browser woke, the person is watching, the person did something. */
   function news(): string[] {
-    const lines = visit.woke() ? ["The browser had gone to sleep and opened this page again: anything unsaved in it is gone."] : [];
+    const loaded = visit.again();
+    const lines = loaded ? [loaded === "sleep" ? SLEPT : MOVED] : [];
     if (pane.watched && !watched) lines.push("The person has the Browser view open and sees what you do.");
     watched = pane.watched;
     if (done.length) lines.push(`Since you last looked, the person: ${done.splice(0).join("; ")}.`);
@@ -99,7 +103,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
   let checked: { of: string; found: string } | undefined;
 
   /** The page once it has settled, read as asked. `again` tells the layout checks even when they were told before. */
-  async function read(asked: Asked, ctx: ExtensionContext, again = false): Promise<{ page: Page; text: string; problems: string[] }> {
+  async function read(asked: Asked, again = false): Promise<{ page: Page; text: string; problems: string[] }> {
     const busy = !(await visit.settle());
     const page = await visit.showing();
     await pane.follow(page);
@@ -110,7 +114,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
       problems,
       busy,
       told: again || checked?.of !== of ? undefined : checked.found,
-      folder: folder(ctx),
+      folder: pane.folder,
     });
     if (reading.checked !== undefined) checked = { of, found: reading.checked };
     return { page, text: [...news(), reading.text, ...listed("The page asked:", visit.asked())].join("\n"), problems };
@@ -140,9 +144,9 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
       },
       { additionalProperties: false },
     ),
-    async execute(_id, { url, size, read: how }, signal, _update, ctx) {
+    async execute(_id, { url, size, read: how }, signal) {
       await unlessStopped(visit.open(address(url), sizeOf(size)), signal);
-      const { page, text, problems } = await unlessStopped(read({ read: how }, ctx, true), signal);
+      const { page, text, problems } = await unlessStopped(read({ read: how }, true), signal);
       await pane.step(`Opened ${page.url()}`, problems);
       return said(text, undefined, {
         url: page.url(),
@@ -156,7 +160,7 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
     name: "browser_look",
     label: "Look at the page",
     description:
-      "Read the open page as it is now, optionally at another size or colour scheme. Read less with find, depth, in (one part of the page) or read. Ask for a picture only when layout or looks matter and the checks and outline do not settle it.",
+      "Read the open page as it is now, optionally at another size or colour scheme. phone and tablet sizes are touch devices. Read less with find, depth, in (one part of the page) or read. Ask for a picture only when layout or looks matter and the checks and outline do not settle it; save one to a file to keep it.",
     promptSnippet: "Read the open page or one part of it; optionally resize it or take a picture.",
     parameters: Type.Object(
       {
@@ -171,6 +175,13 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
           Type.Union([Type.Literal("light"), Type.Literal("dark")], { description: "Show the page in light or dark mode." }),
         ),
         picture: Type.Optional(Type.Boolean({ description: "Also return what the window shows, or the part named by in, as a picture." })),
+        full: Type.Optional(Type.Boolean({ description: "With picture or save: the whole page, not only what the window shows." })),
+        save: Type.Optional(
+          Type.String({
+            maxLength: 500,
+            description: "Save a picture to this .png or .jpg file, from your working folder, to keep or to show the user.",
+          }),
+        ),
       },
       { additionalProperties: false },
     ),
@@ -178,13 +189,23 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
       const size = sizeOf(asked.size);
       const shown = await visit.showing(size);
       if (asked.scheme) await shown.emulateMedia({ colorScheme: asked.scheme });
-      const { page, text } = await unlessStopped(read(asked, ctx), signal);
+      const { page, text } = await unlessStopped(read(asked), signal);
       // A change of size or colours is something the person watching should be able to step back to.
       const set = [size && `Sized to ${sizeName(size)}`, asked.scheme && `Switched to ${asked.scheme} mode`].filter(Boolean);
       if (set.length) await pane.step(set.join(", "), [], undefined, false);
-      if (!asked.picture) return said(text);
-      if (!ctx.model?.input.includes("image")) return said(`${text}\n(No picture: this session's model does not take images.)`);
-      return said(text, await unlessStopped(picture(asked.in ? await present(page, asked.in) : page), signal));
+      const of = asked.in ? await present(page, asked.in) : page;
+      const lines = [text];
+      if (asked.save) {
+        const file = resolve(ctx.cwd, asked.save);
+        if (!/\.(png|jpe?g)$/i.test(file)) throw new Error("Save a picture as a .png or .jpg file.");
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, await unlessStopped(picture(of, asked.full, /\.png$/i.test(file)), signal));
+        lines.push(`Picture saved to ${file}.`);
+      }
+      if (!asked.picture) return said(lines.join("\n"));
+      if (!ctx.model?.input.includes("image"))
+        return said([...lines, "(No picture: this session's model does not take images.)"].join("\n"));
+      return said(lines.join("\n"), await unlessStopped(picture(of, asked.full), signal));
     },
   });
 

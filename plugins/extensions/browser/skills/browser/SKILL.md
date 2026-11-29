@@ -21,10 +21,12 @@ You have a browser of your own for this session. It starts when you first use it
 - **One part of a page:** `browser_look` with `in` (a reference, or a selector such as `main`), and `find` for the lines that hold some words. Both work for the outline, the controls and the text.
 - **A reading too large to send** is saved to a file, and the reply says where.
 - **A picture only when looks matter** (spacing, alignment, colour) and the outline and checks do not settle it: `browser_look` with `picture: true`, and `in` for a picture of one part.
+- **A picture to keep or to show the user:** `save: "shots/home.png"` writes it to a file in your working folder without sending it to you. `full: true` takes the whole page, not only the window.
 
 ## What every reading tells you
 
 - **The page is read once it has settled**, so you do not need to pause before looking. If it says the page was still loading or changing, the page streams or animates: wait for the words you expect.
+- **If a reading still shows a loading state** ("Loading…", an empty list), the page fills itself in later, which cannot be seen coming. Wait for the words you expect, then look again, before you judge the page or take its picture.
 - **Layout checks, done in code:** sideways scroll, tap targets too small to hit, text cut off. They are told in full once and then as "same as before" until they change. Fix those before asking for a picture.
 - **Problems the page reported:** console errors, failed requests and error answers, for this page only.
 
@@ -42,7 +44,8 @@ You have a browser of your own for this session. It starts when you first use it
 
 ## When you built the page
 
-- Check `size: "phone"` and `size: "desktop"`. A page that fits a desktop often scrolls sideways on a phone.
+- Check `size: "phone"` and `size: "desktop"`. `phone` and `tablet` are touch devices, as real ones are: touch rules apply, and a page that is too wide, or has no viewport meta tag, is shown small. The checks say so.
+- Changing between a touch size and `desktop` loads the page again, so do what needs the page's state at one size first.
 - After you change the page, look at it again before you say it works.
 
 ## Keep the conversation small

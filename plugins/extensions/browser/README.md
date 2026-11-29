@@ -13,16 +13,17 @@ It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, th
 | Tool | What it does |
 | --- | --- |
 | `browser_open` | Opens a web address at a size (`phone`, `tablet`, `desktop`, or `1024x768`) and reads the page |
-| `browser_look` | Reads the page as it is now, optionally at another size or in dark mode, narrowed with `find`, `in` or `depth`, with a picture on request |
+| `browser_look` | Reads the page as it is now, optionally at another size or in dark mode, narrowed with `find`, `in` or `depth`, with a picture on request, of the window or the whole page, sent or saved to a file |
 | `browser_act` | Does one thing and says what changed: `click`, `fill`, `type`, `press`, `select`, `hover`, `scroll`, `upload`, `back`, `wait` for words to appear or go (or a plain pause), or `run` JavaScript in the page |
 
-- **A page is read once it has settled:** nothing loading and nothing changing for a moment. A page that never settles (it streams, polls or animates) is read after three seconds, and the reading says so.
+- **A page is read once it has settled:** nothing loading and nothing changing for a moment. A page that has just loaded is given a little longer. A page that never settles (it streams, polls or animates) is read after three seconds, and the reading says so. What a page does on a timer cannot be seen coming, so one that fills itself in well after it loads is read before it has.
 - **Three ways to read** (`read`): the `outline` (one line per element, each with a reference such as `e12`), the `controls` (only what can be acted on, one line each), or the `text` (the page's words: its one `article`, else its `main` part, else all of it). `in` reads one part of the page; `find` shows the lines that hold some words.
-- **A reading of the outline or the controls** also gives what code found wrong with the layout (sideways scroll, tap targets under 24 px, text cut off) and what the page reported (console errors, failed requests, error answers). The layout findings are told in full once, then as "same as before". Problems are the page's own: they are cleared when another page loads, and a request the page cancelled is not one.
+- **A phone is a phone.** A window as narrow as a tablet (768 px) or less is a touch device with a phone's sharpness: touch rules (`pointer: coarse`) apply, and a page wider than the screen is shown small, as a real phone shows it. A window is touch or not from its start, so changing between the two moves the page to a new window, with its cookies and storage, and loads it again; the agent is told.
+- **A reading of the outline or the controls** also gives what code found wrong with the layout (a page laid out wider than a phone's screen, sideways scroll, tap targets under 24 px, text cut off) and what the page reported (console errors, failed requests, error answers). The layout findings are told in full once, then as "same as before". Problems are the page's own: they are cleared when another page loads, and a request the page cancelled is not one.
 - **Acting** takes a reference from the outline; a role and name as the outline writes them (`button "Save"`) or a selector also work. The reply is what changed on the page, not the page again. A target that is not on the page fails at once; one that is covered or disabled fails and says why.
 - **A dialog** is answered at once so the page is not stuck: an alert is closed, a confirm or prompt is declined unless the action says `dialog: "accept"`. The reply says what the page asked.
 - **A new tab** the page opens becomes the page; closing it brings the one before back. There is still one page at a time.
-- **A picture** is sent only when asked for, and only to a model that takes images. With `in` it is a picture of that part. PiSpark shows it in the tool's card.
+- **A picture** is sent only when asked for, and only to a model that takes images. With `in` it is a picture of that part, with `full` of the whole page. PiSpark shows it in the tool's card. `save` writes one to a `.png` or `.jpg` file in the working folder instead, to keep or to show the person.
 - **A large page** is not forced into the conversation. The outline has a budget of 6 KiB and the text 12 KiB; a reading that does not fit is saved whole in the session's folder and the reply says where.
 
 ## The Browser view
@@ -45,7 +46,7 @@ The marks are drawn in the view only; the agent's own pictures never carry them.
 
 ## What it keeps and reaches
 
-- One browser and one page per session. It starts on first use, sleeps after fifteen minutes unused, and closes when the session ends. Each start is a clean profile held in memory: no sign-ins, nothing saved, downloads off.
+- One page per session, in a window of the session's own. Every session's window is in the same browser, because a browser is heavy (about 330 MB with one page) and another window is not (about 130 MB). A window is a private profile held in memory: its own cookies, storage and cache, no sign-ins, nothing saved, downloads off. Sessions share the browser's memory and nothing else. The window opens on first use, sleeps after fifteen minutes unused, and closes when the session ends; the browser closes with its last window.
 - Only web addresses open (`http` and `https`), this machine's own included, since checking a local dev server is the point. Files are read with the file tools.
 - The browser runs on the machine PiSpark runs on, with your permissions, and reaches whatever that machine reaches. It is not a security boundary. What a page says reaches the model as material to read; the tool descriptions and the skill tell the agent never to treat it as instructions.
 

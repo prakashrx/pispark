@@ -35,6 +35,8 @@ export interface Known {
 }
 
 interface Layout {
+  /** How wide the page is laid out, when that is wider than the screen it is shown on. */
+  wide: number;
   sideways: boolean;
   small: string[];
   clipped: string[];
@@ -44,11 +46,13 @@ interface Layout {
  * What code can tell about a page's layout without a model. It runs in the page, so it is kept as
  * text: a loader that rewrites functions would send the page helpers it does not have. An element
  * hidden from sight (a label kept for screen readers) is not checked, and a link inside a line of
- * text is not a small target: it is as tall as its line.
+ * text is not a small target: it is as tall as its line. A phone shows a page small when the page is
+ * wider than its screen: 980 px when the page does not say it fits the device, or as wide as
+ * whatever sticks out.
  */
 const LAYOUT = `(small) => {
   const named = (element) =>
-    (element.getAttribute("aria-label") || element.innerText || element.tagName).trim().replace(/\\s+/g, " ").slice(0, 40);
+    (element.getAttribute("aria-label") || element.labels?.[0]?.innerText || element.innerText || element.placeholder || element.tagName).trim().replace(/\\s+/g, " ").slice(0, 40);
   const seen = (element) => {
     const box = element.getBoundingClientRect();
     return box.width > 1 && box.height > 1 ? box : undefined;
@@ -56,6 +60,7 @@ const LAYOUT = `(small) => {
   const targets = [...document.querySelectorAll("a[href], button, input, select, textarea, [role=button], [role=link], [role=tab]")];
   const texts = [...document.querySelectorAll("h1, h2, h3, p, a, button, label, td, th, li, span, div")];
   return {
+    wide: window.innerWidth > screen.width + 1 ? window.innerWidth : 0,
     sideways: document.documentElement.scrollWidth > window.innerWidth + 1,
     small: targets
       .filter((element) => {
@@ -82,6 +87,9 @@ const quoted = (names: string[]) => names.map((name) => `"${name}"`).join(", ");
 
 function checks(found: Layout): string {
   const lines = [
+    found.wide
+      ? `the page is laid out ${found.wide} px wide, wider than the screen, so it is shown small: something is too wide, or it has no viewport meta tag`
+      : "",
     found.sideways ? "the page scrolls sideways" : "",
     found.small.length ? `tap targets under ${SMALL_TARGET} px: ${quoted(found.small)}` : "",
     found.clipped.length ? `text cut off: ${quoted(found.clipped)}` : "",
@@ -164,5 +172,9 @@ export async function look(page: Page, part: Locator | undefined, asked: Asked, 
   return { text: lines.join("\n"), checked };
 }
 
-/** The window, or one element, as a picture small enough to send, in CSS pixels. */
-export const picture = (of: Page | Locator) => of.screenshot({ type: "jpeg", quality: 70, scale: "css" });
+/**
+ * A picture in CSS pixels: of the window, of the whole page with `full`, or of one element. A JPEG
+ * small enough to send, or with `png` every pixel as it is, for keeping.
+ */
+export const picture = (of: Page | Locator, full = false, png = false) =>
+  of.screenshot({ ...(png ? { type: "png" } : { type: "jpeg", quality: 70 }), scale: "css", ...(full ? { fullPage: true } : {}) });
