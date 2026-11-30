@@ -226,19 +226,11 @@ export class SessionHttp {
     const id = sub && UUID.test(sub[1]!) ? sub[1]! : undefined;
     const rest = sub?.[2] ?? "";
     if (id && method === "GET" && rest === "/files") return this.files.file(id, url.searchParams, response);
+    if (id && method === "POST" && rest === "/files") return this.upload(response, () => this.files.put(id, url.searchParams, request));
     // The session's files: what the person attached and what the agent made (its artifacts).
     if (id && rest === "/attachments" && plain) {
       if (method === "GET") return sendJson(response, 200, { files: this.runtime.files(id) });
-      if (method === "POST") {
-        try {
-          return sendJson(response, 201, await this.files.attach(id, request));
-        } catch (error) {
-          // A refused upload is not read further; the connection closes with the answer.
-          response.setHeader("Connection", "close");
-          const code = failure(error);
-          return sendJson(response, code === "limit" ? 413 : statusOf(error), { error: code });
-        }
-      }
+      if (method === "POST") return this.upload(response, () => this.files.attach(id, request));
     }
     const attachment = /^\/attachments\/([^/]+)$/.exec(rest);
     if (id && method === "GET" && attachment && plain) return this.files.attachment(id, attachment[1]!, response);
@@ -251,6 +243,18 @@ export class SessionHttp {
     if (kind === "items" && itemId) return this.files.part(id, itemId, Number(part), url.searchParams, response);
     if (kind === "items") return sendJson(response, 200, this.runtime.items(id, historyQuery(url.searchParams)), ITEMS_FRAME);
     sendJson(response, 400, { error: "invalid-input" });
+  }
+
+  /** Stores a request's raw body as a file and answers what was stored. */
+  private async upload(response: ServerResponse, store: () => Promise<unknown>): Promise<void> {
+    try {
+      sendJson(response, 201, await store());
+    } catch (error) {
+      // A refused upload is not read further; the connection closes with the answer.
+      response.setHeader("Connection", "close");
+      const code = failure(error);
+      sendJson(response, code === "limit" ? 413 : statusOf(error), { error: code });
+    }
   }
 
   /** Schedules, background processes and routines. True when one of their routes answered. */

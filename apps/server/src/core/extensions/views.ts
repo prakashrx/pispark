@@ -1,5 +1,5 @@
-import { realpathSync, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { lstatSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EventBus } from "@earendil-works/pi-coding-agent";
 import type { ExtensionContribution } from "../../contract/protocol.js";
@@ -43,6 +43,8 @@ interface Placed {
   calls: Record<string, Call>;
   /** A folder whose files the component may read (`host.file(path)`). */
   files?: string;
+  /** The component may also write files into that folder (`host.put(path, data)`). */
+  writable?: true;
   /** Set once the component compiled. */
   url?: string;
   /** A whole view's name, for the person to choose it by. */
@@ -191,7 +193,7 @@ export class ExtensionViews {
   private place(data: unknown) {
     if (this.closed) return;
     if (!data || typeof data !== "object" || Array.isArray(data))
-      throw new Error("expected { point, component, props?, calls?, files?, key?, title?, attention?, badge?, wide? }");
+      throw new Error("expected { point, component, props?, calls?, files?, writable?, key?, title?, attention?, badge?, wide? }");
     const {
       point,
       key = "",
@@ -203,6 +205,7 @@ export class ExtensionViews {
       props,
       calls: given,
       files,
+      writable,
       ...rest
     } = data as Record<string, unknown>;
     if (Object.keys(rest).length) throw new Error(`unknown field ${Object.keys(rest)[0]}`);
@@ -223,6 +226,9 @@ export class ExtensionViews {
       return;
     }
     const { file, root } = this.componentFile(component);
+    const folder = this.folder(files);
+    if (writable !== undefined && typeof writable !== "boolean") throw new Error("writable must be true or false");
+    if (writable && !folder) throw new Error("writable needs files: the folder the component may write into");
     const previous = this.placed.get(id);
     if (!previous && this.placed.size >= MAX_CONTRIBUTIONS) throw new Error("too many views");
     if (view) {
@@ -237,7 +243,8 @@ export class ExtensionViews {
       file,
       props: json(props, "props"),
       calls: calls(given),
-      files: this.folder(files),
+      files: folder,
+      ...(writable ? { writable } : {}),
       // New props for the same file show at once; the compiled component is reused.
       url: previous?.file === file ? previous.url : undefined,
       // Each request to be shown counts once, so a client can tell a new one from one it has seen.
@@ -343,6 +350,27 @@ export class ExtensionViews {
       /* Not there. */
     }
     throw new RuntimeError("not-found");
+  }
+
+  /**
+   * A component's `host.put(path, data)`: where it may write a file, inside the folder its own
+   * placement named and let it write into. A new file or one that replaces a file; the folder it
+   * goes in is there already and is really inside (a link does not lead out).
+   */
+  target(point: string, key: string, path: string): string {
+    const placed = this.placed.get(`${point}\u0000${key}`);
+    const root = placed?.files;
+    if (this.closed || !root) throw new RuntimeError("not-found");
+    if (!placed.writable) throw new RuntimeError("unsupported");
+    if (typeof path !== "string" || !path || path.length > 1024 || path.includes("\0")) throw new RuntimeError("invalid-input");
+    const wanted = resolve(root, path);
+    try {
+      const target = join(realpathSync.native(dirname(wanted)), basename(wanted));
+      if (isInside(root, target) && root !== target && (lstatSync(target, { throwIfNoEntry: false })?.isFile() ?? true)) return target;
+    } catch {
+      /* Its folder is not there. */
+    }
+    throw new RuntimeError("invalid-input");
   }
 
   /** What the browser mounts: compiled contributions, in the order they were placed. */

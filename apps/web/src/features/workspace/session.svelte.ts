@@ -19,6 +19,14 @@ import { liveEvents, retryDelay } from "./live-stream";
 import { CommandFailed, CommandGone, CommandUncertainty, RequestFailed, type Transport } from "./transport";
 import { Attachments, BLOCKED } from "./attachments.svelte";
 
+/** Why a component's `host.put` was refused, in words for its author. */
+const PUT_REFUSED: Record<string, string> = {
+  "not-found": "This placement named no folder (files), or it is gone.",
+  unsupported: "This placement's folder is for reading: offer it with writable: true.",
+  "invalid-input": "The path must name a file inside the folder, in a folder that is there.",
+  limit: "The file is larger than 100 MB.",
+};
+
 /** What a session needs from the app that holds it. */
 export interface SessionHost {
   /** The session reported new state: the session list keeps its row in step. */
@@ -257,6 +265,23 @@ export class Session {
   /** An extension component's `host.file(path)`: the address of a file in the folder its placement named. */
   fileUrl(point: string, key: string, path: string): string {
     return `/api/sessions/${this.id}/files?${new URLSearchParams({ point, key, path })}`;
+  }
+  /**
+   * An extension component's `host.put(path, data)`: writes one file into the folder its placement
+   * named, in place of what is there, and resolves with its size. Rejects with why not: the
+   * placement does not let it write, the path leaves the folder, or the file is too large.
+   */
+  async putFile(point: string, key: string, path: string, data: Blob | BufferSource | string): Promise<{ size: number }> {
+    try {
+      return await this.transport.json<{ size: number }>(
+        this.fileUrl(point, key, path),
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: data },
+        { timeout: 10 * 60_000 },
+      );
+    } catch (error) {
+      if (!(error instanceof RequestFailed)) throw error;
+      throw new Error(PUT_REFUSED[error.code ?? ""] ?? "The file could not be written.");
+    }
   }
 
   // ---- What shows the session ------------------------------------------------------------------

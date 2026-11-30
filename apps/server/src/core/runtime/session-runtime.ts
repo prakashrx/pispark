@@ -222,6 +222,8 @@ export class SessionRuntime {
       touched: () => {
         for (const listener of this.touchedListeners) listener();
       },
+      // The wait's own limit bounds it. Pausing unattended work lets the session go, as it does a held one.
+      waiting: (id) => !this.unattendedPaused && this.started.waiting(id),
       schedules: {
         validate: (sessionId, input) => void this.schedules.validate(sessionId, input),
         add: (sessionId, input, by) => this.schedules.add(sessionId, input, by),
@@ -1119,6 +1121,10 @@ export class SessionRuntime {
   /** An extension component's `host.file`: the path of a file in the folder its own placement named. */
   file(id: string, point: string, key: string, path: string): string {
     return this.get(id).file(point, key, path);
+  }
+  /** An extension component's `host.put`: a file written into the folder its own placement named. */
+  put(id: string, point: string, key: string, path: string, body: Readable): Promise<number> {
+    return this.get(id).put(point, key, path, body);
   }
   /** Answer a question an extension asked through Pi's `ctx.ui`. */
   answer(id: string, dialogId: string, answer: string | boolean | null): void {

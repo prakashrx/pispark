@@ -8,9 +8,10 @@
    * they did. Every component gets the same things: `session` (the session it is part of: its
    * state, its items as they stream, and send, stop and answer), `data` (what this point draws,
    * when it has something: a tool call, a custom item), `host` (whose `call(name, data)` runs a
-   * function its own placement gave it, and whose `file(path)` is the address of a file in the
-   * folder that placement named, and whose `Markdown` component draws Markdown the way the
-   * conversation does: `<host.Markdown text={…} />`) and the props its extension sent. PiSpark owns the frame around
+   * function its own placement gave it, whose `file(path)` is the address of a file in the
+   * folder that placement named, whose `put(path, data)` writes one there when the placement lets
+   * it, and whose `Markdown` component draws Markdown the way the conversation does:
+   * `<host.Markdown text={…} />`) and the props its extension sent. PiSpark owns the frame around
    * them. `only` draws just the contribution with that key: the one view that shows. `bar` is where
    * a view may put its own controls (`<div use:host.bar>`): the bar of the panel or screen it is shown in.
    */
@@ -23,6 +24,7 @@
   const hostFor = (key: string) => ({
     call: (name: string, payload?: unknown) => session.call(point, key, name, payload),
     file: (path: string) => session.fileUrl(point, key, path),
+    put: (path: string, data: Blob | BufferSource | string) => session.putFile(point, key, path, data),
     Markdown,
     ...(bar ? { bar: intoBar } : {}),
   });
