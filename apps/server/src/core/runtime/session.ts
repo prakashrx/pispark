@@ -91,6 +91,9 @@ export interface SessionSummary {
   ask?: Ask;
   /** What it raised with the person, until they answer. */
   raised?: string;
+  /** Its last note to the person, and how many it left since they last looked. */
+  note?: string;
+  notes?: number;
   /** The schedule or app routine this session is one run of. */
   schedule?: { id: string; due: string };
   /** Kept loaded while no one watches, by one of its extensions. */
