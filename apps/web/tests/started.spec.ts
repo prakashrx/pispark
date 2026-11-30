@@ -25,10 +25,11 @@ test("an extension's view shows the sessions its session started as they are now
   await reply.press("Enter");
   const workers = page.getByRole("region", { name: "Workers", exact: true });
   const rows = workers.getByRole("list", { name: "Started sessions" }).getByRole("listitem");
-  // The session it started, read as its own conversation reads it: where its ask stands, followed live, what it last said.
-  await expect(rows).toHaveText(/Zustand research · answered · Live · local:research zustand/);
+  // The session it started, read as its own conversation reads it: where its ask stands and what it last said.
+  // It is at rest, so it was read and holds no connection.
+  await expect(rows).toHaveText(/Zustand research · answered · Connected · local:research zustand/);
 
-  // A second one, started while the view shows: it appears, working, and the view stops it.
+  // A second one, started while the view shows: it appears, followed live while it works, and the view stops it.
   const slow = [
     { name: "pispark_start_process", args: { command: 'node -e "setTimeout(() => {}, 20000)"', title: "long job" } },
     { name: "pispark_wait", args: { ids: ["process-1"] } },
@@ -40,7 +41,7 @@ test("an extension's view shows the sessions its session started as they are now
   await expect(second).toHaveText(/Slow · (working|waiting) · Live/, { timeout: 20_000 });
   await second.getByRole("button", { name: "Stop Slow" }).focus();
   await page.keyboard.press("Enter");
-  await expect(second).toHaveText(/Slow · stopped · Live/, { timeout: 20_000 });
+  await expect(second).toHaveText(/Slow · stopped · Connected/, { timeout: 20_000 });
   await expect(rows).toHaveCount(2);
 
   // A file from the person goes into the folder the view was given, and the extension reads it there.

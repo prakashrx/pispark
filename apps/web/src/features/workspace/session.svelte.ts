@@ -28,6 +28,30 @@ const PUT_REFUSED: Record<string, string> = {
   limit: "The file is larger than 100 MB.",
 };
 
+/**
+ * The sessions components follow besides the one on screen. Each holds a connection, and a browser
+ * gives one host only a handful, which the app needs too: so a few at a time, the rest in turn.
+ */
+const elsewhere = {
+  free: 3,
+  queue: [] as (() => void)[],
+  take(go: () => void) {
+    if (this.free > 0) return void (this.free--, go());
+    this.queue.push(go);
+  },
+  give() {
+    const next = this.queue.shift();
+    if (next) next();
+    else this.free++;
+  },
+  leave(go: () => void) {
+    const at = this.queue.indexOf(go);
+    if (at >= 0) this.queue.splice(at, 1);
+  },
+};
+/** Nothing runs or waits in it: it has said what it had to say. */
+const atRest = (session: SessionDoc) => (session.status === "idle" || session.status === "error") && !session.queued && !session.waiting;
+
 /** What a session needs from the app that holds it. */
 export interface SessionHost {
   /** The session reported new state: the session list keeps its row in step. */
@@ -160,6 +184,7 @@ export class Session {
         this.attachments.sent(placed);
       }
       this.watch(receipt);
+      this.wanted();
       return true;
     } catch (error) {
       this.fail(error);
@@ -323,8 +348,8 @@ export class Session {
   }
   /**
    * One of the sessions this one started (or that one of those started), as an object like this
-   * one: its state, its items as they stream, and send, stop and answer. It is followed live for
-   * as long as something drawn reads it, and let go after. Throws for any other session.
+   * one: its state, its items as they stream, and send, stop and answer. While something drawn
+   * reads it, it is followed as it works and read once when it is at rest. Throws for any other session.
    */
   open(id: string): Session {
     const session = this.host.open(this.id, id);
@@ -336,6 +361,14 @@ export class Session {
 
   /** The session's row in the session list. */
   row = $state<SessionInfo>();
+  /** The session list has its row again: if it did something since, a component reading it follows it again. */
+  listed(row: SessionInfo) {
+    const before = this.row;
+    this.row = row;
+    // Loaded or unloaded by the server is not something it did.
+    const works = row.status !== before?.status && !["idle", "unloaded", "error"].includes(row.status);
+    if (before && (works || before.lastActivity !== row.lastActivity)) this.wanted();
+  }
   /** The session's history and live document, as the server's operations keep them. */
   readonly live: LiveSession;
   /** How often each view had asked to be shown when last looked; unset until the session shows. */
@@ -350,23 +383,43 @@ export class Session {
   private showing = 0;
   /** Something drawn reads it while it is not on screen: a component of the session that started it. */
   private reading = false;
+  /** Its turn among the sessions followed from elsewhere: none, waited for, or had. */
+  private turn: "none" | "waiting" | "had" = "none";
   private get followed(): boolean {
-    return this.shown || this.reading;
+    return this.shown || this.turn === "had";
   }
   /**
-   * Read by something drawn, the session is followed until nothing reads it any more. On screen it
-   * is followed anyway (`show`, `hide`), so only reads from elsewhere count.
+   * Read by something drawn, the session is followed while it works, and once more to read what it
+   * said when it is at rest; then it holds no connection until it does something again. On screen
+   * it is followed anyway (`show`, `hide`), so only reads from elsewhere count.
    */
   private readonly subscribe = createSubscriber(() => {
     this.reading = true;
-    void this.follow();
+    this.wanted();
     return () => {
       this.reading = false;
-      if (!this.shown) this.unfollow();
+      this.rest();
     };
   });
   private read() {
     if (!this.shown) this.subscribe();
+  }
+  private readonly begin = () => {
+    this.turn = "had";
+    void this.follow();
+  };
+  /** A component reads it and it may have more to say: it takes a turn at being followed, or waits for one. */
+  private wanted() {
+    if (this.shown || !this.reading || this.turn !== "none") return;
+    this.turn = "waiting";
+    elsewhere.take(this.begin);
+  }
+  /** Gives its turn back; unless it is on screen, it is no longer followed. */
+  private rest() {
+    if (this.turn === "had") elsewhere.give();
+    else if (this.turn === "waiting") elsewhere.leave(this.begin);
+    this.turn = "none";
+    if (!this.shown) this.unfollow();
   }
 
   constructor(
@@ -380,6 +433,7 @@ export class Session {
   /** The session is on screen: load it on the server if it is not, then follow it live. */
   async show() {
     this.shown = true;
+    this.rest();
     this.asked = undefined;
     await this.follow();
   }
@@ -405,6 +459,8 @@ export class Session {
   hide() {
     this.shown = false;
     this.unfollow();
+    // Still drawn by a component of another session: followed again from there.
+    this.wanted();
   }
   private unfollow() {
     this.showing++;
@@ -449,6 +505,7 @@ export class Session {
     } catch (error) {
       this.fail(error);
     }
+    this.wanted();
   }
   private watch(receipt: Receipt) {
     void this.transport.settled(receipt, true).catch((error) => {
@@ -491,6 +548,11 @@ export class Session {
             this.connection = "Live";
             if (event.type === "snapshot") void this.recheckCommand();
             this.host.changed(session);
+            // Read from elsewhere and at rest: it needs no connection until it does something again.
+            if (!this.shown && atRest(session)) {
+              this.connection = "Connected";
+              return this.rest();
+            }
           }
           // The server ends every live stream after a while on purpose: follow on at once, still Live.
           if (end === "closed" && received) {

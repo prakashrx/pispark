@@ -117,7 +117,8 @@ An extension that starts sessions (see [sessions and processes from code](#sessi
 
 - **`session.started`** is the sessions this session started that are listed, as rows, live: `id`, `title`, `status` and `ask`, where what each was asked stands (`ask.state` is `working`, `waiting`, `asked`, `answered`, `stopped` or `failed`; `ask.note` is its last note, `ask.question` what it raised). A session that answered and was not started with `keep: true` has been put away and is no longer in it.
 - **`session.open(id)`** gives one of them as a session object like the component's own: `doc`, `items` as they stream, `connection`, `send`, `stop` and `answer`. It reaches the sessions this session started, and those they started in turn; for any other it throws.
-- **Followed while drawn.** An opened session is followed live for as long as something drawn reads it, and let go when nothing does. There is nothing to close, and calling `open` in a `$derived` or in the markup is fine.
+- **Followed while it works and is drawn.** While something drawn reads an opened session, it is followed live as it works; once it is at rest it is read once and holds no connection, until it does something again or the component tells it something. When nothing reads it, it is let go. There is nothing to close, and calling `open` in a `$derived` or in the markup is fine.
+- **A few at a time.** At most three are followed at once besides the session on screen, because a browser gives one host only a handful of connections; the others wait their turn. `session.started` shows every one's state meanwhile, so draw the list from the rows and open a session for what the row does not hold.
 - **Not a boundary.** A component runs as the person using PiSpark, who can open any of their sessions. The limit keeps a component to its own work; it does not protect one session from another's extension.
 
 ```svelte

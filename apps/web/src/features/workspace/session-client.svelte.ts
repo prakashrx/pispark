@@ -212,8 +212,7 @@ export class SessionClient {
     if (this.agents.items.length && result.sessions.some((session) => !!session.agent.home !== apps.has(session.agent.id)))
       void this.agents.refresh();
     for (const row of result.sessions) {
-      const session = this.known(row.id);
-      if (session) session.row = row;
+      this.known(row.id)?.listed(row);
     }
     for (const id of this.helpers.keys()) if (!result.sessions.some((row) => row.id === id)) this.helpers.delete(id);
     this.listNotice = result.truncated ? "Showing your latest 256 sessions. Older sessions are still saved." : "";
