@@ -7,7 +7,7 @@
   import InlineEdit from "../../lib/ui/InlineEdit.svelte";
   import SessionMark from "./SessionMark.svelte";
   import { useSessions } from "./session-client.svelte";
-  import { canArchive, parentState, type SessionState } from "./session-presentation";
+  import { canArchive, parentState, sessionRoute, type SessionState } from "./session-presentation";
   import { sourcesOf, startedBy, summary } from "../started/work";
   import { DEFAULT_AGENT } from "../../../../server/src/contract/agent-protocol";
   import type { SessionInfo } from "../../../../server/src/contract/protocol";
@@ -98,7 +98,7 @@
       }}
     />
   {:else}<a
-      href={href({ name: "session", id: session.id })}
+      href={href(sessionRoute(session))}
       class="flex min-w-0 flex-1 items-center gap-2"
       data-session-link={session.id}
       aria-current={session.id === client.selected ? "page" : undefined}

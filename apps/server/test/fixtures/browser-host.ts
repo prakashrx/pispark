@@ -10,7 +10,7 @@ import { createAppServer } from "../../src/http/server.js";
 import { localProviderSettings } from "./provider-settings.js";
 import { ProviderHttp } from "../../src/http/provider-http.js";
 import { WORKSPACE_POINTS } from "../../src/http/workspace-points.js";
-import { addControlledExtension, addFrontendExtension, addViewExtension, writeAgent } from "./home.js";
+import { addAppExtension, addControlledExtension, addFrontendExtension, addViewExtension, writeAgent } from "./home.js";
 
 // Optional harness-owned persistent state; never a production configuration switch.
 const persistentRoot = process.argv[2];
@@ -54,6 +54,9 @@ if (!existsSync(join(home, "agents", "default", "agent.json"))) {
   // An app agent: opened from the sidebar, its sessions show the Log view first.
   await writeAgent(home, "log-app", { name: "Log app", description: "An app that opens on its Log view", home: "log" });
   await addFrontendExtension(home, "log-app");
+  // An app with two pages, whose own code asks a question.
+  await writeAgent(home, "feed-app", { name: "Feed app", description: "An app with two pages", home: "today" });
+  await addAppExtension(home, "feed-app");
 }
 const settingsFixture = await localProviderSettings(join(home, "providers"));
 // The local auth provider is signed in and the default, so sessions can start without setup.

@@ -422,6 +422,8 @@ export class SessionRuntime {
       ...(metadata.held ? { held: { ...metadata.held } } : {}),
       ...(processes ? { processes } : {}),
       ...(session?.readOnly ? { readOnly: session.readOnly } : {}),
+      // Only while its agent is an app: an agent that stopped being one has ordinary sessions.
+      ...(metadata.app && known?.home ? { app: true as const } : {}),
     };
   }
   private target(metadata: SessionMetadata): AgentTarget {
@@ -555,6 +557,46 @@ export class SessionRuntime {
       if (request.layer) this.storage.discardUnpublished(id);
       throw error;
     }
+  }
+  private readonly appSessions = new Map<string, Promise<string>>();
+  /**
+   * An app's own session: the one its icon opens. An app has one, and it is decided here, so two
+   * devices opening the app at once get the same one. With none yet, it is the newest session a
+   * person started with the app, or a new one in the app's own place.
+   */
+  appSession(agent: string): Promise<string> {
+    if (!validAgentId(agent)) throw new RuntimeError("invalid-input");
+    let finding = this.appSessions.get(agent);
+    if (!finding) {
+      finding = this.findAppSession(agent).finally(() => this.appSessions.delete(agent));
+      this.appSessions.set(agent, finding);
+    }
+    return finding;
+  }
+  private async findAppSession(agent: string): Promise<string> {
+    this.admit();
+    if (!this.agents.exists({ agent })) throw new RuntimeError("agent");
+    let home: string | undefined;
+    try {
+      home = bindingOf(this.agents, { agent }).home;
+    } catch {
+      throw new RuntimeError("agent");
+    }
+    // Only an app has one: an agent with a home view.
+    if (!home) throw new RuntimeError("invalid-input");
+    const sessions = this.storage
+      .list()
+      .filter((metadata) => metadata.agent === agent && !metadata.archived)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const own = sessions.find((metadata) => metadata.app);
+    if (own) return own.id;
+    // From before an app had one session: the newest a person started. What the app started itself is its work.
+    const earlier = sessions.find((metadata) => !metadata.parent && !metadata.forkOf && !metadata.schedule);
+    if (!earlier) return (await this.createSession({ agent }, { app: true })).id;
+    const live = this.live.get(earlier.id);
+    if (live) live.becomeApp();
+    else this.storage.write({ ...earlier, app: true });
+    return earlier.id;
   }
   private appFolder(agent: string): string {
     const dir = join(this.appsDir, agent);
@@ -797,7 +839,8 @@ export class SessionRuntime {
       if (this.live.has(each)) await this.stop(each);
       const metadata = this.storage.read(each);
       if (metadata.queued !== undefined || this.live.has(each)) throw new RuntimeError("busy");
-      const { held: _held, ...kept } = metadata;
+      // Put away, an app's own session is no longer the app: opening the app makes a new one.
+      const { held: _held, app: _app, ...kept } = metadata;
       this.storage.write({ ...kept, archived: true });
       this.processes.stopSession(each);
     }

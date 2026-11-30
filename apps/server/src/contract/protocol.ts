@@ -81,6 +81,11 @@ export interface SessionInfo {
    * Its history is read from the transcript; no extension runs. Reloading tries again.
    */
   readOnly?: ReadOnlyReason;
+  /**
+   * An app's own session: the app itself, opened from its icon at `#/app/<agent>` and not listed
+   * as a session. An app has one (see the `app` command).
+   */
+  app?: true;
 }
 export type ReadOnlyReason = "model" | "agent" | "folder";
 /**
@@ -357,6 +362,11 @@ export type Command = { commandId: string } & (
       /** Agent ID; Default when omitted. */
       agent?: string;
     }
+  /**
+   * An app's own session (an app is an agent with a home view): the receipt names it. The server
+   * chooses it, making one in the app's own place the first time, so every device opens the same one.
+   */
+  | { type: "app"; agent: string }
   | { type: "open" | "cancel" | "stop" | "archive" | "restore" | "delete" | "compact"; sessionId: string }
   /** A new session from this one's history: all of it, or up to and including `entryId`. */
   | { type: "fork"; sessionId: string; entryId?: string }

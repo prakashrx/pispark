@@ -265,6 +265,90 @@ test("the Apps section follows an agent that became an app elsewhere: the agent 
   }
 });
 
+test("an app opens on its own session: the one in the list, or the one the server chooses when the list has none", async () => {
+  const OWN = "11111111-1111-4111-8111-111111111111";
+  const session = (extra: object) => ({
+    id: OWN,
+    createdAt: "2026-11-13T00:00:00Z",
+    lastActivity: "2026-11-13T00:00:00Z",
+    folder: "/apps/feed",
+    status: "idle",
+    interrupted: false,
+    agent: { id: "feed", name: "AI Feed", layered: false, home: "today" },
+    ...extra,
+  });
+  let listed: object[] = [];
+  const commands: { type: string; agent?: string }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/commands") {
+        const command = JSON.parse(String(init!.body));
+        commands.push(command);
+        // The server says which session is the app; from then on the list does.
+        if (command.type === "app") listed = [session({ app: true })];
+        return new Response(JSON.stringify({ commandId: command.commandId, state: "settled", sessionId: OWN }));
+      }
+      if (url === "/api/agents") return new Response(JSON.stringify({ agents: [] }));
+      if (url === "/api/sessions") return new Response(JSON.stringify({ sessions: listed, truncated: false }));
+      if (url === "/api/catalog") return new Response(JSON.stringify({ home: "/home", recentFolders: [] }));
+      if (url === "/api/providers") return new Response(JSON.stringify({ providers: [], defaultModel: null, networkBlocked: false }));
+      return new Response(JSON.stringify({}));
+    }),
+  );
+  const client = new SessionClient();
+  try {
+    await client.mount();
+    // A session a person has with the app's agent is not the app: the server is asked.
+    listed = [session({ id: "22222222-2222-4222-8222-222222222222" })];
+    await client.refresh();
+    await client.openApp("feed");
+    expect(commands.map((command) => [command.type, command.agent])).toEqual([["app", "feed"]]);
+    expect(client.app).toEqual({ agent: "feed", session: OWN });
+    expect(client.current?.id).toBe(OWN);
+    expect(client.appSessions("feed")).toEqual([]);
+    // Opened again, here or after going elsewhere, the list already says which it is.
+    await client.openApp("feed");
+    client.leave();
+    expect(client.app).toBeUndefined();
+    await client.openApp("feed");
+    expect(commands).toHaveLength(1);
+    expect(client.current?.id).toBe(OWN);
+  } finally {
+    client.dispose();
+  }
+});
+
+test("an app that cannot be opened says why, and no session is on screen", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/commands") {
+        const command = JSON.parse(String(init!.body));
+        return new Response(
+          JSON.stringify({ commandId: command.commandId, state: "settled", outcome: "failed", error: { code: "agent" } }),
+        );
+      }
+      if (url === "/api/sessions") return new Response(JSON.stringify({ sessions: [], truncated: false }));
+      if (url === "/api/agents") return new Response(JSON.stringify({ agents: [] }));
+      if (url === "/api/catalog") return new Response(JSON.stringify({ home: "/home", recentFolders: [] }));
+      if (url === "/api/providers") return new Response(JSON.stringify({ providers: [], defaultModel: null, networkBlocked: false }));
+      return new Response(JSON.stringify({}));
+    }),
+  );
+  const client = new SessionClient();
+  try {
+    await client.mount();
+    await client.openApp("gone");
+    expect(client.app?.agent).toBe("gone");
+    expect(client.app?.session).toBeUndefined();
+    expect(client.app?.failed).toBeTruthy();
+    expect(client.current).toBeUndefined();
+  } finally {
+    client.dispose();
+  }
+});
+
 test("a component reaches the sessions its session started; each is followed while it works and is drawn", async () => {
   const row = (id: string, more: Partial<SessionInfo> = {}) =>
     ({ id, title: id, status: "idle", lastActivity: "1", ...more }) as SessionInfo;

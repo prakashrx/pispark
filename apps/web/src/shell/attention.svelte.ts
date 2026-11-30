@@ -3,6 +3,8 @@
  * a toast at the bottom is the result of what you did ("Archived … · Undo"); the nudge at the top is
  * something elsewhere that needs you. One of each at a time; each leaves on its own.
  */
+import type { Route } from "../routes";
+
 export interface Toast {
   id: number;
   text: string;
@@ -16,6 +18,8 @@ export interface Nudge {
   agent: string;
   /** What it asks (the question's title), when it says. */
   question?: string;
+  /** Where Open goes: the session, or the app it is. */
+  route: Route;
 }
 
 const TOAST_MS = 6000;
@@ -44,8 +48,8 @@ class Attention {
   }
 
   /** Another session needs you. */
-  needsYou(id: string, name: string, agent = name, question?: string) {
-    this.nudge = { id, name, agent, question };
+  needsYou(id: string, name: string, agent = name, question?: string, route: Route = { name: "session", id }) {
+    this.nudge = { id, name, agent, question, route };
     this.holdNudge(false);
   }
   holdNudge(held: boolean) {

@@ -81,6 +81,14 @@ export async function addFrontendExtension(home: string, id: string) {
   await selectLocal(home, id, [["extensions", "frontend"]]);
 }
 
+export const appExtension = fileURLToPath(new URL("./app-extension/", import.meta.url));
+
+/** Add the extension of a two-page app, which asks a question from its own code, to an agent, as a folder. */
+export async function addAppExtension(home: string, id: string) {
+  await cp(appExtension, join(home, "agents", id, "extensions", "app"), { recursive: true });
+  await selectLocal(home, id, [["extensions", "app"]]);
+}
+
 /** Add the controlled test extension to an agent folder. */
 export async function addControlledExtension(home: string, id: string) {
   const dir = join(home, "agents", id, "extensions");

@@ -2,7 +2,7 @@ import { retryDelay, workspaceEvents } from "./live-stream";
 import { getContext, setContext } from "svelte";
 import type { Catalog, HostSettings, SessionDoc, SessionInfo } from "../../../../server/src/contract/protocol";
 import type { ModelChoice } from "../../../../server/src/contract/provider-protocol";
-import { sessionName, sessionState, type CommandUncertaintyKind } from "./session-presentation";
+import { sessionName, sessionRoute, sessionState, type CommandUncertaintyKind } from "./session-presentation";
 import { attention } from "../../shell/attention.svelte";
 import { Session } from "./session.svelte";
 import { CommandFailed, CommandGone, CommandUncertainty, Transport } from "./transport";
@@ -42,6 +42,11 @@ export class SessionClient {
   get selected(): string {
     return this.current?.id ?? "";
   }
+  /**
+   * The app the address names: its own session once the server has said which it is, or why it
+   * could not be opened.
+   */
+  app = $state<{ agent: string; session?: string; failed?: string }>();
   /** The server as a whole: "Loading", "Connected" or "Disconnected". */
   private backend = $state("Loading");
   /** The list is read again every few seconds, so a lost server is being retried. */
@@ -242,8 +247,17 @@ export class SessionClient {
       changed: (session) => this.track(id, session),
       refresh: () => this.refresh(),
       roomForDraft: () => [...this.opened.values()].filter((other) => other.draft).length < 32,
-      shownView: (sessionId) => (router.route.name === "session" && router.route.id === sessionId ? router.route.view : undefined),
-      showView: (sessionId, key) => go({ name: "session", id: sessionId, ...(key ? { view: key } : {}) }),
+      shownView: (sessionId) => {
+        const route = router.route;
+        if (route.name === "session") return route.id === sessionId ? route.view : undefined;
+        // An app shows a page at all times: the one the address names, or its home.
+        if (route.name !== "app" || this.app?.session !== sessionId) return undefined;
+        return route.view ?? this.sessions.find((each) => each.id === sessionId)?.agent.home;
+      },
+      showView: (sessionId, key) =>
+        router.route.name === "app" && this.app?.session === sessionId
+          ? go({ name: "app", id: router.route.id, ...(key ? { view: key } : {}) })
+          : go({ name: "session", id: sessionId, ...(key ? { view: key } : {}) }),
       started: (sessionId) => this.sessions.filter((each) => each.parent === sessionId && !each.forkOf),
       // Called while a component draws, so it changes nothing a drawing may not: a new object, or the one there is.
       open: (sessionId, other) => {
@@ -291,6 +305,7 @@ export class SessionClient {
   /** No session is on screen: stop following the one that was. It shows at once when opened again. */
   leave() {
     this.choosing++;
+    this.app = undefined;
     this.current?.hide();
     this.current = undefined;
   }
@@ -430,34 +445,37 @@ export class SessionClient {
       this.asking = false;
     }
   }
-  /** The sessions of an app agent, newest first. */
+  /** The other sessions of an app agent, newest first: the app's own session is the app, not one of them. */
   appSessions(agent: string): SessionInfo[] {
-    // A session another one started is listed under that one, not as one of the app's own.
+    // A session another one started is listed under that one.
     const listed = new Set(this.sessions.map((session) => session.id));
     return this.sessions
-      .filter((session) => session.agent?.id === agent && !(session.parent && listed.has(session.parent)))
+      .filter((session) => session.agent?.id === agent && !session.app && !(session.parent && listed.has(session.parent)))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   /**
-   * Opens an app agent: its newest session or, with none (or when a fresh one is asked for), a
-   * new one in the app's own place. No message is sent; the session shows the app's home view.
+   * An app comes on screen: its own session, the one in the list or, with none there, the one the
+   * server chooses (it makes one the first time). No message is sent; the app shows its home page.
    */
-  async openApp(agent: string, fresh = false): Promise<void> {
-    const newest = fresh ? undefined : this.appSessions(agent)[0];
-    if (newest) return go({ name: "session", id: newest.id });
-    if (this.busy) return;
-    this.asking = true;
-    this.error = "";
-    this.errorKind = undefined;
+  async openApp(agent: string): Promise<void> {
+    if (this.app?.agent === agent && this.app.session && this.current?.id === this.app.session) return;
+    const choice = ++this.choosing;
+    this.app = { agent };
     try {
-      const created = await this.transport.run({ type: "create", agent });
-      await this.refresh();
-      go({ name: "session", id: created.sessionId! });
+      await this.listed;
+      let id = this.sessions.find((session) => session.app && session.agent.id === agent)?.id;
+      if (!id) {
+        id = (await this.transport.run({ type: "app", agent })).sessionId!;
+        await this.refresh();
+      }
+      if (choice !== this.choosing || this.disposed) return;
+      this.app = { agent, session: id };
+      await this.select(id);
     } catch (error) {
-      this.fail(error);
-      this.error = `New session: ${this.error}`;
-    } finally {
-      this.asking = false;
+      if (choice !== this.choosing || this.disposed) return;
+      this.current?.hide();
+      this.current = undefined;
+      this.app = { agent, failed: (error as Error).message || "It could not be opened." };
     }
   }
   /** The archived sessions, newest first. */
@@ -489,7 +507,7 @@ export class SessionClient {
       for (const id of now) {
         if (this.needing.has(id) || id === this.current?.id) continue;
         const row = sessions.find((session) => session.id === id)!;
-        attention.needsYou(id, sessionName(row), row.agent.name, row.question);
+        attention.needsYou(id, sessionName(row), row.agent.name, row.question, sessionRoute(row));
       }
     this.needing = now;
     if (attention.nudge && !now.has(attention.nudge.id)) attention.dismissNudge();

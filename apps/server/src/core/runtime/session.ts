@@ -102,6 +102,8 @@ export interface SessionSummary {
   processes?: number;
   /** Open for reading only, and why. */
   readOnly?: ReadOnlyReason;
+  /** Its app agent's own session: the app itself. */
+  app?: true;
 }
 export interface RunResult {
   outcome: "completed" | "cancelled" | "failed";
@@ -1211,6 +1213,13 @@ export class Session {
     this.host.storage.write(metadata);
     this.metadata = metadata;
     if (this.pi && !this.closed) this.pi.setSessionName(title);
+    this.changed();
+  }
+  /** From now on this session is its app: the one the app's icon opens. */
+  becomeApp(): void {
+    const metadata: SessionMetadata = { ...this.metadata, app: true };
+    this.host.storage.write(metadata);
+    this.metadata = metadata;
     this.changed();
   }
   /** An empty, never-started session is named after its first message until the agent names it. */

@@ -60,20 +60,6 @@
   let wide = $state(false);
   /** The bar of the panel or screen a view shows in, for the view's own controls. */
   let viewBar = $state<HTMLElement>();
-  // An app's session opens on its home view, at full width, once. After that the address says what shows.
-  let homeShown = false;
-  $effect(() => {
-    const home = session.info?.agent.home;
-    const route = router.route;
-    if (homeShown || !home || !session.views.some((offer) => offer.key === home)) return;
-    homeShown = true;
-    if (route.name !== "session" || route.id !== session.id || route.view || route.panel) return;
-    untrack(() => {
-      wide = true;
-      history.replaceState(history.state, "", href({ name: "session", id: session.id, view: home }));
-      router.sync();
-    });
-  });
   // A question is asked in the conversation, so the conversation comes back beside the view.
   $effect(() => {
     if (session.info?.waiting) wide = false;

@@ -1,5 +1,6 @@
 import type { RuntimeErrorCode, SessionInfo } from "../../../../server/src/contract/protocol";
 import { validSessionTitle } from "../../../../server/src/contract/session-title";
+import type { Route } from "../../routes";
 
 export type CommandUncertaintyKind = "acceptance-unknown" | "settlement-unknown";
 export function commandUncertainty(kind: CommandUncertaintyKind | undefined, hasSession: boolean): string {
@@ -73,6 +74,11 @@ export function dateGroups<T extends { lastActivity: string }>(sessions: T[], no
 }
 
 /** An app's session with no title of its own goes by the app's name. */
+/**
+ * Where a session is opened: an app's own session is the app, so it opens as the app.
+ */
+export const sessionRoute = (session: Pick<SessionInfo, "id" | "app" | "agent">): Route =>
+  session.app && session.agent ? { name: "app", id: session.agent.id } : { name: "session", id: session.id };
 export const goesByApp = (session: SessionInfo): boolean => !!session.agent?.home && !validSessionTitle(session.title);
 export function sessionName(session?: SessionInfo): string {
   if (!session) return "This session";

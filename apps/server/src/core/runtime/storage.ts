@@ -62,6 +62,8 @@ export interface SessionMetadata {
   schedule?: { id: string; due: string };
   /** An extension keeps it loaded while no one watches (`pispark:hold`), and why. */
   held?: { extension: string; reason: string };
+  /** Its app agent's own session: the app itself, the one its icon opens. An app has one. */
+  app?: true;
 }
 
 /** A person looked at the session at `at`: it is read, and its notes are no longer new. */

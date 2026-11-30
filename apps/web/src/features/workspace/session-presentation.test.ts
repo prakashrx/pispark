@@ -8,6 +8,7 @@ import {
   foremostState,
   parentState,
   goesByApp,
+  sessionRoute,
   sessionName,
   sessionStarted,
   sessionState,
@@ -39,6 +40,9 @@ test("an app's session goes by the app's name until it has a title of its own", 
   expect(goesByApp(app)).toBe(true);
   expect(sessionName(app)).toBe("Desk project");
   expect(goesByApp({ ...app, title: "Plan the release" })).toBe(false);
+  // An app's own session is opened as the app; any other session of its agent as a session.
+  expect(sessionRoute({ ...app, app: true })).toEqual({ name: "app", id: app.agent.id });
+  expect(sessionRoute(app)).toEqual({ name: "session", id: app.id });
   expect(sessionName({ ...app, title: "Plan the release" })).toBe("Plan the release");
   expect(goesByApp(session)).toBe(false);
 });

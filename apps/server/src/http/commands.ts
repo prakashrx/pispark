@@ -19,6 +19,7 @@ const entryId = Text(64);
 /** Every command a client may send: its type, and exactly the keys that type takes. */
 const CommandShape = Type.Union([
   exact({ commandId: Uuid, type: Type.Literal("create"), folder: Type.Optional(Text(4096)), model, agent: Type.Optional(Type.String()) }),
+  exact({ commandId: Uuid, type: Type.Literal("app"), agent: Type.String() }),
   exact({
     ...session,
     type: Type.Enum([
@@ -155,6 +156,9 @@ export class Commands {
             ...(command.agent ? { agent: command.agent } : {}),
           })
         ).id;
+        break;
+      case "app":
+        receipt.sessionId = await runtime.appSession(command.agent);
         break;
       case "open":
         await runtime.open(command.sessionId);

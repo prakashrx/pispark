@@ -76,6 +76,26 @@ const session = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => (
   ...extra,
 });
 
+test("an app that needs you is named as the app, and tapping the notification opens the app", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "pispark-notify-"));
+  const app = (extra: object) =>
+    session("a", { agent: { id: "ai feed", name: "AI Feed", layered: false, home: "today" }, app: true, ...extra });
+  let sessions = [app({})];
+  try {
+    const n = new Notifications(folder, () => sessions, (async () => new Response(null, { status: 201 })) as typeof fetch);
+    n.subscribe("phone", PHONE, ["needs-you"]);
+    n.sessionsChanged();
+    sessions = [app({ waiting: true, question: "Refresh now?" })];
+    n.sessionsChanged();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(n.take("phone", PHONE), [
+      { title: "AI Feed", body: "Needs you: Refresh now?", url: "/#/app/ai%20feed", tag: "a:needs-you" },
+    ]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test("a session another one started never notifies on its own; what needs you is named after its parent, and a raise needs you", async () => {
   const folder = await mkdtemp(join(tmpdir(), "pispark-notify-"));
   let now = Date.UTC(2026, 10, 18, 9);

@@ -15,7 +15,7 @@ export interface NotificationState {
 export interface PendingNotification {
   title: string;
   body: string;
-  /** Where tapping it goes, inside PiSpark (`/#/s/<id>`). */
+  /** Where tapping it goes, inside PiSpark: a session (`/#/s/<id>`), or an app (`/#/app/<agent>`). */
   url: string;
   /** Replaces an earlier one about the same thing. */
   tag: string;

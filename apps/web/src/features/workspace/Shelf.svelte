@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ExtensionQuestion from "./ExtensionQuestion.svelte";
+  import SessionQuestions from "./SessionQuestions.svelte";
   import ContributionPoint from "./ContributionPoint.svelte";
   import { useSession } from "./session-client.svelte";
 
@@ -13,25 +13,11 @@
   const queued = $derived((session.doc?.queue.steering ?? 0) + (session.doc?.queue.followUp ?? 0));
 </script>
 
-{#if view?.dialogs.length}
-  <div class="questions">
-    {#each view.dialogs as dialog (dialog.id)}
-      <ExtensionQuestion {dialog} onanswer={(value) => session.answer(dialog.id, value)} />
-    {/each}
-  </div>
-{/if}
+<SessionQuestions />
 {#if queued > 0}<p role="status" class="queued">{queued} {queued === 1 ? "message" : "messages"} queued</p>{/if}
 {#if view}<ContributionPoint point="session.input.above" />{/if}
 
 <style>
-  .questions {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    max-height: 60dvh;
-    overflow-y: auto;
-    margin-bottom: 0.5rem;
-  }
   .queued {
     margin: 0 0 0.375rem 0.5rem;
     font-size: var(--text-sm);

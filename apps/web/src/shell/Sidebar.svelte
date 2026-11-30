@@ -12,7 +12,7 @@
   import SessionTree from "../features/workspace/SessionTree.svelte";
   import SessionRow from "../features/workspace/SessionRow.svelte";
   import { useSessions } from "../features/workspace/session-client.svelte";
-  import { dateGroups, sessionName, sessionState } from "../features/workspace/session-presentation";
+  import { dateGroups, sessionName, sessionRoute, sessionState } from "../features/workspace/session-presentation";
   import { go, href, type Route } from "../routes";
   import { layout } from "./layout.svelte";
   import { router } from "./router.svelte";
@@ -61,7 +61,7 @@
 
   function nextNeedingYou() {
     const session = needsYou[step++ % needsYou.length];
-    if (session) go({ name: "session", id: session.id });
+    if (session) go(sessionRoute(session));
   }
 </script>
 

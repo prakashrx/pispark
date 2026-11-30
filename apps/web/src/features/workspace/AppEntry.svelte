@@ -5,13 +5,17 @@
   import SessionTree from "./SessionTree.svelte";
   import { useSessions } from "./session-client.svelte";
   import { foremostState, sessionStarted, sessionState } from "./session-presentation";
+  import { href } from "../../routes";
+  import { router } from "../../shell/router.svelte";
   import { validSessionTitle } from "../../../../server/src/contract/session-title";
   import type { AgentSummary } from "../../../../server/src/contract/agent-protocol";
-  // An app agent in the sidebar: its name opens it, and its sessions are listed under it.
+  // An app agent in the sidebar: its name opens the app, and the other sessions of its agent are listed under it.
   let { app }: { app: AgentSummary } = $props();
   const client = useSessions();
   const id = $props.id();
   const sessions = $derived(client.appSessions(app.id));
+  const own = $derived(client.sessions.filter((session) => session.app && session.agent.id === app.id));
+  const here = $derived(router.route.name === "app" && router.route.id === app.id);
   const current = $derived(sessions.some((session) => session.id === client.selected));
   // Closed until asked for, except around the session that is open.
   let toggled = $state<boolean>();
@@ -19,17 +23,18 @@
 </script>
 
 <div class="nav-item app-row">
-  <button
-    type="button"
+  <a
     class="flex min-w-0 flex-1 items-center gap-2 text-left"
-    aria-current={current && !open ? "page" : undefined}
-    onclick={() => client.openApp(app.id)}
+    href={href({ name: "app", id: app.id })}
+    aria-current={here || (current && !open) ? "page" : undefined}
   >
     <IdentityMark name={app.name} />
     <span class="truncate">{app.name}</span>
-  </button>
+  </a>
   <!-- Closed, the row speaks for its sessions; open, each speaks for itself. -->
-  {#if !open}<SessionMark state={foremostState(sessions.map(sessionState))} />{/if}
+  {#if !open}<SessionMark state={foremostState([...own, ...sessions].map(sessionState))} />{:else}<SessionMark
+      state={foremostState(own.map(sessionState))}
+    />{/if}
   {#if sessions.length}<button
       type="button"
       class="app-toggle"
@@ -48,9 +53,6 @@
       {@const name = titled ? session.title! : `Started ${sessionStarted(session)}`}
       <SessionTree {session} {name} muted={!titled} class="app-session" />
     {/each}
-    <button type="button" class="nav-item app-session w-full text-muted-foreground" onclick={() => client.openApp(app.id, true)}>
-      <Icon name="plus" class="h-3.5 w-3.5" />New session
-    </button>
   </div>
 {/if}
 
