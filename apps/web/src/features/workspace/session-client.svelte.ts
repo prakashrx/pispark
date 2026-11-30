@@ -445,14 +445,6 @@ export class SessionClient {
       this.asking = false;
     }
   }
-  /** The other sessions of an app agent, newest first: the app's own session is the app, not one of them. */
-  appSessions(agent: string): SessionInfo[] {
-    // A session another one started is listed under that one.
-    const listed = new Set(this.sessions.map((session) => session.id));
-    return this.sessions
-      .filter((session) => session.agent?.id === agent && !session.app && !(session.parent && listed.has(session.parent)))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }
   /**
    * An app comes on screen: its own session, the one in the list or, with none there, the one the
    * server chooses (it makes one the first time). No message is sent; the app shows its home page.

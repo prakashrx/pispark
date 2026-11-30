@@ -26,9 +26,9 @@ export type Route =
   | { name: "session"; id: string; panel?: DetailsView; view?: string }
   /**
    * An app (an agent with a home view), as itself: its own session's views are its pages. Without
-   * `view`, its home page.
+   * `view`, its home page. `info`: App info, the page about the app, outside it.
    */
-  | { name: "app"; id: string; view?: string }
+  | { name: "app"; id: string; view?: string; info?: true }
   | { name: "archived" }
   /** Without an id, the list of agents; with one, that agent's editor. */
   | { name: "agents"; id?: string }
@@ -58,6 +58,7 @@ export function parseRoute(hash: string): Route {
       return { name: "session", id: second, panel: isView(fourth) ? fourth : "details" };
     case "app":
       if (!second) return { name: "home" };
+      if (third === "info") return { name: "app", id: second, info: true };
       return third === "view" && fourth ? { name: "app", id: second, view: fourth } : { name: "app", id: second };
     case "settings":
       if (second && Object.hasOwn(renamed, second)) return { name: "settings", section: renamed[second]! };
@@ -80,6 +81,7 @@ export function href(route: Route): string {
     }
     case "app": {
       const app = `#/app/${encodeURIComponent(route.id)}`;
+      if (route.info) return `${app}/info`;
       return route.view ? `${app}/view/${encodeURIComponent(route.view)}` : app;
     }
     case "settings":
@@ -105,7 +107,7 @@ export function routeTitle(route: Route): string {
     case "session":
       return "Session";
     case "app":
-      return "App";
+      return route.info ? "App info" : "App";
     case "archived":
       return "Archived";
     case "agents":

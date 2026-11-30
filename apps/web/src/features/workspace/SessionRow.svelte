@@ -50,7 +50,7 @@
         client.sessions.filter((each) => each.parent === session.id && each.ask),
       ),
   );
-  // An app's sessions are listed under the app, so its mark would only repeat it.
+  // A session of an app's agent is listed in the app's App info, where its mark would only repeat it.
   const agent = $derived(session.agent && session.agent.id !== DEFAULT_AGENT && !session.agent.home ? session.agent.name : undefined);
   let row = $state<HTMLElement>();
   /** The row's actions, opened by a long press or a right-click. */

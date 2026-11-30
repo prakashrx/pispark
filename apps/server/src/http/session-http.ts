@@ -210,6 +210,8 @@ export class SessionHttp {
       const receipt = this.commands.receipt(path.split("/").at(-1)!);
       return sendJson(response, receipt ? 200 : 404, receipt ?? { error: "unknown-receipt" });
     }
+    const appData = /^\/api\/apps\/([a-z0-9-]+)\/data$/.exec(path);
+    if (appData && method === "GET" && plain) return sendJson(response, 200, await this.runtime.appData(appData[1]!));
     if (method === "GET" && path === "/api/catalog" && plain)
       return sendJson(response, 200, { home: homedir(), recentFolders: this.runtime.recentFolders() } satisfies Catalog);
     if (method === "GET" && path === "/api/sessions" && (plain || url.search === "?archived")) {

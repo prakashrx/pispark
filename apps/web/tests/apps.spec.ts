@@ -1,41 +1,48 @@
-import { newSession } from "./ask";
 import { expect, type Page } from "@playwright/test";
 import { hostedTest } from "./isolated-host";
 import { openAgent, openTab } from "./agent-journey";
 
 // Each test gets its own data folder. "Feed app" is an app agent with two pages (Today, its home,
-// and Saved) whose own code asks a question; "Log app" is an app with one page.
+// and Saved), a badge, a routine and a question its own code asks; "Log app" is an app with one page.
 const fresh = hostedTest;
 
+/** The apps on Home: above the message box where there is room, above the sessions on a phone. */
 const apps = (page: Page) => page.getByRole("navigation", { name: "Apps" });
+const icon = (page: Page, name = "Feed app") => apps(page).getByRole("link", { name: new RegExp(`${name}`) });
 const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
 const pages = (page: Page) => page.getByRole("navigation", { name: "Feed app pages" });
-const toggle = (page: Page, app = "Feed app") => apps(page).getByRole("button", { name: `Sessions of ${app}` });
+const menu = (page: Page, name = "Feed app") => page.getByRole("menu", { name: `Actions for ${name}` });
 const own = async (page: Page, agent: string) =>
   (
     (await (await page.request.get("/api/sessions")).json()) as { sessions: { id: string; app?: true; agent: { id: string } }[] }
   ).sessions.filter((session) => session.agent.id === agent);
 
-fresh("an app opens as itself: its own address, its pages in its bar, and nothing of a session", async ({ page }) => {
+fresh("apps are icons on Home, and an app opens as itself: its own address, its pages, and nothing of a session", async ({ page }) => {
   await page.goto("/");
-  const app = apps(page).getByRole("link", { name: "Feed app", exact: true });
-  await expect(app).toBeVisible();
+  // Home is the New session screen: the apps sit above the message box, and nowhere else.
+  await expect(apps(page)).toHaveCount(1);
+  await expect(apps(page).getByRole("link")).toHaveText([/Feed app/, /Log app/]);
+  await expect(page.getByRole("textbox", { name: "Ask anything", exact: true })).toBeVisible();
+  const box = (await apps(page).boundingBox())!;
+  expect(box.y + box.height).toBeLessThan((await page.getByRole("textbox", { name: "Ask anything", exact: true }).boundingBox())!.y);
+  // An icon is small: the mark with the name under it, not a card.
+  const size = (await icon(page).boundingBox())!;
+  expect(size.width).toBeLessThanOrEqual(110);
+  expect(size.height).toBeLessThanOrEqual(100);
 
   // By keyboard. Its session is made without a message, and the app shows its home page.
-  await app.focus();
+  await icon(page).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/app\/feed-app$/);
   await expect(page.getByRole("region", { name: "Today", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Feed app", exact: true })).toHaveCount(1);
   await expect(page).toHaveTitle(/Feed app/);
-  await expect(app).toHaveAttribute("aria-current", "page");
   // The frame is the app's: no reply box, no session name to rename, no Details.
   await expect(page.getByRole("textbox", { name: "Reply to session" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Rename / })).toHaveCount(0);
   await expect(page.locator("[data-details-toggle]")).toHaveCount(0);
-  // Its own session is the app: it is not listed as a session, under the app or among the sessions.
-  await expect(toggle(page)).toHaveCount(0);
+  // Its own session is the app: it is not listed as a session.
   await expect(sessions(page)).toContainText("No sessions yet.");
 
   // Its pages are the views its extension offers, the home view first. Each has an address.
@@ -56,9 +63,7 @@ fresh("an app opens as itself: its own address, its pages in its bar, and nothin
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
 
-  // Opening the app while it is open leaves it open, and another tab opens the same session: an app has one.
-  await app.click();
-  await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
+  // Another tab opens the same session: an app has one.
   const other = await page.context().newPage();
   await other.goto("/#/app/feed-app");
   await expect(other.getByRole("heading", { name: "Today's stories" })).toBeVisible();
@@ -75,7 +80,7 @@ fresh("an app opens as itself: its own address, its pages in its bar, and nothin
   await expect(page.getByText("There is no app here")).toBeVisible();
 });
 
-fresh("a question the app's own code asks is docked in its frame; answered, the app carries on", async ({ page }) => {
+fresh("a question the app's own code asks is docked in its frame; Home says the app needs you, then what it noted", async ({ page }) => {
   await page.goto("/#/app/feed-app");
   const today = page.getByRole("region", { name: "Today", exact: true });
   await expect(today.getByText("Refreshed 0 times")).toBeVisible();
@@ -84,68 +89,187 @@ fresh("a question the app's own code asks is docked in its frame; answered, the 
   const question = page.getByRole("group", { name: "Refresh now?" });
   await expect(question).toBeVisible();
   await expect(today).toBeVisible();
+
+  // On Home, elsewhere, the icon says the app needs you and why, in a mark and in words. Its badge gives way to the mark.
+  const home = await page.context().newPage();
+  await home.goto("/");
+  await expect(icon(home)).toHaveAccessibleName(/Needs you/);
+  await expect(icon(home)).toHaveAccessibleDescription("Needs you: Refresh now?");
+  await expect(icon(home).getByText("3", { exact: true })).toHaveCount(0);
+
   await question.getByRole("button", { name: "Yes" }).click();
   await expect(question).toHaveCount(0);
   await expect(today.getByText("Refreshed 1 time")).toBeVisible();
+  // Answered, the icon shows the app's own badge again, and its line is what the app last noted: on hover or focus.
+  await expect(icon(home)).toHaveAccessibleName("Feed app (badge 3)");
+  await expect(icon(home)).toHaveAccessibleDescription("Refreshed 1 time");
+  const line = home.getByRole("tooltip").filter({ hasText: "Refreshed 1 time" });
+  await expect(line).toHaveCSS("opacity", "0");
+  await icon(home).hover();
+  await expect(line).toHaveCSS("opacity", "1");
+  await home.close();
+
   // Asked again and skipped, nothing changes.
   await today.getByRole("button", { name: "Refresh" }).click();
   await expect(question).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(question).toHaveCount(0);
   await expect(today.getByText("Refreshed 1 time")).toBeVisible();
-});
-
-fresh("on a phone an app has the whole screen, with Back to Home and its pages in a bar at the bottom", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/#/app/feed-app");
-  await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
-  const bar = pages(page);
-  await expect(bar.getByRole("link")).toHaveText(["Today", "Saved"]);
-  const box = (await bar.boundingBox())!;
-  expect(box.y).toBeGreaterThan(700);
-  expect(box.width).toBeGreaterThan(380);
-  // Each page link is a comfortable target.
-  expect((await bar.getByRole("link", { name: "Saved" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await bar.getByRole("link", { name: "Saved" }).click();
-  await expect(page.getByRole("heading", { name: "Saved for later" })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  // The question card fits above the page bar.
-  await bar.getByRole("link", { name: "Today" }).click();
-  await page.getByRole("region", { name: "Today", exact: true }).getByRole("button", { name: "Refresh" }).click();
-  const question = page.getByRole("group", { name: "Refresh now?" });
-  await expect(question).toBeVisible();
-  expect((await question.boundingBox())!.y + (await question.boundingBox())!.height).toBeLessThanOrEqual((await bar.boundingBox())!.y + 1);
-  await question.getByRole("button", { name: "No" }).click();
-  // Back goes Home: the list of apps and sessions.
-  await page.getByRole("link", { name: "Back" }).click();
-  await expect(page).toHaveURL(/#\/$/);
-  await expect(apps(page).getByRole("link", { name: "Feed app", exact: true })).toBeVisible();
-});
-
-fresh("a session started from Ask with an app's agent is a session, listed under the app by its title", async ({ page }) => {
+  // The badge is the app's home view's, and it is remembered: marked read, it counts down on Home too.
+  await today.getByRole("button", { name: "Mark one read" }).click();
   await page.goto("/");
-  const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
-  await ask.fill("an ordinary session");
-  await ask.press("Enter");
-  await expect(sessions(page).getByRole("link", { name: /an ordinary session/ })).toBeVisible();
-  await expect(toggle(page, "Log app")).toHaveCount(0);
-
-  await newSession(page);
-  await page.getByRole("button", { name: "Agent: Default" }).click();
-  await page.getByRole("option", { name: "Log app", exact: true }).click();
-  await ask.fill("asked of the app");
-  await ask.press("Enter");
-  const row = apps(page).getByRole("link", { name: "asked of the app", exact: true });
-  await expect(row).toBeVisible();
-  await expect(row).toHaveAttribute("aria-current", "page");
-  await expect(sessions(page).getByRole("link", { name: /asked of the app/ })).toHaveCount(0);
-  // It is a conversation, with the app's view among its views; it is not the app.
-  await expect(page.getByRole("textbox", { name: "Reply to session" })).toBeVisible();
-  expect((await own(page, "log-app")).map((session) => session.app)).toEqual([undefined]);
+  await expect(icon(page)).toHaveAccessibleName("Feed app (badge 2)");
 });
 
 fresh(
-  "the editor makes an agent an app; with no view of that key, the app says it did not open and offers its session",
+  "on a phone Home is the list with the apps above the sessions; an app has the whole screen, its pages at the bottom",
+  async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    // Four across, above the sessions.
+    const first = (await icon(page).boundingBox())!;
+    const second = (await icon(page, "Log app").boundingBox())!;
+    expect(Math.abs(first.y - second.y)).toBeLessThan(2);
+    expect(first.width).toBeGreaterThan(80);
+    expect(first.height).toBeGreaterThanOrEqual(44);
+    expect((await apps(page).boundingBox())!.y).toBeLessThan((await sessions(page).boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    // The icon's menu is a sheet, opened as a long press does.
+    await icon(page).dispatchEvent("contextmenu");
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Open", "App info", "Remove"]);
+    expect((await menu(page).boundingBox())!.y).toBeGreaterThan(500);
+    await menu(page).getByRole("menuitem", { name: "Open" }).click();
+
+    await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
+    const bar = pages(page);
+    await expect(bar.getByRole("link")).toHaveText(["Today", "Saved"]);
+    const box = (await bar.boundingBox())!;
+    expect(box.y).toBeGreaterThan(700);
+    expect(box.width).toBeGreaterThan(380);
+    // Each page link is a comfortable target.
+    expect((await bar.getByRole("link", { name: "Saved" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await bar.getByRole("link", { name: "Saved" }).click();
+    await expect(page.getByRole("heading", { name: "Saved for later" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // The question card fits above the page bar.
+    await bar.getByRole("link", { name: "Today" }).click();
+    await page.getByRole("region", { name: "Today", exact: true }).getByRole("button", { name: "Refresh" }).click();
+    const question = page.getByRole("group", { name: "Refresh now?" });
+    await expect(question).toBeVisible();
+    expect((await question.boundingBox())!.y + (await question.boundingBox())!.height).toBeLessThanOrEqual(
+      (await bar.boundingBox())!.y + 1,
+    );
+    await question.getByRole("button", { name: "No" }).click();
+    // Back goes Home.
+    await page.getByRole("link", { name: "Back" }).click();
+    await expect(page).toHaveURL(/#\/$/);
+    await expect(icon(page)).toBeVisible();
+    // App info reads on a phone without scrolling sideways.
+    await page.goto("/#/app/feed-app/info");
+    await expect(page.getByRole("heading", { level: 2, name: "Feed app", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  },
+);
+
+fresh(
+  "what you do to an app is on its icon's menu and in App info: when it runs, what it started, its data, and removing it",
+  async ({ page }) => {
+    // The app's agent offers a routine, as an agent's own file would.
+    const target = { agent: "feed-app" };
+    const agent = await (await page.request.post("/api/agents/read", { data: { target } })).json();
+    const offered = { id: "morning", name: "Morning brief", cron: "0 7 * * *", prompt: "Reply with exactly: Brief ready." };
+    const saved = await page.request.post("/api/agents/save", {
+      data: { target, expectedRevision: agent.revision, definition: { ...agent.definition, routines: [offered] } },
+    });
+    expect(saved.ok()).toBe(true);
+
+    await page.goto("/");
+    // The keyboard's menu key opens the icon's menu; Escape closes it and focus stays with the icon.
+    await icon(page).focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Open", "App info", "Remove"]);
+    await expect(menu(page).getByRole("menuitem", { name: "Open" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toHaveCount(0);
+    const more = apps(page).getByRole("button", { name: "Actions for Feed app" });
+    await expect(more).toBeFocused();
+    // A right-click opens the same menu, and so does the button that shows when the icon is pointed at.
+    await icon(page).click({ button: "right" });
+    await expect(menu(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await icon(page).hover();
+    await more.click();
+    await menu(page).getByRole("menuitem", { name: "App info" }).click();
+
+    // App info, outside the app. It has not been opened yet: nothing runs for this page.
+    await expect(page).toHaveURL(/#\/app\/feed-app\/info$/);
+    await expect(page.getByRole("heading", { level: 1, name: "App info" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Feed app", exact: true })).toBeVisible();
+    const card = (name: string) => page.getByRole("region", { name, exact: true });
+    await expect(card("Under the hood")).toContainText("Its session is made when the app is first opened.");
+    await expect(card("Data")).toContainText("Nothing in its folder yet");
+    await expect(card("Data")).toContainText(/apps[\\/]feed-app/);
+    expect(await own(page, "feed-app")).toHaveLength(0);
+    // Its routine, with its switch: off until switched on.
+    const routine = card("Runs on its own").getByRole("switch", { name: "Run Morning brief" });
+    await expect(routine).not.toBeChecked();
+    await routine.check();
+    await expect(card("Runs on its own")).toContainText(/Next /);
+    await card("Runs on its own").getByRole("button", { name: "Run now" }).click();
+    // What it ran is under Activity, and opens as the session it is.
+    const run = card("Activity").getByRole("link", { name: /Morning brief/ });
+    await expect(run).toBeVisible();
+
+    // Open, then back: its session and its agent are one step away.
+    await page.getByRole("link", { name: "Open", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
+    await page.goBack();
+    await card("Under the hood").getByRole("link", { name: "Its session" }).click();
+    await expect(page).toHaveURL(/#\/s\//);
+    await expect(page.getByRole("textbox", { name: "Reply to session" })).toBeVisible();
+    await page.goBack();
+    await card("Under the hood").getByRole("link", { name: "Its agent" }).click();
+    await expect(page).toHaveURL(/#\/agents\/feed-app$/);
+    // An app is opened, not talked to: its agent's page opens the app, and the agent is not offered for a new session.
+    await expect(page.getByRole("link", { name: "Open app" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "New session" }).and(page.locator("[data-variant=primary]"))).toHaveCount(0);
+    await page.goto("/#/agents");
+    await expect(page.getByRole("main").getByRole("link", { name: /^Review/ })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: /^Feed app/ })).toHaveCount(0);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Agent: Default" }).click();
+    await expect(page.getByRole("option", { name: "Review", exact: true })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Feed app", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // Remove: the app leaves Home and stops running on its own. Nothing is deleted, and Undo puts it back as it was.
+    await page.goto("/#/app/feed-app/info");
+    await page.getByRole("button", { name: "Remove from Home" }).click();
+    const confirm = page.getByRole("dialog", { name: "Remove Feed app from Home?" });
+    await expect(confirm).toContainText("stops running on its own");
+    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await confirm.getByRole("button", { name: "Remove from Home" }).click();
+    await expect(page).toHaveURL(/#\/$/);
+    await expect(icon(page)).toHaveCount(0);
+    await expect(icon(page, "Log app")).toBeVisible();
+    const routines = async () =>
+      ((await (await page.request.get("/api/routines")).json()) as { routines: { agent: { id: string }; on: boolean }[] }).routines.filter(
+        (each) => each.agent.id === "feed-app",
+      );
+    expect((await routines()).map((each) => each.on)).toEqual([false]);
+    expect((await own(page, "feed-app")).map((session) => session.app)).not.toContain(true);
+    const toast = page.getByRole("status").filter({ hasText: "Removed Feed app from Home" });
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(icon(page)).toBeVisible();
+    await expect.poll(async () => (await routines()).map((each) => each.on)).toEqual([true]);
+    await expect.poll(async () => (await own(page, "feed-app")).filter((session) => session.app).length).toBe(1);
+  },
+);
+
+fresh(
+  "the editor makes an agent an app: it moves to Home; with no view of that key it says it did not open and offers its session",
   async ({ page }) => {
     await page.goto("/#/agents");
     await openAgent(page, "Review");
@@ -161,7 +285,7 @@ fresh(
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
 
     await page.goto("/");
-    await apps(page).getByRole("link", { name: "Review", exact: true }).click();
+    await icon(page, "Review").click();
     // Review has no extension that offers "board": nothing is made up. The frame says it is opening, then that it did not open.
     const failed = page.getByRole("alert").filter({ hasText: "Review did not open" });
     await expect(failed).toBeVisible({ timeout: 15_000 });

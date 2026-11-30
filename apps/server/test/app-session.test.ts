@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { RuntimeError } from "../src/core/runtime/errors.js";
 import { Commands, validCommand } from "../src/http/commands.js";
 import { eventually } from "./fixtures/local-provider.js";
-import { testHome } from "./fixtures/home.js";
+import { addAppExtension, testHome } from "./fixtures/home.js";
 
 async function fixture() {
   const h = await testHome("pispark-app-session-");
@@ -126,6 +128,55 @@ test("only an app has an app session, and the app command names it in its receip
     assert.equal(receipt.error, undefined);
     assert.equal(receipt.sessionId, await f.runtime.appSession("feed"));
     assert.equal(f.row(receipt.sessionId!).folder, f.runtime.session(receipt.sessionId!).folder);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("an app's badge is its home view's, and it is remembered while the app is not loaded", async () => {
+  const f = await fixture();
+  try {
+    await f.agent("feed", { name: "Feed", home: "today" });
+    await addAppExtension(f.home, "feed");
+    const id = await f.runtime.appSession("feed");
+    await eventually(() => f.row(id).badge === "3");
+    assert.equal(await f.runtime.call(id, "session.view", "today", "read"), 2);
+    await eventually(() => f.row(id).badge === "2");
+    // Not loaded, the list still says it. Loaded again, the app says its badge anew (this one counts from three).
+    await f.runtime.stop(id);
+    assert.equal(f.row(id).status, "unloaded");
+    assert.equal(f.row(id).badge, "2");
+    await f.runtime.open(id);
+    await eventually(() => f.row(id).badge === "3");
+    // Nothing new: no badge.
+    for (let read = 0; read < 3; read++) await f.runtime.call(id, "session.view", "today", "read");
+    await eventually(() => f.row(id).badge === undefined);
+    // Another session of the app's agent offers the same view, and has no badge: it is not the app.
+    const other = await f.runtime.create({ agent: "feed", folder: f.folder });
+    await eventually(() => f.runtime.session(other.id).extensions.views.some((view) => view.key === "today"));
+    assert.equal(f.row(other.id).badge, undefined);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("an app's data is where its own folder is and how much is in it; a project app's folder is not measured", async () => {
+  const f = await fixture();
+  try {
+    await f.agent("feed", { name: "Feed", home: "today" });
+    await f.agent("desk", { name: "Desk", home: "desk", folder: f.folder });
+    await f.agent("plain", { name: "Plain" });
+    const own = join(f.home, "apps", "feed");
+    // Before it is opened it has no folder yet: nothing in it.
+    assert.deepEqual(await f.runtime.appData("feed"), { folder: own, own: true, bytes: 0, files: 0 });
+    await f.runtime.appSession("feed");
+    await mkdir(join(own, "stories"), { recursive: true });
+    await writeFile(join(own, "state.json"), "12345");
+    await writeFile(join(own, "stories", "one.md"), "1234567");
+    assert.deepEqual(await f.runtime.appData("feed"), { folder: own, own: true, bytes: 12, files: 2 });
+    assert.deepEqual(await f.runtime.appData("desk"), { folder: await realpath(f.folder), own: false });
+    await assert.rejects(f.runtime.appData("plain"), (error) => error instanceof RuntimeError && error.code === "invalid-input");
+    await assert.rejects(f.runtime.appData("missing"), (error) => error instanceof RuntimeError && error.code === "not-found");
   } finally {
     await f.cleanup();
   }

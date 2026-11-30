@@ -31,7 +31,8 @@
           },
         ]
       : []),
-    ...sessions.agents.items.filter((p) => p.valid).map((p) => ({ value: p.id, label: p.name })),
+    // An app is opened, not talked to.
+    ...sessions.agents.items.filter((p) => p.valid && !p.home).map((p) => ({ value: p.id, label: p.name })),
   ]);
   const models = $derived(sessions.providers.modelOptions);
   const defaultChoice = $derived(sessions.providers.catalog.defaultModel);

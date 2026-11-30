@@ -4,11 +4,11 @@ import { sessionTitle } from "../../contract/session-title.js";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { constants, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { copyFile } from "node:fs/promises";
+import { copyFile, readdir, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Provider } from "@earendil-works/pi-ai";
-import type { HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
+import type { AppData, HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
 import type { SessionAgent, AgentSummary, AgentTarget } from "../../contract/agent-protocol.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { silentLogger, type SafeLogger } from "../logger.js";
@@ -62,6 +62,9 @@ import { SessionProcesses } from "./session-processes.js";
  * and when idle ones unload. Each loaded session is a `Session`, which owns its Pi session and lifecycle.
  * No HTTP, browser lifetime, terminal configuration or replay of interrupted tools.
  */
+
+/** How many files of an app's own folder are counted for its size. */
+const APP_DATA_FILES = 5000;
 
 export class SessionRuntime {
   readonly agents: AgentStore;
@@ -423,7 +426,7 @@ export class SessionRuntime {
       ...(processes ? { processes } : {}),
       ...(session?.readOnly ? { readOnly: session.readOnly } : {}),
       // Only while its agent is an app: an agent that stopped being one has ordinary sessions.
-      ...(metadata.app && known?.home ? { app: true as const } : {}),
+      ...(metadata.app && known?.home ? { app: true as const, ...(metadata.badge ? { badge: metadata.badge } : {}) } : {}),
     };
   }
   private target(metadata: SessionMetadata): AgentTarget {
@@ -597,6 +600,38 @@ export class SessionRuntime {
     if (live) live.becomeApp();
     else this.storage.write({ ...earlier, app: true });
     return earlier.id;
+  }
+  /** Where an app keeps its data and, for its own folder under the data root, how much is in it. */
+  async appData(agent: string): Promise<AppData> {
+    if (!validAgentId(agent)) throw new RuntimeError("invalid-input");
+    if (!this.agents.exists({ agent })) throw new RuntimeError("not-found");
+    let bound: ReturnType<typeof bindingOf>;
+    try {
+      bound = bindingOf(this.agents, { agent });
+    } catch {
+      throw new RuntimeError("agent");
+    }
+    if (!bound.home) throw new RuntimeError("invalid-input");
+    if (bound.folder) return { folder: bound.folder, own: false };
+    const folder = join(this.appsDir, agent);
+    // Counted as far as a glance needs: a folder with more than this says so.
+    let bytes = 0;
+    let files = 0;
+    const dirs = [folder];
+    while (dirs.length && files < APP_DATA_FILES) {
+      const dir = dirs.pop()!;
+      for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        if (entry.isDirectory()) dirs.push(join(dir, entry.name));
+        else if (entry.isFile() && files < APP_DATA_FILES) {
+          bytes += await stat(join(dir, entry.name)).then(
+            (found) => found.size,
+            () => 0,
+          );
+          files++;
+        }
+      }
+    }
+    return { folder, own: true, bytes, files, ...(dirs.length || files >= APP_DATA_FILES ? { more: true as const } : {}) };
   }
   private appFolder(agent: string): string {
     const dir = join(this.appsDir, agent);
@@ -840,7 +875,7 @@ export class SessionRuntime {
       const metadata = this.storage.read(each);
       if (metadata.queued !== undefined || this.live.has(each)) throw new RuntimeError("busy");
       // Put away, an app's own session is no longer the app: opening the app makes a new one.
-      const { held: _held, app: _app, ...kept } = metadata;
+      const { held: _held, app: _app, badge: _badge, ...kept } = metadata;
       this.storage.write({ ...kept, archived: true });
       this.processes.stopSession(each);
     }

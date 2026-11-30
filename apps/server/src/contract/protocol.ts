@@ -86,6 +86,11 @@ export interface SessionInfo {
    * as a session. An app has one (see the `app` command).
    */
   app?: true;
+  /**
+   * For an app's own session: the badge its home view last showed (a count, or one to eight
+   * characters), remembered while the app is not loaded.
+   */
+  badge?: string;
 }
 export type ReadOnlyReason = "model" | "agent" | "folder";
 /**
@@ -344,6 +349,19 @@ export interface HostSettings {
    * is recorded as missed; wakes whose every message matters wait for the pause to end.
    */
   unattendedPaused: boolean;
+}
+/**
+ * `GET /api/apps/<agent>/data`: where an app keeps its data, on the computer that runs PiSpark. An
+ * app without a folder of its agent's has its own under the data folder, and for that one how much
+ * is in it (`more` when it holds more files than were counted). A project app works in its
+ * project's folder, which is not the app's to measure.
+ */
+export interface AppData {
+  folder: string;
+  own: boolean;
+  bytes?: number;
+  files?: number;
+  more?: true;
 }
 /** Starting points for the New session folder picker. Any existing folder on the host is allowed. */
 export interface Catalog {

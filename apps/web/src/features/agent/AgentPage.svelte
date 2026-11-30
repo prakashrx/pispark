@@ -5,6 +5,7 @@
    * settings last. Changes to text wait for the save bar; switches and settings save at once.
    */
   import { tick } from "svelte";
+  import { href } from "../../routes";
   import Icon from "../../lib/ui/Icon.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Selector from "../../lib/ui/Selector.svelte";
@@ -204,7 +205,8 @@
       {/if}
     </div>
     <div class="start">
-      <a class="ui-button" data-variant="primary" href="#/new" onclick={() => (client.selected = id)}>New session</a>
+      {#if view?.home}<a class="ui-button" data-variant="primary" href={href({ name: "app", id })}>Open app</a>
+      {:else}<a class="ui-button" data-variant="primary" href="#/new" onclick={() => (client.selected = id)}>New session</a>{/if}
     </div>
   </header>
 

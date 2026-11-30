@@ -1,12 +1,14 @@
 <script lang="ts">
   // The app's home page: what its extension sent, and a button that has the extension ask a question.
-  let { refreshed, host }: { refreshed: number; host: { call(name: string): Promise<unknown> } } = $props();
+  let { refreshed, fresh, host }: { refreshed: number; fresh: number; host: { call(name: string): Promise<unknown> } } = $props();
 </script>
 
 <section class="today">
   <h2>Today's stories</h2>
   <p data-refreshed>Refreshed {refreshed} {refreshed === 1 ? "time" : "times"}</p>
   <button type="button" onclick={() => void host.call("refresh")}>Refresh</button>
+  <p>{fresh} new</p>
+  <button type="button" onclick={() => void host.call("read")}>Mark one read</button>
 </section>
 
 <style>

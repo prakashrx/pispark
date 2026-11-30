@@ -21,7 +21,10 @@
   let description = $state("");
   let base = $state("");
   const visible = $derived(
-    client.items.filter((item) => `${item.name} ${item.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())),
+    client.items
+      // An app is on Home, and its agent is reached from its App info. One that cannot run is listed, so it can be put right.
+      .filter((item) => !(item.home && item.valid))
+      .filter((item) => `${item.name} ${item.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())),
   );
   const baseOptions = $derived([
     { value: "", label: "Only Default" },

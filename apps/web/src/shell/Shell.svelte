@@ -12,6 +12,7 @@
   import NewSession from "../features/workspace/NewSession.svelte";
   import SessionScreen from "../features/workspace/SessionScreen.svelte";
   import AppScreen from "../features/apps/AppScreen.svelte";
+  import AppInfo from "../features/apps/AppInfo.svelte";
   import BackgroundScreen from "../features/background/BackgroundScreen.svelte";
   import Screen from "./Screen.svelte";
   import Button from "../lib/ui/Button.svelte";
@@ -70,7 +71,8 @@
   // The session on screen is the one the address names; an app's address names its own session.
   $effect(() => {
     const shown = route.name === "session" ? route.id : undefined;
-    const opened = route.name === "app" ? route.id : undefined;
+    // App info is about the app, outside it: nothing of the app is opened for it.
+    const opened = route.name === "app" && !route.info ? route.id : undefined;
     untrack(() => {
       if (opened) return void sessions.openApp(opened);
       sessions.app = undefined;
@@ -92,7 +94,7 @@
     const now = untrack(() => {
       layout.drawerOpen = false;
       if (route.name === "agents") sessions.agents.enterRoute();
-      if (route.name === "app") return `app ${route.id}`;
+      if (route.name === "app" && !route.info) return `app ${route.id}`;
       return route.name === "session" && layout.size !== "compact" ? `session ${route.id}` : href(route);
     });
     const moved = now !== screen;
@@ -116,7 +118,7 @@
   const title = $derived(
     route.name === "session" && sessions.current?.info
       ? sessionName(sessions.current.info)
-      : route.name === "app"
+      : route.name === "app" && !route.info
         ? (sessions.agents.items.find((agent) => agent.id === route.id)?.name ?? routeTitle(route))
         : routeTitle(route),
   );
@@ -162,6 +164,8 @@
       {:else}
         <Screen title="Session"><p role="status" class="text-sm text-muted-foreground">Opening…</p></Screen>
       {/if}
+    {:else if route.name === "app" && route.info}
+      {#key route.id}<AppInfo id={route.id} />{/key}
     {:else if route.name === "app"}
       {#key `${route.id} ${appSession?.id ?? ""}`}
         <AppScreen id={route.id} view={route.view} session={appSession} failed={app?.failed} />

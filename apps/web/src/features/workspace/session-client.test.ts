@@ -215,7 +215,7 @@ test("unknown initial create acceptance and settlement are explicit without an i
   }
 });
 
-test("the Apps section follows an agent that became an app elsewhere: the agent list is read again", async () => {
+test("Home follows an agent that became an app elsewhere: the agent list is read again", async () => {
   const agent = { id: "desk", name: "Desk", base: [], builtIn: false, valid: true };
   let agentReads = 0;
   let home: string | undefined;
@@ -306,7 +306,6 @@ test("an app opens on its own session: the one in the list, or the one the serve
     expect(commands.map((command) => [command.type, command.agent])).toEqual([["app", "feed"]]);
     expect(client.app).toEqual({ agent: "feed", session: OWN });
     expect(client.current?.id).toBe(OWN);
-    expect(client.appSessions("feed")).toEqual([]);
     // Opened again, here or after going elsewhere, the list already says which it is.
     await client.openApp("feed");
     client.leave();

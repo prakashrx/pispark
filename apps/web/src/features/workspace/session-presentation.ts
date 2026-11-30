@@ -103,8 +103,9 @@ export const STATE_WORDS: Record<Exclude<SessionState, "">, string> = {
 type StateFields = Pick<SessionInfo, "status" | "interrupted" | "waiting" | "queued" | "raised">;
 export function sessionState(session?: StateFields): SessionState {
   const status = session?.status;
-  // It needs you when an extension's question waits, or when it raised something with you.
-  if ((session?.waiting && status === "running") || session?.raised) return "needs-you";
+  // It needs you when an extension's question waits, or when it raised something with you. A
+  // question is not always asked during a run: an extension's own code asks one too (an app's does).
+  if (session?.waiting || session?.raised) return "needs-you";
   if (session?.queued || status === "queued") return "queued";
   if (status === "cancelling" || status === "stopping") return "stopping";
   if (status === "running") return "working";

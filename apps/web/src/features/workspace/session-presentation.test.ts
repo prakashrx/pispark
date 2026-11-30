@@ -57,7 +57,8 @@ test("normal status is quiet and cancellation/agent errors remain distinct", () 
   // A question an extension asked comes first while the run waits on it.
   expect(sessionState({ status: "running", interrupted: false, waiting: true })).toBe("needs-you");
   expect(sessionStatus({ status: "running", interrupted: false, waiting: true })).toBe("Needs you");
-  expect(sessionStatus({ status: "idle", interrupted: false, waiting: true })).toBe("");
+  // Asked by an extension's own code, with no run under way: it needs you all the same.
+  expect(sessionStatus({ status: "idle", interrupted: false, waiting: true })).toBe("Needs you");
   expect(sessionStatus({ status: "idle", interrupted: false, queued: true })).toBe("Queued");
   // Of several, the one a person most needs to see: Needs you, then Failed.
   expect(foremostState(["", "working", "failed"])).toBe("failed");

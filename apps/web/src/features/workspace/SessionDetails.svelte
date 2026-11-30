@@ -50,7 +50,7 @@
 {#if info}
   {#if view === "details"}<DetailsPanels />
   {:else if view === "routines"}
-    <p class="help">Each run is a new session of {info.agent.name}{info.agent.home ? ", listed under the app" : ""}.</p>
+    <p class="help">Each run is a new session of {info.agent.name}{info.agent.home ? ", listed in the app’s App info" : ""}.</p>
     <RoutinesPanel agent={info.agent.id} />
   {:else if view === "agent"}
     <p class="help">Changes apply to this session only. Leaving here reloads the session with them; your messages stay.</p>

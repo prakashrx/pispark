@@ -8,7 +8,7 @@
   import { untrack } from "svelte";
   import Icon from "../lib/ui/Icon.svelte";
   import StatusMark from "../lib/ui/StatusMark.svelte";
-  import AppEntry from "../features/workspace/AppEntry.svelte";
+  import AppIcons from "../features/apps/AppIcons.svelte";
   import SessionTree from "../features/workspace/SessionTree.svelte";
   import SessionRow from "../features/workspace/SessionRow.svelte";
   import { useSessions } from "../features/workspace/session-client.svelte";
@@ -28,11 +28,10 @@
   const backend = $derived(
     ["Connected", "Live", "Unloaded"].includes(client.connection) ? "ok" : client.connection === "Disconnected" ? "offline" : "connecting",
   );
-  const apps = $derived(client.agents.items.filter((agent) => agent.valid && agent.home));
   // Most recently active first (L-07): a session you just replied to is at the top, whenever it started.
   const newestFirst = $derived([...client.sessions].sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)));
-  // A session another one started is listed under it (when that one is listed), and an app's
-  // sessions under the app.
+  // A session another one started is listed under it (when that one is listed). An app's own
+  // session is the app, and the other sessions of its agent are its work: App info lists them.
   const listed = $derived(new Set(client.sessions.map((session) => session.id)));
   const roots = $derived(newestFirst.filter((session) => !session.agent?.home && !(session.parent && listed.has(session.parent))));
   $effect(() => {
@@ -111,14 +110,7 @@
       if (screen) client.phoneList.top = event.currentTarget.scrollTop;
     }}
   >
-    {#if apps.length && !needle}
-      <nav aria-label="Apps">
-        <p class="label">Apps</p>
-        <div class="space-y-px">
-          {#each apps as app (app.id)}<AppEntry {app} />{/each}
-        </div>
-      </nav>
-    {/if}
+    {#if screen && !needle}<AppIcons />{/if}
     <nav aria-label="Sessions" bind:this={sessionsNav}>
       {#if needle}
         <p class="label">Results</p>

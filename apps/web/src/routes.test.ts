@@ -12,6 +12,7 @@ test("every screen's address reads back as the same screen", () => {
     { name: "session", id: "a1", view: "my board" },
     { name: "app", id: "ai feed" },
     { name: "app", id: "feed", view: "saved items" },
+    { name: "app", id: "feed", info: true },
     { name: "archived" },
     { name: "agents" },
     { name: "agents", id: "shop dev" },

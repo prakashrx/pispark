@@ -57,7 +57,9 @@ export class AgentClient {
     try {
       this.items = (await agentRequest<{ agents: AgentSummary[] }>("")).agents;
       this.error = "";
-      if (this.selected && this.items.length && !this.items.some((p) => p.id === this.selected)) this.selected = "default";
+      // An app is opened, not talked to: a new session is never started with one.
+      if (this.selected && this.items.length && !this.items.some((p) => p.id === this.selected && !(p.home && p.valid)))
+        this.selected = "default";
     } catch (error) {
       this.error = (error as Error).message;
     } finally {
@@ -135,6 +137,18 @@ export class AgentClient {
     await this.refresh();
     go({ name: "agents", id });
     return id;
+  }
+  /**
+   * Changes an agent's own definition without opening its editor, and answers what it was, so
+   * the change can be taken back.
+   */
+  async amend(id: string, update: (definition: AgentDefinition) => AgentDefinition): Promise<AgentDefinition> {
+    const target: AgentTarget = { agent: id };
+    const view = await agentRequest<AgentView>("read", { target });
+    await agentRequest("save", { target, expectedRevision: view.revision, definition: update(structuredClone(view.definition)) });
+    await this.refresh();
+    if (sameTarget(target, this.target)) await this.load();
+    return view.definition;
   }
   updateDefinition(update: (definition: AgentDefinition) => AgentDefinition) {
     const view = this.view;
