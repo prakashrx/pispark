@@ -188,7 +188,7 @@ test("host.call over HTTP is a plain request and response: many calls never bloc
     assert.equal((await file({ point: "session.view", key: "page", path: "items.json", extra: "1" })).status, 400);
 
     // Writing: only into a folder whose placement let its component write there.
-    const put = (query: Record<string, string>, body: string | Uint8Array) =>
+    const put = (query: Record<string, string>, body: string | Blob) =>
       fetch(`${base}/api/sessions/${session.id}/files?${new URLSearchParams(query)}`, {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream", Origin: base },
@@ -198,15 +198,16 @@ test("host.call over HTTP is a plain request and response: many calls never bloc
     assert.equal((await put({ point: "session.view", key: "page", path: "new.txt" }, "x")).status, 400);
     const inbox = await h.folder("inbox");
     mkdirSync(join(inbox, "photos"));
-    const view = { point: "session.view", key: "inbox", title: "Inbox", files: inbox };
+    const place = { point: "session.view", key: "inbox", title: "Inbox" };
+    const view = { ...place, files: inbox };
     // Writing needs a folder to write into: refused with a notice, and nothing is placed.
-    await runtime.call(session.id, "session.header", "", "offer", { ...view, files: undefined, writable: true });
+    await runtime.call(session.id, "session.header", "", "offer", { ...place, writable: true });
     await eventually(() => noticeText(runtime, session.id).some((n) => n.includes("writable needs files")));
     assert.equal((await put({ point: "session.view", key: "inbox", path: "a.txt" }, "x")).status, 404);
     await runtime.call(session.id, "session.header", "", "offer", { ...view, writable: true });
     const to = (path: string) => ({ point: "session.view", key: "inbox", path });
     // A new file, in a folder that is there.
-    const first = await put(to("photos/one.bin"), new Uint8Array([1, 2, 3]));
+    const first = await put(to("photos/one.bin"), new Blob([Uint8Array.from([1, 2, 3])]));
     assert.equal(first.status, 201);
     assert.deepEqual(await first.json(), { size: 3 });
     assert.deepEqual([...readFileSync(join(inbox, "photos", "one.bin"))], [1, 2, 3]);
