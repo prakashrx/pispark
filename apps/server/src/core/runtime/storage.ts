@@ -48,8 +48,10 @@ export interface SessionMetadata {
   ask?: { from: number };
   /** How its last ask ended, until it is asked again. */
   ended?: Pick<Ask, "state" | "detail">;
-  /** Its last note to whoever asked it, since it was last asked. */
+  /** Its last note to whoever asked it, since it was last asked; for a session the person started, its last note to them. */
   note?: string;
+  /** For a session the person started: how many notes it left since they last looked. */
+  notes?: number;
   /** What it raised with whoever asked it, until that is answered: it is owed an answer. */
   raise?: string;
   /** Code in its parent takes its answers and raises itself: they wait to be taken, and wake nobody. */
@@ -60,6 +62,12 @@ export interface SessionMetadata {
   schedule?: { id: string; due: string };
   /** An extension keeps it loaded while no one watches (`pispark:hold`), and why. */
   held?: { extension: string; reason: string };
+}
+
+/** A person looked at the session at `at`: it is read, and its notes are no longer new. */
+export function looked(metadata: SessionMetadata, at: string): SessionMetadata {
+  const { notes: _notes, ...rest } = metadata;
+  return { ...rest, seenAt: at };
 }
 
 export function validateId(id: string): void {
@@ -129,6 +137,7 @@ export class SessionStorage {
         (value.parent !== undefined && (typeof value.parent !== "string" || !UUID.test(value.parent))) ||
         (value.ended !== undefined && (!value.ended || typeof value.ended.state !== "string")) ||
         (value.note !== undefined && typeof value.note !== "string") ||
+        (value.notes !== undefined && (!Number.isSafeInteger(value.notes) || value.notes < 1)) ||
         (value.raise !== undefined && typeof value.raise !== "string") ||
         (value.collect !== undefined && value.collect !== true) ||
         (value.keep !== undefined && value.keep !== true) ||

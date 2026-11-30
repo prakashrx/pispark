@@ -487,7 +487,24 @@ test("from a session the person started, a note and a raise are for the person; 
   const f = await fixture();
   try {
     const session = await f.runtime.create({ folder: f.folder });
+    const row = () => f.runtime.list().find((each) => each.id === session.id)!;
+    assert.equal(row().note, undefined);
     assert.equal(await f.answer(session.id, say("note", { text: "indexing done" })), "Noted for the person.");
+    // The note is kept on the session's row, and counted until the person looks.
+    assert.deepEqual([row().note, row().notes], ["indexing done", 1]);
+    await f.runtime.start(session.id, say("note", { text: "x".repeat(600) })).completion;
+    assert.deepEqual([row().note?.length, row().notes], [500, 2]);
+    // Looking clears the count; the line stays until the next note. It never needs the person.
+    f.runtime.seen(session.id);
+    assert.deepEqual([row().note?.length, row().notes, row().raised], [500, undefined, undefined]);
+    await f.runtime.start(session.id, say("note", { text: "third" })).completion;
+    assert.deepEqual([row().note, row().notes], ["third", 1]);
+    // The same for a session that is not loaded.
+    await f.runtime.stop(session.id);
+    assert.deepEqual([row().status, row().note, row().notes], ["unloaded", "third", 1]);
+    f.runtime.seen(session.id);
+    assert.deepEqual([row().note, row().notes], ["third", undefined]);
+    await f.runtime.open(session.id);
     assert.equal(await f.answer(session.id, say("raise", { text: "Ship it today?" })), "Raised with the person.");
     assert.equal(f.metadata(session.id).raise, "Ship it today?");
     await f.runtime.start(session.id, "yes, ship it").completion;

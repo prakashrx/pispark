@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { basename, dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AgentSession, EventBus, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, Provider } from "@earendil-works/pi-ai";
@@ -24,7 +25,7 @@ import type { SessionAgent, ThinkingLevel } from "../../contract/agent-protocol.
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { sessionTitle } from "../../contract/session-title.js";
 import { TITLE_TOOL, toolSessionTitle } from "./session-title.js";
-import { attachedImages, sentAttachmentNames, namingFiles } from "./attachments.js";
+import { attachedImages, sentAttachmentNames, namingFiles, saveUpload } from "./attachments.js";
 import { ExtensionRevisions, type ExtensionChange } from "./extension-revisions.js";
 import { SessionRequests } from "./session-requests.js";
 import type { SetupChange } from "./setup-changes.js";
@@ -39,7 +40,7 @@ import { SessionChanges } from "./observation.js";
 import type { SessionChange } from "./observation.js";
 import type { ProviderSettings } from "./provider-settings.js";
 import type { RunSlots } from "./run-slots.js";
-import type { SessionMetadata, SessionStorage } from "./storage.js";
+import { looked, type SessionMetadata, type SessionStorage } from "./storage.js";
 import { STATUS_ENTRY, WOKEN_ENTRY, type StatusDetails, type WokenDetails } from "../../contract/wake-protocol.js";
 import type { Schedule, ScheduleInput } from "../../contract/schedule-protocol.js";
 import { HEARD_CHANNEL, toolOf, type Answer, type Heard, type Verb } from "../../contract/verbs.js";
@@ -90,6 +91,9 @@ export interface SessionSummary {
   ask?: Ask;
   /** What it raised with the person, until they answer. */
   raised?: string;
+  /** Its last note to the person, and how many it left since they last looked. */
+  note?: string;
+  notes?: number;
   /** The schedule or app routine this session is one run of. */
   schedule?: { id: string; due: string };
   /** Kept loaded while no one watches, by one of its extensions. */
@@ -147,6 +151,11 @@ export interface SessionHost {
   freed?(session: Session): void;
   /** Something about the session changed (cheap; the workspace stream coalesces it). */
   touched?(): void;
+  /**
+   * The session has work in flight that no turn shows: a wait under way, as when an extension's
+   * own code waits for the sessions and processes it started. It stays loaded meanwhile.
+   */
+  waiting?(sessionId: string): boolean;
   /** The verbs a session says about what it started (`contract/verbs.ts`), and the handle of something it started. */
   readonly started?: {
     say(sessionId: string, verb: Exclude<Verb, { verb: "self" | "schedule" }>, signal?: AbortSignal): Promise<Answer>;
@@ -372,9 +381,12 @@ export class Session {
       !this.host.slots.queued(this.id)
     );
   }
-  /** Whether the session can be unloaded without anyone noticing: settled, and nobody has it on screen. */
+  /**
+   * Whether the session can be unloaded without anyone noticing: settled, nobody has it on screen,
+   * and no code in it waits for what it started.
+   */
   get unloadable(): boolean {
-    return this.settled && this.observers.size === 0;
+    return this.settled && this.observers.size === 0 && !this.host.waiting?.(this.id);
   }
   /** After an agent edit: whether the resolved setup still matches the one the session started with. */
   checkSetup(fingerprint: string): void {
@@ -476,6 +488,13 @@ export class Session {
     this.touch();
     if (!this.views) throw new RuntimeError("not-found");
     return this.views.file(point, key, path);
+  }
+  /** An extension component's `host.put`: writes a file into the folder its own placement named, and returns its size. */
+  put(point: string, key: string, path: string, body: Readable): Promise<number> {
+    this.loaded();
+    this.touch();
+    if (!this.views) throw new RuntimeError("not-found");
+    return saveUpload(this.views.target(point, key, path), body);
   }
   /** Answer a question an extension asked through Pi's `ctx.ui`. */
   answer(dialogId: string, answer: string | boolean | null): void {
@@ -929,7 +948,9 @@ export class Session {
   }
   /** It notes or raises with whoever asked it: kept for whoever looks at it, a raise until it is answered. */
   up(word: "raise" | "note", text: string): void {
-    this.metadata = { ...this.metadata, [word]: text.length > 500 ? `${text.slice(0, 499)}…` : text };
+    // A note to the person is counted too, until they look.
+    const counted = word === "note" && !this.metadata.parent ? { notes: Math.min((this.metadata.notes ?? 0) + 1, 999) } : {};
+    this.metadata = { ...this.metadata, [word]: text.length > 500 ? `${text.slice(0, 499)}…` : text, ...counted };
     this.host.storage.write(this.metadata);
     this.changed();
   }
@@ -1179,7 +1200,7 @@ export class Session {
   }
   /** A person looked at the session. */
   seen(at: string): void {
-    const metadata: SessionMetadata = { ...this.metadata, seenAt: at };
+    const metadata = looked(this.metadata, at);
     this.host.storage.write(metadata);
     this.metadata = metadata;
     this.changed();

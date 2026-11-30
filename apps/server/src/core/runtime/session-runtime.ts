@@ -27,7 +27,7 @@ import type { SessionChange } from "./observation.js";
 import type { ProviderSettings } from "./provider-settings.js";
 import { validChoice } from "./provider-storage.js";
 import { RunSlots } from "./run-slots.js";
-import { SessionStorage, validateEntryId, validateId, type SessionMetadata } from "./storage.js";
+import { looked, SessionStorage, validateEntryId, validateId, type SessionMetadata } from "./storage.js";
 import {
   attachmentPath,
   filesFolder,
@@ -222,6 +222,8 @@ export class SessionRuntime {
       touched: () => {
         for (const listener of this.touchedListeners) listener();
       },
+      // The wait's own limit bounds it. Pausing unattended work lets the session go, as it does a held one.
+      waiting: (id) => !this.unattendedPaused && this.started.waiting(id),
       schedules: {
         validate: (sessionId, input) => void this.schedules.validate(sessionId, input),
         add: (sessionId, input, by) => this.schedules.add(sessionId, input, by),
@@ -414,6 +416,8 @@ export class SessionRuntime {
           : metadata.raise
             ? { raised: metadata.raise }
             : {}),
+      // What a session the person started left them: its last note, and how many since they looked.
+      ...(!metadata.parent && metadata.note ? { note: metadata.note, ...(metadata.notes ? { notes: metadata.notes } : {}) } : {}),
       ...(metadata.schedule ? { schedule: { ...metadata.schedule } } : {}),
       ...(metadata.held ? { held: { ...metadata.held } } : {}),
       ...(processes ? { processes } : {}),
@@ -889,7 +893,7 @@ export class SessionRuntime {
     const at = new Date().toISOString();
     const live = this.live.get(id);
     if (live) return live.seen(at);
-    this.storage.write({ ...this.storage.read(id), seenAt: at });
+    this.storage.write(looked(this.storage.read(id), at));
   }
   /** A person names a session, loaded or not; the agent's title tool no longer changes it. */
   rename(id: string, input: string): void {
@@ -1119,6 +1123,10 @@ export class SessionRuntime {
   /** An extension component's `host.file`: the path of a file in the folder its own placement named. */
   file(id: string, point: string, key: string, path: string): string {
     return this.get(id).file(point, key, path);
+  }
+  /** An extension component's `host.put`: a file written into the folder its own placement named. */
+  put(id: string, point: string, key: string, path: string, body: Readable): Promise<number> {
+    return this.get(id).put(point, key, path, body);
   }
   /** Answer a question an extension asked through Pi's `ctx.ui`. */
   answer(id: string, dialogId: string, answer: string | boolean | null): void {

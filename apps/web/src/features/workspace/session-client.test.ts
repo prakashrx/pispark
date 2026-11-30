@@ -1,6 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { waitFor } from "@testing-library/svelte";
+import { render } from "@testing-library/svelte";
+import type { SessionInfo } from "../../../../server/src/contract/protocol";
 import { SessionClient } from "./session-client.svelte";
+import StartedView from "./testing/StartedView.svelte";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -259,4 +262,85 @@ test("the Apps section follows an agent that became an app elsewhere: the agent 
   } finally {
     client.dispose();
   }
+});
+
+test("a component reaches the sessions its session started; each is followed while it works and is drawn, a few at a time", async () => {
+  const row = (id: string, more: Partial<SessionInfo> = {}) =>
+    ({ id, title: id, status: "idle", lastActivity: "1", ...more }) as SessionInfo;
+  const child = { parent: "parent", ask: { state: "working" } } as const;
+  // Each session's live stream as the test holds it: whether it is still wanted, and a way to say something on it.
+  const live = new Map<string, { signal: AbortSignal; say: (status: string) => void }>();
+  const asked: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const [, id, rest] = /^\/api\/sessions\/([^/]+)\/(items|live)/.exec(url) ?? [];
+      if (rest === "items") return new Response(JSON.stringify({ items: [], head: null, more: false }));
+      if (rest !== "live" || !id) throw new Error(`unexpected ${url}`);
+      asked.push(id);
+      let feed!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({ start: (controller) => void (feed = controller) });
+      const say = (status: string) => {
+        const doc = { session: { id, status, title: id, extensions: { views: [] } }, tail: [], progress: {} };
+        feed.enqueue(
+          new TextEncoder().encode(`event: snapshot\ndata: ${JSON.stringify({ type: "snapshot", sessionId: id, head: null, doc })}\n\n`),
+        );
+      };
+      live.set(id, { signal: init!.signal!, say });
+      return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+    }),
+  );
+  const followed = () => [...live].filter(([, stream]) => !stream.signal.aborted).map(([id]) => id);
+  const client = new SessionClient();
+  const workers = ["w1", "w2", "w3", "w4"].map((id) => row(id, child));
+  client.sessions = [
+    row("parent"),
+    ...workers,
+    row("helper", { ...child, parent: "w1" }),
+    row("copy", { parent: "parent", forkOf: "parent" }),
+    row("other"),
+  ];
+  const parent = client.session("parent");
+  // What it started, and no more: not what those started, and not a copy the person made of it.
+  expect(parent.started.map((each) => each.id)).toEqual(["w1", "w2", "w3", "w4"]);
+  // It reaches what it started at any depth, and nothing else. Each is one object, whoever asks.
+  expect(parent.open("helper").id).toBe("helper");
+  expect(parent.open("w1")).toBe(parent.open("w1"));
+  expect(client.session("w1")).toBe(parent.open("w1"));
+  for (const id of ["other", "copy", "parent", "nobody"]) expect(() => parent.open(id)).toThrow("did not start");
+  expect(() => parent.open("w1").open("parent")).toThrow("did not start");
+  // Having the object follows nothing.
+  expect(asked).toEqual([]);
+
+  // Drawn by a component of their parent, three are followed at once; the fourth waits its turn. What is not drawn is not followed.
+  const drawn = render(StartedView, { session: parent });
+  await waitFor(() => expect(followed()).toEqual(["w1", "w2", "w3"]));
+  expect(drawn.container.textContent).toContain("w4: not here yet · 0 items");
+  // One of them works: it stays followed.
+  live.get("w1")!.say("running");
+  await waitFor(() => expect(drawn.container.textContent).toContain("w1: running"));
+  expect(followed()).toEqual(["w1", "w2", "w3"]);
+  // One is at rest: it has said what it had to say, its connection is given up, and the fourth gets its turn.
+  live.get("w2")!.say("idle");
+  await waitFor(() => expect(followed()).toEqual(["w1", "w3", "w4"]));
+  expect(drawn.container.textContent).toContain("w2: idle");
+  // The server unloading it is nothing it did. When it does something again, it is followed again.
+  client.session("w2").listed(row("w2", { ...child, status: "unloaded" }));
+  client.session("w2").listed(row("w2", child));
+  expect(asked.filter((id) => id === "w2")).toHaveLength(1);
+  live.get("w3")!.say("idle");
+  await waitFor(() => expect(followed()).toEqual(["w1", "w4"]));
+  client.session("w2").listed(row("w2", { ...child, lastActivity: "2" }));
+  await waitFor(() => expect(followed()).toEqual(["w1", "w2", "w4"]));
+  // Telling one something follows it again too, once there is a turn for it.
+  live.get("w4")!.say("idle");
+  await waitFor(() => expect(followed()).toEqual(["w1", "w2"]));
+  expect(asked.filter((id) => id === "w3")).toHaveLength(1);
+  await parent.open("w3").stop();
+  await waitFor(() => expect(asked.filter((id) => id === "w3")).toHaveLength(2));
+
+  // The component goes: all of them are let go.
+  drawn.unmount();
+  await waitFor(() => expect(followed()).toEqual([]));
+  client.dispose();
 });

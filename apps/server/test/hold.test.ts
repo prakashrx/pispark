@@ -108,3 +108,58 @@ test("Not now forgets the hold request and switches nothing on", async () => {
     await f.cleanup();
   }
 });
+
+// Code of its own that waits for something it started: no turn runs, yet the session has work in flight.
+const WAITER = `
+export default function (pi) {
+  let host;
+  pi.events.emit("pispark:api", (api) => { host = api; });
+  pi.on("session_start", (event) => {
+    if (event.reason !== "new" || !host) return;
+    setTimeout(async () => {
+      const job = await host.startProcess({ command: 'node -e "setTimeout(()=>{},4000)"', title: "job", collect: true });
+      globalThis.__waited = "waiting";
+      await host.wait({ ids: [job.data.id] });
+      globalThis.__waited = "done";
+    }, 20);
+  });
+  pi.on("session_shutdown", () => (globalThis.__waiterStops = (globalThis.__waiterStops ?? 0) + 1));
+}
+`;
+const waiter = () => globalThis as { __waited?: string; __waiterStops?: number };
+
+test("a session whose extension waits in code stays loaded until the wait is over; pausing unattended work lets it go", async () => {
+  const f = await fixture();
+  // Room for two: opening a third unloads an idle one, the least recently used first.
+  const runtime = new SessionRuntime({ ...f.configuration, wakeTickMs: 0, maxLiveSessions: 2 });
+  const status = (id: string) => f.status(runtime, id);
+  try {
+    await f.agent("waiter", { name: "Waiter" }, { "extensions/waiter.mjs": WAITER });
+    const waiting = await runtime.create({ folder: f.folder, agent: "waiter" });
+    await eventually(() => waiter().__waited === "waiting", 10_000);
+    // Idle and unwatched, and the oldest: yet the one with a wait under way stays, with no hold asked.
+    const first = await runtime.create({ folder: f.folder });
+    const second = await runtime.create({ folder: f.folder });
+    assert.equal(waiter().__waited, "waiting");
+    assert.deepEqual([status(waiting.id), status(first.id), status(second.id)], ["idle", "unloaded", "idle"]);
+    assert.equal(waiter().__waiterStops, undefined);
+    assert.equal(runtime.list().find((s) => s.id === waiting.id)?.held, undefined);
+    // The wait is over: nothing keeps it now.
+    await eventually(() => waiter().__waited === "done", 15_000);
+    await runtime.create({ folder: f.folder });
+    assert.equal(status(waiting.id), "unloaded");
+
+    // Paused, a wait keeps nothing loaded.
+    waiter().__waited = undefined;
+    runtime.updateSettings({ unattendedPaused: true });
+    const paused = await runtime.create({ folder: f.folder, agent: "waiter" });
+    await eventually(() => waiter().__waited === "waiting", 10_000);
+    await runtime.create({ folder: f.folder });
+    await runtime.create({ folder: f.folder });
+    assert.equal(waiter().__waited, "waiting");
+    assert.equal(status(paused.id), "unloaded");
+  } finally {
+    await runtime.shutdown();
+    await f.cleanup();
+  }
+});

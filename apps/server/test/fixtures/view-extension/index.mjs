@@ -1,5 +1,8 @@
 // An ordinary Pi extension that shows Svelte components in PiSpark's contribution points with Pi's own event bus,
 // and gives each the functions it may call. Terminal Pi has no listener for "pispark:view".
+import { mkdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
 const file = (name) => new URL(name, import.meta.url);
 const show = (pi, view) => pi.events.emit("pispark:view", view);
 
@@ -92,8 +95,9 @@ export default function (pi) {
   // reads a data file from `files`. "/page" offers it, "/page show" also asks to be shown,
   // "/page off" removes it (as its own button does) and "/page second" offers another, with a badge,
   // which asks for half the screen and puts a control of its own in the panel's bar.
-  const page = (how) => {
+  const page = (how, ctx) => {
     if (how === "off") return show(pi, { point: "session.view", key: "page" });
+    if (how === "workers") return workers(ctx);
     const second = how === "second";
     show(pi, {
       point: "session.view",
@@ -110,8 +114,24 @@ export default function (pi) {
   };
   pi.registerCommand("page", {
     description: "Offer the fixture page;  'show' asks to show it",
-    handler: async (args) => page(args.trim()),
+    handler: async (args, ctx) => page(args.trim(), ctx),
   });
+  // "/page workers": a view of the sessions this one started, which also takes a file from the
+  // person into a folder of the session's own and says what arrived.
+  const workers = (ctx) => {
+    const inbox = join(ctx.sessionManager.getSessionDir(), "fixture-inbox");
+    mkdirSync(inbox, { recursive: true });
+    show(pi, {
+      point: "session.view",
+      key: "workers",
+      title: "Workers",
+      component: file("./Workers.svelte"),
+      files: inbox,
+      writable: true,
+      attention: true,
+      calls: { received: (name) => `${name}: ${statSync(join(inbox, name)).size} bytes` },
+    });
+  };
   show(pi, { point: "item.tool:shout", component: file("./Shout.svelte") });
   show(pi, { point: "item.custom:note", component: file("./Note.svelte") });
 

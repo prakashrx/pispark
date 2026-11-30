@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { request as httpRequest } from "node:http";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -184,6 +186,67 @@ test("host.call over HTTP is a plain request and response: many calls never bloc
     assert.equal((await file({ point: "session.view", key: "page", path: "." })).status, 404);
     assert.equal((await file({ point: "session.input.above", key: "counter", path: "items.json" })).status, 404);
     assert.equal((await file({ point: "session.view", key: "page", path: "items.json", extra: "1" })).status, 400);
+
+    // Writing: only into a folder whose placement let its component write there.
+    const put = (query: Record<string, string>, body: string | Blob) =>
+      fetch(`${base}/api/sessions/${session.id}/files?${new URLSearchParams(query)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", Origin: base },
+        body,
+      });
+    // The page's folder was offered for reading.
+    assert.equal((await put({ point: "session.view", key: "page", path: "new.txt" }, "x")).status, 400);
+    const inbox = await h.folder("inbox");
+    mkdirSync(join(inbox, "photos"));
+    const place = { point: "session.view", key: "inbox", title: "Inbox" };
+    const view = { ...place, files: inbox };
+    // Writing needs a folder to write into: refused with a notice, and nothing is placed.
+    await runtime.call(session.id, "session.header", "", "offer", { ...place, writable: true });
+    await eventually(() => noticeText(runtime, session.id).some((n) => n.includes("writable needs files")));
+    assert.equal((await put({ point: "session.view", key: "inbox", path: "a.txt" }, "x")).status, 404);
+    await runtime.call(session.id, "session.header", "", "offer", { ...view, writable: true });
+    const to = (path: string) => ({ point: "session.view", key: "inbox", path });
+    // A new file, in a folder that is there.
+    const first = await put(to("photos/one.bin"), new Blob([Uint8Array.from([1, 2, 3])]));
+    assert.equal(first.status, 201);
+    assert.deepEqual(await first.json(), { size: 3 });
+    assert.deepEqual([...readFileSync(join(inbox, "photos", "one.bin"))], [1, 2, 3]);
+    // Replaced whole, and read back the way the component reads.
+    assert.equal((await put(to("photos/one.bin"), "second")).status, 201);
+    assert.equal(await (await file(to("photos/one.bin"))).text(), "second");
+    // Refused: outside the folder, the folder itself, a folder that is not there, a folder's own name, an unknown query.
+    for (const path of ["../escape.txt", ".", "missing/a.txt", "photos"]) assert.equal((await put(to(path), "x")).status, 400, path);
+    assert.equal((await put({ ...to("a.txt"), extra: "1" }, "x")).status, 400);
+    // A link inside the folder does not lead out of it (where the system lets a test make one).
+    const outside = await h.folder("outside");
+    let linked = true;
+    try {
+      symlinkSync(outside, join(inbox, "link"), "junction");
+    } catch {
+      linked = false;
+    }
+    if (linked) assert.equal((await put(to("link/a.txt"), "x")).status, 400);
+    assert.deepEqual(readdirSync(outside), []);
+    assert.equal(existsSync(join(dirname(inbox), "escape.txt")), false);
+    // More than the cap is refused before it is read; nothing half-written stays.
+    const tooLarge = await new Promise<number>((resolve, reject) => {
+      const sent = httpRequest(
+        `${base}/api/sessions/${session.id}/files?${new URLSearchParams(to("big.bin"))}`,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream", Origin: base, "Content-Length": 200 * 1024 * 1024 } },
+        (response) => resolve(response.statusCode ?? 0),
+      );
+      sent.on("error", reject);
+      sent.write("x");
+    });
+    assert.equal(tooLarge, 413);
+    assert.deepEqual(readdirSync(join(inbox, "photos")), ["one.bin"]);
+    assert.deepEqual(readdirSync(inbox).sort(), linked ? ["link", "photos"] : ["photos"]);
+    // The placement no longer lets it write: the next write is refused.
+    await runtime.call(session.id, "session.header", "", "offer", view);
+    assert.equal((await put(to("photos/one.bin"), "third")).status, 400);
+    assert.equal(readFileSync(join(inbox, "photos", "one.bin"), "utf8"), "second");
+    await runtime.call(session.id, "session.header", "", "offer", { point: "session.view", key: "inbox", component: null });
+
     await runtime.call(session.id, "session.header", "", "removePage");
     assert.equal(
       runtime.session(session.id).extensions.views.some((v) => v.point === "session.view"),

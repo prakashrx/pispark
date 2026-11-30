@@ -1,3 +1,4 @@
+import { createSubscriber } from "svelte/reactivity";
 import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
 import type { Json } from "../../../../server/src/contract/stream-ops";
 import type {
@@ -19,6 +20,38 @@ import { liveEvents, retryDelay } from "./live-stream";
 import { CommandFailed, CommandGone, CommandUncertainty, RequestFailed, type Transport } from "./transport";
 import { Attachments, BLOCKED } from "./attachments.svelte";
 
+/** Why a component's `host.put` was refused, in words for its author. */
+const PUT_REFUSED: Record<string, string> = {
+  "not-found": "This placement named no folder (files), or it is gone.",
+  unsupported: "This placement's folder is for reading: offer it with writable: true.",
+  "invalid-input": "The path must name a file inside the folder, in a folder that is there.",
+  limit: "The file is larger than 100 MB.",
+};
+
+/**
+ * The sessions components follow besides the one on screen. Each holds a connection, and a browser
+ * gives one host only a handful, which the app needs too: so a few at a time, the rest in turn.
+ */
+const elsewhere = {
+  free: 3,
+  queue: [] as (() => void)[],
+  take(go: () => void) {
+    if (this.free > 0) return void (this.free--, go());
+    this.queue.push(go);
+  },
+  give() {
+    const next = this.queue.shift();
+    if (next) next();
+    else this.free++;
+  },
+  leave(go: () => void) {
+    const at = this.queue.indexOf(go);
+    if (at >= 0) this.queue.splice(at, 1);
+  },
+};
+/** Nothing runs or waits in it: it has said what it had to say. */
+const atRest = (session: SessionDoc) => (session.status === "idle" || session.status === "error") && !session.queued && !session.waiting;
+
 /** What a session needs from the app that holds it. */
 export interface SessionHost {
   /** The session reported new state: the session list keeps its row in step. */
@@ -33,6 +66,10 @@ export interface SessionHost {
   shownView(sessionId: string): string | undefined;
   /** Goes to a view of a session, or back to its conversation alone (no key). */
   showView(sessionId: string, key?: string): void;
+  /** The sessions a session started that are listed, as the session list has them. */
+  started(sessionId: string): SessionInfo[];
+  /** The object of a session that `sessionId` started, itself or through one it started; none for any other. */
+  open(sessionId: string, id: string): Session | undefined;
 }
 
 /**
@@ -41,13 +78,14 @@ export interface SessionHost {
  * while it is on screen, and has the actions a person can take.
  *
  * Every view of a session is given this object and nothing else: PiSpark's own conversation, and
- * the views extensions offer. The members up to `showView` are what a view may rely on.
+ * the views extensions offer. The members up to `open` are what a view may rely on.
  */
 export class Session {
   /** Reading position across workspace screens. Undefined follows the live end. */
   readingTop?: number;
   /** Everything about the session except its history: status, title, model, queue, what extensions show. */
   get doc(): SessionDoc | undefined {
+    this.read();
     return this.live.doc?.session;
   }
   /** The session as the list knows it, until its own state has arrived. */
@@ -56,6 +94,7 @@ export class Session {
   }
   /** Everything in order, oldest first: saved items, then what is still being written. */
   get items(): Item[] {
+    this.read();
     return this.live.items;
   }
   /** Older items exist than the ones read so far (`loadEarlier`). */
@@ -145,6 +184,7 @@ export class Session {
         this.attachments.sent(placed);
       }
       this.watch(receipt);
+      this.wanted();
       return true;
     } catch (error) {
       this.fail(error);
@@ -200,7 +240,7 @@ export class Session {
     } catch (error) {
       this.fail(error);
     }
-    if (this.shown && !this.transport.closed) this.observe();
+    if (this.followed && !this.transport.closed) this.observe();
   }
   /** Another model or thinking level from the next reply on (waiting while one runs). Throws so the picker can say why. */
   async configure(change: { model?: { provider: string; id: string }; thinking?: ThinkingLevel }) {
@@ -227,7 +267,7 @@ export class Session {
   async reconnect() {
     try {
       await this.host.refresh();
-      if (this.shown) await this.show();
+      if (this.followed) await this.follow();
     } catch {
       this.connection = "Disconnected";
       this.host.notice("Reconnect failed. No prompt was resent.");
@@ -258,6 +298,23 @@ export class Session {
   fileUrl(point: string, key: string, path: string): string {
     return `/api/sessions/${this.id}/files?${new URLSearchParams({ point, key, path })}`;
   }
+  /**
+   * An extension component's `host.put(path, data)`: writes one file into the folder its placement
+   * named, in place of what is there, and resolves with its size. Rejects with why not: the
+   * placement does not let it write, the path leaves the folder, or the file is too large.
+   */
+  async putFile(point: string, key: string, path: string, data: Blob | BufferSource | string): Promise<{ size: number }> {
+    try {
+      return await this.transport.json<{ size: number }>(
+        this.fileUrl(point, key, path),
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: data },
+        { timeout: 10 * 60_000 },
+      );
+    } catch (error) {
+      if (!(error instanceof RequestFailed)) throw error;
+      throw new Error(PUT_REFUSED[error.code ?? ""] ?? "The file could not be written.");
+    }
+  }
 
   // ---- What shows the session ------------------------------------------------------------------
 
@@ -279,10 +336,39 @@ export class Session {
     this.host.showView(this.id, key);
   }
 
+  // ---- The sessions it started -------------------------------------------------------------------
+
+  /**
+   * The sessions this one started that are listed, as rows: `id`, `title`, `status`, and `ask`,
+   * where what each was asked stands, with its last `note`. One that answered and was not kept
+   * has been put away and is no longer here.
+   */
+  get started(): SessionInfo[] {
+    return this.host.started(this.id);
+  }
+  /**
+   * One of the sessions this one started (or that one of those started), as an object like this
+   * one: its state, its items as they stream, and send, stop and answer. While something drawn
+   * reads it, it is followed as it works and read once when it is at rest. Throws for any other session.
+   */
+  open(id: string): Session {
+    const session = this.host.open(this.id, id);
+    if (!session) throw new Error("This session did not start that one.");
+    return session;
+  }
+
   // ---- For the app that holds the session --------------------------------------------------------
 
   /** The session's row in the session list. */
   row = $state<SessionInfo>();
+  /** The session list has its row again: if it did something since, a component reading it follows it again. */
+  listed(row: SessionInfo) {
+    const before = this.row;
+    this.row = row;
+    // Loaded or unloaded by the server is not something it did.
+    const works = row.status !== before?.status && !["idle", "unloaded", "error"].includes(row.status);
+    if (before && (works || before.lastActivity !== row.lastActivity)) this.wanted();
+  }
   /** The session's history and live document, as the server's operations keep them. */
   readonly live: LiveSession;
   /** How often each view had asked to be shown when last looked; unset until the session shows. */
@@ -295,6 +381,46 @@ export class Session {
   private checking?: CommandUncertainty;
   private shown = false;
   private showing = 0;
+  /** Something drawn reads it while it is not on screen: a component of the session that started it. */
+  private reading = false;
+  /** Its turn among the sessions followed from elsewhere: none, waited for, or had. */
+  private turn: "none" | "waiting" | "had" = "none";
+  private get followed(): boolean {
+    return this.shown || this.turn === "had";
+  }
+  /**
+   * Read by something drawn, the session is followed while it works, and once more to read what it
+   * said when it is at rest; then it holds no connection until it does something again. On screen
+   * it is followed anyway (`show`, `hide`), so only reads from elsewhere count.
+   */
+  private readonly subscribe = createSubscriber(() => {
+    this.reading = true;
+    this.wanted();
+    return () => {
+      this.reading = false;
+      this.rest();
+    };
+  });
+  private read() {
+    if (!this.shown) this.subscribe();
+  }
+  private readonly begin = () => {
+    this.turn = "had";
+    void this.follow();
+  };
+  /** A component reads it and it may have more to say: it takes a turn at being followed, or waits for one. */
+  private wanted() {
+    if (this.shown || !this.reading || this.turn !== "none") return;
+    this.turn = "waiting";
+    elsewhere.take(this.begin);
+  }
+  /** Gives its turn back; unless it is on screen, it is no longer followed. */
+  private rest() {
+    if (this.turn === "had") elsewhere.give();
+    else if (this.turn === "waiting") elsewhere.leave(this.begin);
+    this.turn = "none";
+    if (!this.shown) this.unfollow();
+  }
 
   constructor(
     readonly id: string,
@@ -306,9 +432,13 @@ export class Session {
 
   /** The session is on screen: load it on the server if it is not, then follow it live. */
   async show() {
-    const showing = ++this.showing;
     this.shown = true;
+    this.rest();
     this.asked = undefined;
+    await this.follow();
+  }
+  private async follow() {
+    const showing = ++this.showing;
     this.source?.abort();
     // Only a session with nothing to show yet is opening; one seen before shows as it was.
     this.opening = !this.live.doc;
@@ -328,6 +458,11 @@ export class Session {
   /** The session left the screen: stop following it. What it showed is kept for the next time. */
   hide() {
     this.shown = false;
+    this.unfollow();
+    // Still drawn by a component of another session: followed again from there.
+    this.wanted();
+  }
+  private unfollow() {
     this.showing++;
     this.source?.abort();
   }
@@ -370,6 +505,7 @@ export class Session {
     } catch (error) {
       this.fail(error);
     }
+    this.wanted();
   }
   private watch(receipt: Receipt) {
     void this.transport.settled(receipt, true).catch((error) => {
@@ -403,12 +539,20 @@ export class Session {
             received = true;
             failures = 0;
             const session = this.live.doc!.session;
-            this.applyExtensionDraft(session, event.type === "snapshot");
-            this.applyAttention();
+            // What an extension asks of the person's screen (a draft, a view to show) is for the session on it.
+            if (this.shown) {
+              this.applyExtensionDraft(session, event.type === "snapshot");
+              this.applyAttention();
+            }
             this.opening = false;
             this.connection = "Live";
             if (event.type === "snapshot") void this.recheckCommand();
             this.host.changed(session);
+            // Read from elsewhere and at rest: it needs no connection until it does something again.
+            if (!this.shown && atRest(session)) {
+              this.connection = "Connected";
+              return this.rest();
+            }
           }
           // The server ends every live stream after a while on purpose: follow on at once, still Live.
           if (end === "closed" && received) {

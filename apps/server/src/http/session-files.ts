@@ -11,6 +11,18 @@ const MAX_IMAGE = 20 * 1024 * 1024;
 /** The largest file an extension component may read through `host.file`. */
 const MAX_FILE = 64 * 1024 * 1024;
 const typeOf = (name: string) => FILE_TYPES[extname(name).toLowerCase()] ?? "application/octet-stream";
+/** Which placement's folder, and which file in it: `?point&key&path`, and nothing else. */
+function placed(query: URLSearchParams): { point: string; key: string; path: string } {
+  const { point, key, path } = Object.fromEntries(query);
+  if (
+    [...query.keys()].some((name) => !["point", "key", "path"].includes(name)) ||
+    point === undefined ||
+    key === undefined ||
+    path === undefined
+  )
+    throw new RuntimeError("invalid-input");
+  return { point, key, path };
+}
 
 /**
  * The bytes a session serves, all as inert data: what the person attached, the pictures and long
@@ -53,18 +65,23 @@ export class SessionFiles {
    * it is now. Served as inert data.
    */
   async file(id: string, query: URLSearchParams, response: ServerResponse) {
-    const { point, key, path } = Object.fromEntries(query);
-    if (
-      [...query.keys()].some((name) => !["point", "key", "path"].includes(name)) ||
-      point === undefined ||
-      key === undefined ||
-      path === undefined
-    )
-      throw new RuntimeError("invalid-input");
+    const { point, key, path } = placed(query);
     const found = await this.found(() => this.runtime.file(id, point, key, path), ["not-found"]);
     if (!found) return sendJson(response, 404, { error: "not-found" });
     if (found.size > MAX_FILE) throw new RuntimeError("limit");
     await streamFile(response, found.file, found.size, { "Content-Type": typeOf(found.file), "Cache-Control": "no-store" });
+  }
+
+  /**
+   * An extension component's `host.put(path, data)`: the raw bytes as the body, written into the
+   * folder its own placement named, if that placement lets it write. Answers the file's size.
+   */
+  async put(id: string, query: URLSearchParams, request: IncomingMessage) {
+    const { point, key, path } = placed(query);
+    if (request.headers["content-encoding"]) throw new RuntimeError("invalid-input");
+    const length = Number(request.headers["content-length"] ?? NaN);
+    if (Number.isFinite(length) && length > ATTACHMENT_MAX_BYTES) throw new RuntimeError("limit");
+    return { size: await this.runtime.put(id, point, key, path, request) };
   }
 
   /** An image part's bytes, or a chunk of a clipped text part (`?offset=`). */

@@ -10,10 +10,11 @@ import {
   writeFileSync,
   readdirSync,
 } from "node:fs";
-import { basename, extname, join, relative, isAbsolute, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, isAbsolute, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { detectSupportedImageMimeTypeFromFile, resizeImage, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { ImageContent } from "@earendil-works/pi-ai";
+import { replaceLater } from "../files.js";
 import { RuntimeError } from "./errors.js";
 
 /** The most one attachment may weigh. */
@@ -60,25 +61,9 @@ export async function saveAttachment(sessionFolder: string, name: string, body: 
   if (!validAttachmentName(name)) throw new RuntimeError("invalid-input");
   const folder = filesFolder(sessionFolder);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const partial = join(folder, `.upload-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-  let size = 0;
+  const partial = partialIn(folder);
   try {
-    await new Promise<void>((done, fail) => {
-      const out = createWriteStream(partial, { mode: 0o600 });
-      body.on("data", (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > ATTACHMENT_MAX_BYTES) {
-          body.destroy();
-          out.destroy();
-          fail(new RuntimeError("limit"));
-        }
-      });
-      body.on("error", fail);
-      body.on("aborted", () => fail(new RuntimeError("invalid-input")));
-      out.on("error", fail);
-      out.on("finish", () => done());
-      body.pipe(out);
-    });
+    const size = await receive(body, partial);
     const stored = freeName(folder, name);
     const owners = join(sessionFolder, "uploads");
     mkdirSync(owners, { recursive: true, mode: 0o700 });
@@ -95,6 +80,45 @@ export async function saveAttachment(sessionFolder: string, name: string, body: 
     rmSync(partial, { force: true });
     throw error;
   }
+}
+
+/**
+ * Writes an upload to `path`, in place of what is there: whole or not at all, so a cut upload or
+ * one over `ATTACHMENT_MAX_BYTES` leaves the old file as it was. Returns its size.
+ */
+export async function saveUpload(path: string, body: Readable): Promise<number> {
+  const partial = partialIn(dirname(path));
+  try {
+    const size = await receive(body, partial);
+    await replaceLater(partial, path);
+    return size;
+  } catch (error) {
+    rmSync(partial, { force: true });
+    throw error;
+  }
+}
+
+const partialIn = (folder: string) => join(folder, `.upload-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+/** Reads an upload into a new file and returns its size; refuses more than `ATTACHMENT_MAX_BYTES`. */
+function receive(body: Readable, file: string): Promise<number> {
+  let size = 0;
+  return new Promise<number>((done, fail) => {
+    const out = createWriteStream(file, { mode: 0o600 });
+    body.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > ATTACHMENT_MAX_BYTES) {
+        body.destroy();
+        out.destroy();
+        fail(new RuntimeError("limit"));
+      }
+    });
+    body.on("error", fail);
+    body.on("aborted", () => fail(new RuntimeError("invalid-input")));
+    out.on("error", fail);
+    out.on("finish", () => done(size));
+    body.pipe(out);
+  });
 }
 
 function freeName(folder: string, name: string): string {

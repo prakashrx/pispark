@@ -46,7 +46,8 @@
     return () => document.removeEventListener("visibilitychange", foreground);
   });
   $effect(() => {
-    if (session.info?.unread && visible) void client.seen(session.id);
+    // Looking at it reads it, and what it noted is no longer new.
+    if ((session.info?.unread || session.info?.notes) && visible) void client.seen(session.id);
   });
   const agent = $derived(session.info?.agent.name);
   // A session another one started: its parent is the way back, and is told what the person changes
