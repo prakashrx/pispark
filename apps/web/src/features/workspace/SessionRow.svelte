@@ -15,7 +15,8 @@
   /**
    * A session in the sidebar, on one line: its agent's mark when it isn't Default, its name, how
    * many of the sessions and processes it started are still going, and its state, which speaks for
-   * the sessions it started too (they have no rows of their own). Rename (in place) and Archive show on hover or
+   * the sessions it started too (they have no rows of their own). A note it left since the person
+   * last looked is a second line under its name, until they open it. Rename (in place) and Archive show on hover or
    * focus; on a touch screen a long press (or a right-click anywhere) opens the row's actions in a sheet.
    */
   let {
@@ -119,7 +120,18 @@
       }}
     >
       {#if agent}<span class="inline-flex" title={agent}><IdentityMark name={agent} /><span class="sr-only">{agent}:</span></span>{/if}
-      <span class="min-w-0 flex-1 truncate" class:text-muted-foreground={muted} class:unread={session.unread}>{name}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate" class:text-muted-foreground={muted} class:unread={session.unread}>{name}</span>
+        {#if session.note && session.notes}<span class="note">
+            <span class="sr-only">Note:</span>
+            <span class="truncate">{session.note}</span>
+            {#if session.notes > 1}<span class="more">
+                <span aria-hidden="true">+{session.notes - 1}</span><span class="sr-only">
+                  and {session.notes - 1} more since you looked
+                </span>
+              </span>{/if}
+          </span>{/if}
+      </span>
     </a>{/if}
   {#if going.length}<span class="going" title={`Still going: ${summary(going)}`}>
       <span aria-hidden="true">{going.length}</span><span class="sr-only">Still going: {summary(going)}</span>
@@ -156,6 +168,18 @@
   /* New since you looked (on any device): the name stands out and a dot says so (design set 9/2). */
   .unread {
     font-weight: 600;
+  }
+  /* What it noted since you looked: quieter than its name, on a line of its own. */
+  .note {
+    display: flex;
+    gap: 0.375rem;
+    font-size: var(--text-xs);
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .more {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
   }
   .unread-dot {
     flex-shrink: 0;

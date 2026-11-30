@@ -40,7 +40,7 @@ import { SessionChanges } from "./observation.js";
 import type { SessionChange } from "./observation.js";
 import type { ProviderSettings } from "./provider-settings.js";
 import type { RunSlots } from "./run-slots.js";
-import type { SessionMetadata, SessionStorage } from "./storage.js";
+import { looked, type SessionMetadata, type SessionStorage } from "./storage.js";
 import { STATUS_ENTRY, WOKEN_ENTRY, type StatusDetails, type WokenDetails } from "../../contract/wake-protocol.js";
 import type { Schedule, ScheduleInput } from "../../contract/schedule-protocol.js";
 import { HEARD_CHANNEL, toolOf, type Answer, type Heard, type Verb } from "../../contract/verbs.js";
@@ -945,7 +945,9 @@ export class Session {
   }
   /** It notes or raises with whoever asked it: kept for whoever looks at it, a raise until it is answered. */
   up(word: "raise" | "note", text: string): void {
-    this.metadata = { ...this.metadata, [word]: text.length > 500 ? `${text.slice(0, 499)}…` : text };
+    // A note to the person is counted too, until they look.
+    const counted = word === "note" && !this.metadata.parent ? { notes: Math.min((this.metadata.notes ?? 0) + 1, 999) } : {};
+    this.metadata = { ...this.metadata, [word]: text.length > 500 ? `${text.slice(0, 499)}…` : text, ...counted };
     this.host.storage.write(this.metadata);
     this.changed();
   }
@@ -1195,7 +1197,7 @@ export class Session {
   }
   /** A person looked at the session. */
   seen(at: string): void {
-    const metadata: SessionMetadata = { ...this.metadata, seenAt: at };
+    const metadata = looked(this.metadata, at);
     this.host.storage.write(metadata);
     this.metadata = metadata;
     this.changed();

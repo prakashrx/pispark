@@ -53,6 +53,10 @@ export interface SessionInfo {
   ask?: Ask;
   /** For a session the person started: what it raised with them, until they answer. It needs them. */
   raised?: string;
+  /** For a session the person started: its last note to them (one line, at most 500 characters). It never needs them. */
+  note?: string;
+  /** How many notes it left since a person last looked at it. */
+  notes?: number;
   /** The schedule or app routine this session is one run of. */
   schedule?: { id: string; due: string };
   /** Kept loaded while no one watches, by one of its extensions, and why (see `HoldRequest`). */

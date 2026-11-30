@@ -27,7 +27,7 @@ import type { SessionChange } from "./observation.js";
 import type { ProviderSettings } from "./provider-settings.js";
 import { validChoice } from "./provider-storage.js";
 import { RunSlots } from "./run-slots.js";
-import { SessionStorage, validateEntryId, validateId, type SessionMetadata } from "./storage.js";
+import { looked, SessionStorage, validateEntryId, validateId, type SessionMetadata } from "./storage.js";
 import {
   attachmentPath,
   filesFolder,
@@ -416,6 +416,8 @@ export class SessionRuntime {
           : metadata.raise
             ? { raised: metadata.raise }
             : {}),
+      // What a session the person started left them: its last note, and how many since they looked.
+      ...(!metadata.parent && metadata.note ? { note: metadata.note, ...(metadata.notes ? { notes: metadata.notes } : {}) } : {}),
       ...(metadata.schedule ? { schedule: { ...metadata.schedule } } : {}),
       ...(metadata.held ? { held: { ...metadata.held } } : {}),
       ...(processes ? { processes } : {}),
@@ -891,7 +893,7 @@ export class SessionRuntime {
     const at = new Date().toISOString();
     const live = this.live.get(id);
     if (live) return live.seen(at);
-    this.storage.write({ ...this.storage.read(id), seenAt: at });
+    this.storage.write(looked(this.storage.read(id), at));
   }
   /** A person names a session, loaded or not; the agent's title tool no longer changes it. */
   rename(id: string, input: string): void {
