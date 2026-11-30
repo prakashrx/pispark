@@ -1,6 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { waitFor } from "@testing-library/svelte";
+import { render } from "@testing-library/svelte";
+import type { SessionInfo } from "../../../../server/src/contract/protocol";
 import { SessionClient } from "./session-client.svelte";
+import StartedView from "./testing/StartedView.svelte";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -259,4 +262,51 @@ test("the Apps section follows an agent that became an app elsewhere: the agent 
   } finally {
     client.dispose();
   }
+});
+
+test("a component reaches the sessions its session started, and each is followed only while it is drawn", async () => {
+  const row = (id: string, more: Partial<SessionInfo> = {}) => ({ id, title: id, status: "idle", ...more }) as SessionInfo;
+  const child = { ask: { state: "working" } } as const;
+  const live = new Map<string, AbortSignal>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const [, id, rest] = /^\/api\/sessions\/([^/]+)\/(items|live)/.exec(url) ?? [];
+      if (rest === "items") return new Response(JSON.stringify({ items: [], head: null, more: false }));
+      if (rest !== "live") throw new Error(`unexpected ${url}`);
+      live.set(id!, init!.signal!);
+      // An open stream that says nothing: enough to see who follows whom.
+      return new Response(new ReadableStream<Uint8Array>({ start() {} }), { headers: { "Content-Type": "text/event-stream" } });
+    }),
+  );
+  const client = new SessionClient();
+  client.sessions = [
+    row("parent"),
+    row("worker", { parent: "parent", ...child }),
+    row("helper", { parent: "worker", ...child }),
+    row("copy", { parent: "parent", forkOf: "parent" }),
+    row("other"),
+  ];
+  const parent = client.session("parent");
+  // What it started, and no more: not what those started, and not a copy the person made of it.
+  expect(parent.started.map((each) => each.id)).toEqual(["worker"]);
+  // It reaches what it started at any depth, and nothing else. Each is one object, whoever asks.
+  expect(parent.open("helper").id).toBe("helper");
+  expect(parent.open("worker")).toBe(parent.open("worker"));
+  expect(client.session("worker")).toBe(parent.open("worker"));
+  for (const id of ["other", "copy", "parent", "nobody"]) expect(() => parent.open(id)).toThrow("did not start");
+  expect(() => client.session("worker").open("parent")).toThrow("did not start");
+  // Having the object follows nothing.
+  expect(live.size).toBe(0);
+
+  // Drawn by a component of its parent, the worker is followed; the one that is not drawn is not.
+  const drawn = render(StartedView, { session: parent });
+  await waitFor(() => expect(live.has("worker")).toBe(true));
+  expect(drawn.container.textContent).toContain("worker: not here yet · 0 items");
+  expect([...live.keys()]).toEqual(["worker"]);
+  expect(live.get("worker")!.aborted).toBe(false);
+  // The component goes: the worker is let go.
+  drawn.unmount();
+  await waitFor(() => expect(live.get("worker")!.aborted).toBe(true));
+  client.dispose();
 });

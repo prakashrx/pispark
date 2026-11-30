@@ -1,3 +1,4 @@
+import { createSubscriber } from "svelte/reactivity";
 import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
 import type { Json } from "../../../../server/src/contract/stream-ops";
 import type {
@@ -41,6 +42,10 @@ export interface SessionHost {
   shownView(sessionId: string): string | undefined;
   /** Goes to a view of a session, or back to its conversation alone (no key). */
   showView(sessionId: string, key?: string): void;
+  /** The sessions a session started that are listed, as the session list has them. */
+  started(sessionId: string): SessionInfo[];
+  /** The object of a session that `sessionId` started, itself or through one it started; none for any other. */
+  open(sessionId: string, id: string): Session | undefined;
 }
 
 /**
@@ -49,13 +54,14 @@ export interface SessionHost {
  * while it is on screen, and has the actions a person can take.
  *
  * Every view of a session is given this object and nothing else: PiSpark's own conversation, and
- * the views extensions offer. The members up to `showView` are what a view may rely on.
+ * the views extensions offer. The members up to `open` are what a view may rely on.
  */
 export class Session {
   /** Reading position across workspace screens. Undefined follows the live end. */
   readingTop?: number;
   /** Everything about the session except its history: status, title, model, queue, what extensions show. */
   get doc(): SessionDoc | undefined {
+    this.read();
     return this.live.doc?.session;
   }
   /** The session as the list knows it, until its own state has arrived. */
@@ -64,6 +70,7 @@ export class Session {
   }
   /** Everything in order, oldest first: saved items, then what is still being written. */
   get items(): Item[] {
+    this.read();
     return this.live.items;
   }
   /** Older items exist than the ones read so far (`loadEarlier`). */
@@ -208,7 +215,7 @@ export class Session {
     } catch (error) {
       this.fail(error);
     }
-    if (this.shown && !this.transport.closed) this.observe();
+    if (this.followed && !this.transport.closed) this.observe();
   }
   /** Another model or thinking level from the next reply on (waiting while one runs). Throws so the picker can say why. */
   async configure(change: { model?: { provider: string; id: string }; thinking?: ThinkingLevel }) {
@@ -235,7 +242,7 @@ export class Session {
   async reconnect() {
     try {
       await this.host.refresh();
-      if (this.shown) await this.show();
+      if (this.followed) await this.follow();
     } catch {
       this.connection = "Disconnected";
       this.host.notice("Reconnect failed. No prompt was resent.");
@@ -304,6 +311,27 @@ export class Session {
     this.host.showView(this.id, key);
   }
 
+  // ---- The sessions it started -------------------------------------------------------------------
+
+  /**
+   * The sessions this one started that are listed, as rows: `id`, `title`, `status`, and `ask`,
+   * where what each was asked stands, with its last `note`. One that answered and was not kept
+   * has been put away and is no longer here.
+   */
+  get started(): SessionInfo[] {
+    return this.host.started(this.id);
+  }
+  /**
+   * One of the sessions this one started (or that one of those started), as an object like this
+   * one: its state, its items as they stream, and send, stop and answer. It is followed live for
+   * as long as something drawn reads it, and let go after. Throws for any other session.
+   */
+  open(id: string): Session {
+    const session = this.host.open(this.id, id);
+    if (!session) throw new Error("This session did not start that one.");
+    return session;
+  }
+
   // ---- For the app that holds the session --------------------------------------------------------
 
   /** The session's row in the session list. */
@@ -320,6 +348,26 @@ export class Session {
   private checking?: CommandUncertainty;
   private shown = false;
   private showing = 0;
+  /** Something drawn reads it while it is not on screen: a component of the session that started it. */
+  private reading = false;
+  private get followed(): boolean {
+    return this.shown || this.reading;
+  }
+  /**
+   * Read by something drawn, the session is followed until nothing reads it any more. On screen it
+   * is followed anyway (`show`, `hide`), so only reads from elsewhere count.
+   */
+  private readonly subscribe = createSubscriber(() => {
+    this.reading = true;
+    void this.follow();
+    return () => {
+      this.reading = false;
+      if (!this.shown) this.unfollow();
+    };
+  });
+  private read() {
+    if (!this.shown) this.subscribe();
+  }
 
   constructor(
     readonly id: string,
@@ -331,9 +379,12 @@ export class Session {
 
   /** The session is on screen: load it on the server if it is not, then follow it live. */
   async show() {
-    const showing = ++this.showing;
     this.shown = true;
     this.asked = undefined;
+    await this.follow();
+  }
+  private async follow() {
+    const showing = ++this.showing;
     this.source?.abort();
     // Only a session with nothing to show yet is opening; one seen before shows as it was.
     this.opening = !this.live.doc;
@@ -353,6 +404,9 @@ export class Session {
   /** The session left the screen: stop following it. What it showed is kept for the next time. */
   hide() {
     this.shown = false;
+    this.unfollow();
+  }
+  private unfollow() {
     this.showing++;
     this.source?.abort();
   }
@@ -428,8 +482,11 @@ export class Session {
             received = true;
             failures = 0;
             const session = this.live.doc!.session;
-            this.applyExtensionDraft(session, event.type === "snapshot");
-            this.applyAttention();
+            // What an extension asks of the person's screen (a draft, a view to show) is for the session on it.
+            if (this.shown) {
+              this.applyExtensionDraft(session, event.type === "snapshot");
+              this.applyAttention();
+            }
             this.opening = false;
             this.connection = "Live";
             if (event.type === "snapshot") void this.recheckCommand();

@@ -107,8 +107,25 @@ A session has one session object in the browser, and everything that draws the s
 | `answer(dialogId, value)` | Answers an extension's question; `null` dismisses it |
 | `error` | What went wrong with the last thing asked of the session |
 | `views`, `shownView`, `showView(key?)` | The views offered of the session, the key of the one that shows with the conversation (none while the conversation shows alone), and opening one or, with no key, closing it |
+| `started`, `open(id)` | The sessions this one started, and one of them as a session object of its own (see [the sessions it started](#the-sessions-it-started)) |
 
 The shapes are the ones the server sends (`apps/server/src/contract/protocol.ts`: `SessionDoc`, `Item`). `host.call`, `host.file` and `host.put` stay on `host`, because they reach only what the component's own placement gave it.
+
+### The sessions it started
+
+An extension that starts sessions (see [sessions and processes from code](#sessions-and-processes-from-code)) can show them from its component, without a function of its own for it.
+
+- **`session.started`** is the sessions this session started that are listed, as rows, live: `id`, `title`, `status` and `ask`, where what each was asked stands (`ask.state` is `working`, `waiting`, `asked`, `answered`, `stopped` or `failed`; `ask.note` is its last note, `ask.question` what it raised). A session that answered and was not started with `keep: true` has been put away and is no longer in it.
+- **`session.open(id)`** gives one of them as a session object like the component's own: `doc`, `items` as they stream, `connection`, `send`, `stop` and `answer`. It reaches the sessions this session started, and those they started in turn; for any other it throws.
+- **Followed while drawn.** An opened session is followed live for as long as something drawn reads it, and let go when nothing does. There is nothing to close, and calling `open` in a `$derived` or in the markup is fine.
+- **Not a boundary.** A component runs as the person using PiSpark, who can open any of their sessions. The limit keeps a component to its own work; it does not protect one session from another's extension.
+
+```svelte
+{#each session.started as row (row.id)}
+  {@const worker = session.open(row.id)}
+  <li>{row.title}: {row.ask?.state} <button onclick={() => worker.stop()}>Stop</button></li>
+{/each}
+```
 
 ### Views of a session
 

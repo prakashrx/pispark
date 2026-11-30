@@ -97,7 +97,7 @@ test("a session the server unloads is followed on when a reply sent meanwhile al
 });
 
 /** A host for a session whose views the test does not look at. */
-const noViews = { shownView: () => undefined, showView: () => {} };
+const noViews = { shownView: () => undefined, showView: () => {}, started: () => [], open: () => undefined };
 
 /**
  * A session on screen whose live stream the test feeds: each `offer` is the session's views now.
@@ -125,6 +125,8 @@ function followed(id: string, address?: string) {
     // The app keeps the view in the address; here it is a variable.
     shownView: (sessionId) => (sessionId === id ? address : undefined),
     showView: (sessionId, key) => void (sessionId === id && (address = key)),
+    started: () => [],
+    open: () => undefined,
   });
   let sent = 0;
   return {

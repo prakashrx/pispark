@@ -75,6 +75,8 @@ export class SessionClient {
   readonly remote = new RemoteClient(this.transport);
   /** Sessions that have been opened, least recently shown first. */
   private readonly opened = new Map<string, Session>();
+  /** Sessions a component opened among those its session started: kept while listed, so each stays one object. */
+  private readonly helpers = new Map<string, Session>();
   private disposed = false;
   /** Settles once the first session list has been read (or couldn't be): a session's row says whether the server must load it. */
   private listedDone!: () => void;
@@ -210,9 +212,10 @@ export class SessionClient {
     if (this.agents.items.length && result.sessions.some((session) => !!session.agent.home !== apps.has(session.agent.id)))
       void this.agents.refresh();
     for (const row of result.sessions) {
-      const session = this.opened.get(row.id);
+      const session = this.known(row.id);
       if (session) session.row = row;
     }
+    for (const id of this.helpers.keys()) if (!result.sessions.some((row) => row.id === id)) this.helpers.delete(id);
     this.listNotice = result.truncated ? "Showing your latest 256 sessions. Older sessions are still saved." : "";
     if (result.unreadable) {
       this.listNotice = [this.listNotice, `${result.unreadable} session records could not be read.`].filter(Boolean).join(" ");
@@ -221,20 +224,7 @@ export class SessionClient {
 
   /** The Session object, kept from when it was last open or made now. */
   session(id: string): Session {
-    let session = this.opened.get(id);
-    if (!session) {
-      session = new Session(id, this.transport, {
-        changed: (session) => this.track(id, session),
-        refresh: () => this.refresh(),
-        roomForDraft: () => [...this.opened.values()].filter((other) => other.draft).length < 32,
-        shownView: (sessionId) => (router.route.name === "session" && router.route.id === sessionId ? router.route.view : undefined),
-        showView: (sessionId, key) => go({ name: "session", id: sessionId, ...(key ? { view: key } : {}) }),
-        notice: (message) => {
-          this.error = message;
-          this.errorKind = undefined;
-        },
-      });
-    }
+    const session = this.known(id) ?? this.make(id);
     // Most recently used last. A session with an unsent draft is never dropped.
     this.opened.delete(id);
     this.opened.set(id, session);
@@ -244,6 +234,44 @@ export class SessionClient {
     }
     session.row = this.sessions.find((s) => s.id === id) ?? session.row;
     return session;
+  }
+  private known(id: string): Session | undefined {
+    return this.opened.get(id) ?? this.helpers.get(id);
+  }
+  private make(id: string): Session {
+    const session = new Session(id, this.transport, {
+      changed: (session) => this.track(id, session),
+      refresh: () => this.refresh(),
+      roomForDraft: () => [...this.opened.values()].filter((other) => other.draft).length < 32,
+      shownView: (sessionId) => (router.route.name === "session" && router.route.id === sessionId ? router.route.view : undefined),
+      showView: (sessionId, key) => go({ name: "session", id: sessionId, ...(key ? { view: key } : {}) }),
+      started: (sessionId) => this.sessions.filter((each) => each.parent === sessionId && !each.forkOf),
+      // Called while a component draws, so it changes nothing a drawing may not: a new object, or the one there is.
+      open: (sessionId, other) => {
+        if (!this.startedBy(other, sessionId)) return undefined;
+        const known = this.known(other);
+        if (known) return known;
+        const helper = this.make(other);
+        this.helpers.set(other, helper);
+        return helper;
+      },
+      notice: (message) => {
+        this.error = message;
+        this.errorKind = undefined;
+      },
+    });
+    session.row = this.sessions.find((s) => s.id === id);
+    return session;
+  }
+  /** Whether `owner` started the session `id`, itself or through a session it started. */
+  private startedBy(id: string, owner: string): boolean {
+    let at = this.sessions.find((each) => each.id === id);
+    for (let depth = 0; at?.parent && !at.forkOf && depth < 16; depth++) {
+      if (at.parent === owner) return true;
+      const parent = at.parent;
+      at = this.sessions.find((each) => each.id === parent);
+    }
+    return false;
   }
   /** Opens a session: it shows at once as it was last seen, and the live stream brings it up to date. */
   async select(id: string) {
@@ -521,6 +549,7 @@ export class SessionClient {
         go({ name: "home" });
       }
       this.opened.delete(id);
+      this.helpers.delete(id);
     }
     await this.refresh();
     if (this.archived) await this.loadArchived();
@@ -530,7 +559,7 @@ export class SessionClient {
     this.host.dispose();
     this.providers.dispose();
     this.disposed = true;
-    for (const session of this.opened.values()) session.hide();
+    for (const session of [...this.opened.values(), ...this.helpers.values()]) session.hide();
     this.transport.close();
     clearInterval(this.refreshTimer);
     this.following?.abort();
