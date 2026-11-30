@@ -5,7 +5,7 @@
   /**
    * One view an extension offers of the session (`session.view`), in the area it is given: the side
    * panel beside the conversation, or a screen of its own on compact. The view has that whole
-   * area, lays itself out for its width, and scrolls when it is taller. `bar` is that panel's or
+   * area, lays itself out for its width (and may fill its height: `100cqh`), and scrolls when it is taller. `bar` is that panel's or
    * screen's bar, where the view may put its own controls.
    */
   let { view, bar }: { view: ExtensionContribution; bar?: HTMLElement } = $props();
@@ -21,7 +21,8 @@
     min-height: 0;
     min-width: 0;
     width: 100%;
-    container-type: inline-size;
+    /* A size container: a view lays itself out for its width (`@container`), and fills the area's height with `100cqh`. */
+    container-type: size;
     overflow: auto;
     display: flex;
     flex-direction: column;

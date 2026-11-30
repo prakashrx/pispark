@@ -8,12 +8,18 @@
    * typing, in a fixed order: questions waiting for an answer, then messages waiting their turn,
    * then extensions' components for this place (`session.input.above`).
    */
+  let {
+    questions = true,
+  }: {
+    /** False where the questions already show elsewhere on the screen (an app's frame docks its own session's). */
+    questions?: boolean;
+  } = $props();
   const session = useSession();
   const view = $derived(session.doc?.extensions);
   const queued = $derived((session.doc?.queue.steering ?? 0) + (session.doc?.queue.followUp ?? 0));
 </script>
 
-<SessionQuestions />
+{#if questions}<SessionQuestions />{/if}
 {#if queued > 0}<p role="status" class="queued">{queued} {queued === 1 ? "message" : "messages"} queued</p>{/if}
 {#if view}<ContributionPoint point="session.input.above" />{/if}
 

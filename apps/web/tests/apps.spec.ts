@@ -46,7 +46,7 @@ fresh("apps are icons on Home, and an app opens as itself: its own address, its 
   await expect(sessions(page)).toContainText("No sessions yet.");
 
   // Its pages are the views its extension offers, the home view first. Each has an address.
-  await expect(pages(page).getByRole("link")).toHaveText(["Today", "Saved"]);
+  await expect(pages(page).getByRole("link")).toHaveText(["Today", "Saved", "Steps"]);
   await expect(pages(page).getByRole("link", { name: "Today" })).toHaveAttribute("aria-current", "page");
   const saved = pages(page).getByRole("link", { name: "Saved" });
   await saved.focus();
@@ -144,7 +144,7 @@ fresh(
 
     await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
     const bar = pages(page);
-    await expect(bar.getByRole("link")).toHaveText(["Today", "Saved"]);
+    await expect(bar.getByRole("link")).toHaveText(["Today", "Saved", "Steps"]);
     const box = (await bar.boundingBox())!;
     expect(box.y).toBeGreaterThan(700);
     expect(box.width).toBeGreaterThan(380);
@@ -294,5 +294,64 @@ fresh(
     await expect(page).toHaveURL(/#\/s\//);
     await expect(page.getByRole("textbox", { name: "Reply to session" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Review", exact: true })).toBeVisible();
+  },
+);
+
+fresh(
+  "an app places PiSpark's own conversation for a session it started: one reply box, Open, and Back to the app's page",
+  async ({ page }) => {
+    // A session the app opened outlives the part of its screen that first drew it: nothing it shows may go stale.
+    const stale: string[] = [];
+    page.on("console", (message) => message.text().includes("derived_inert") && stale.push(message.text()));
+    await page.goto("/#/app/feed-app/view/steps");
+    const steps = page.getByRole("region", { name: "Steps", exact: true });
+    await steps.getByRole("button", { name: "Start the steps" }).click();
+    await expect(steps.getByRole("list", { name: "Steps" }).getByRole("button")).toHaveText(["Draft", "Review"]);
+
+    // The conversation is PiSpark's own, for the session the app's component named: what it was asked, and its reply.
+    const draft = page.getByRole("region", { name: "Conversation: Draft" });
+    await expect(draft.getByText("Say what the draft says.", { exact: true })).toBeVisible();
+    // Who asked it is the app, by its name: its hidden session is not something a person knows.
+    await expect(draft.getByRole("button", { name: "Feed app", exact: true })).toBeVisible();
+    await expect(draft.getByText("local:Say what the draft says.")).toBeVisible({ timeout: 20_000 });
+    // It scrolls inside the box the app gave it, not the page.
+    const box = (await draft.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+
+    // Its reply box is PiSpark's too: a message goes to that session, and its reply shows there.
+    const reply = draft.getByRole("textbox", { name: "Reply to session" });
+    await expect(draft.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true", { timeout: 20_000 });
+    await reply.fill("and the summary?");
+    await reply.press("Enter");
+    await expect(draft.getByText("local:and the summary?")).toBeVisible({ timeout: 20_000 });
+
+    // Two conversations on one screen: the first has the reply box, the other says "Open to reply".
+    await steps.getByRole("checkbox", { name: "Show both" }).check();
+    const review = page.getByRole("region", { name: "Conversation: Review" });
+    await expect(review.getByText("local:Say what the review says.")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("textbox", { name: "Reply to session" })).toHaveCount(1);
+    await expect(review.getByRole("link", { name: "Open to reply" })).toBeVisible();
+    await steps.getByRole("checkbox", { name: "Show both" }).uncheck();
+
+    // Open goes to the session's own screen. From there the way back is the app, on the page it was.
+    await steps.getByRole("button", { name: "Open Draft" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#\/s\//);
+    await expect(page.getByRole("heading", { level: 1, name: "Draft", exact: true })).toBeVisible();
+    await expect(page.getByText("local:and the summary?")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Reply to session" })).toHaveCount(1);
+    await page.getByRole("link", { name: "Feed app", exact: true }).click();
+    await expect(page).toHaveURL(/#\/app\/feed-app\/view\/steps$/);
+    await expect(draft.getByText("local:and the summary?")).toBeVisible();
+    // What the app started is its work, not a row among the sessions.
+    await expect(sessions(page).getByRole("link", { name: /Draft|Review/ })).toHaveCount(0);
+
+    expect(stale).toEqual([]);
+
+    // A narrow box reads like a phone, and nothing scrolls sideways.
+    await page.setViewportSize({ width: 700, height: 900 });
+    await expect(draft).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   },
 );

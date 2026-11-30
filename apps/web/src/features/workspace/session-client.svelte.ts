@@ -13,7 +13,7 @@ import { ScheduleClient } from "../schedules/schedule-client.svelte";
 import { ProcessClient, RoutineClient } from "../background/background-client.svelte";
 import { HostClient } from "../about/host-client.svelte";
 import { RemoteClient } from "../remote/remote-client.svelte";
-import { go } from "../../routes";
+import { go, type Route } from "../../routes";
 import { router } from "../../shell/router.svelte";
 const context = Symbol("session-client");
 
@@ -47,6 +47,17 @@ export class SessionClient {
    * could not be opened.
    */
   app = $state<{ agent: string; session?: string; failed?: string }>();
+  /** The page each app was last on, so the way back from a session an app started returns there. */
+  private readonly appPages = new Map<string, string | undefined>();
+  /** An app's page came on screen. */
+  appShown(agent: string, view: string | undefined) {
+    this.appPages.set(agent, view);
+  }
+  /** Where a session's own screen is left for: an app's own session is the app, on the page it was last on. */
+  backTo(session: SessionInfo): Route {
+    const view = session.app ? this.appPages.get(session.agent.id) : undefined;
+    return session.app ? { name: "app", id: session.agent.id, ...(view ? { view } : {}) } : { name: "session", id: session.id };
+  }
   /** The server as a whole: "Loading", "Connected" or "Disconnected". */
   private backend = $state("Loading");
   /** The list is read again every few seconds, so a lost server is being retried. */

@@ -21,11 +21,16 @@ export class LiveSession {
 
   constructor(private readonly get: Get) {}
 
-  /** Everything in order: history, then what is still in flight. */
-  readonly items = $derived.by(() => {
+  /**
+   * Everything in order: history, then what is still in flight. Worked out when read, not kept as
+   * a derived value: a session a component opens is made while that component draws, and a derived
+   * value made then would belong to that drawing and go stale when it is gone, while the session
+   * lives on. Whoever draws from it keeps its own derived value.
+   */
+  get items(): Item[] {
     const keys = new Set(this.history.map((item) => item.key));
     return [...this.history, ...(this.doc?.tail ?? []).filter((item) => !keys.has(item.key))];
-  });
+  }
   get loaded() {
     return this.head !== undefined;
   }

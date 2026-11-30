@@ -1,6 +1,7 @@
 // An app's extension: an ordinary Pi extension that offers two views of its session, which PiSpark
 // shows as the app's pages (the app agent's `home` names the first), and asks a question from its
-// own code when the home page's button is pressed. No model is involved.
+// own code when the home page's button is pressed. A third page starts sessions in code and shows
+// their conversations.
 const file = (name) => new URL(name, import.meta.url);
 
 export default function (pi) {
@@ -38,5 +39,19 @@ export default function (pi) {
     ui = ctx.ui;
     today();
     pi.events.emit("pispark:view", { point: "session.view", key: "saved", title: "Saved", component: file("./Saved.svelte") });
+    // A page whose steps are sessions this app starts in code, each shown as PiSpark's own conversation.
+    pi.events.emit("pispark:view", {
+      point: "session.view",
+      key: "steps",
+      title: "Steps",
+      component: file("./Steps.svelte"),
+      calls: {
+        start: async () => {
+          const step = (title, brief) => host.startSession({ title, brief, collect: true, keep: true });
+          await step("Draft", "Say what the draft says.");
+          await step("Review", "Say what the review says.");
+        },
+      },
+    });
   });
 }

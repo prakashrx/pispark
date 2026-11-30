@@ -15,7 +15,9 @@
   const session = useSession();
   const doc = $derived(session.doc);
   const info = $derived(session.info);
-  const connection = $derived(client.connection);
+  // The session on screen speaks for the server too; one shown inside another's screen (a
+  // conversation an extension placed) says only how its own connection is.
+  const connection = $derived(client.current === session ? client.connection : session.connection);
   let all = $state(false);
   const working = $derived(doc?.status === "running" || doc?.status === "cancelling" || doc?.status === "queued");
   const saidInConversation = $derived(session.items.findLast((item) => item.role === "assistant")?.stopReason === "error");

@@ -10,6 +10,7 @@
    * question the app's code asks, and the states where there is no app to draw (it is opening, or
    * it did not open).
    */
+  import { setContext } from "svelte";
   import { href } from "../../routes";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Screen from "../../shell/Screen.svelte";
@@ -36,6 +37,9 @@
   } = $props();
   // svelte-ignore state_referenced_locally
   if (session) provideSession(session);
+  // The frame shows its own session's waiting question at its foot: a conversation the app places for that session does not show it again.
+  // svelte-ignore state_referenced_locally
+  setContext("questions-docked", session?.id);
   const client = useSessions();
   const agent = $derived(client.agents.items.find((each) => each.id === id));
   // Until the agents are read, nothing says whether this is an app.

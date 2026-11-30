@@ -25,6 +25,7 @@
   import ActivityStrip from "../started/ActivityStrip.svelte";
   import StatusLine from "./StatusLine.svelte";
   import { details } from "./details.svelte";
+  import { askForReplyBox } from "./reply-box.svelte";
   import type { Session } from "./session.svelte";
   import { provideSession, useSessions } from "./session-client.svelte";
   import { canArchive, sessionName } from "./session-presentation";
@@ -108,6 +109,14 @@
     });
   });
   const side = $derived(compact ? undefined : details.view(session.id));
+  // One message box on screen: while this screen shows its reply box, a conversation an extension
+  // places beside it (in a view) has none.
+  const replyShown = $derived(!(compact && (view || panelRoute)));
+  $effect(() => {
+    if (!replyShown) return;
+    const box = askForReplyBox(true);
+    return () => box.release();
+  });
   // Details' own actions: editing the agent for this session is an action, not a panel.
   const detailsActions = $derived([
     ...(session.doc ? [{ id: "edit-agent", label: "Edit agent for this session", onselect: () => details.show(session.id, "agent") }] : []),
@@ -144,7 +153,7 @@
 {:else}
   <Screen
     title={name}
-    {...parent ? { back: { name: "session", id: parent.id } as const, backLabel: sessionName(parent) } : {}}
+    {...parent ? { back: client.backTo(parent), backLabel: sessionName(parent) } : {}}
     rename={session.info ? (title) => session.rename(title) : undefined}
     bind:renaming
     flush

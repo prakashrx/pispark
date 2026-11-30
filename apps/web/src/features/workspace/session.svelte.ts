@@ -364,8 +364,36 @@ export class Session {
   private reading = false;
   /** Followed for something drawn while it is not on screen. */
   private aside = false;
+  /** How many conversations of it, with the reply box, are on screen inside another session's screen. */
+  private attended = 0;
+  /** On screen: its own screen, or a conversation of it with the reply box placed in another's. */
+  private get inView(): boolean {
+    return this.shown || this.attended > 0;
+  }
   private get followed(): boolean {
-    return this.shown || this.aside;
+    return this.inView || this.aside;
+  }
+  /**
+   * A conversation of it is on screen with its reply box, in a place other than its own screen (an
+   * extension's component placed it). There it is followed as on its own screen, at rest too, so a
+   * message can be sent and its reply seen at once. Returns what to call when that conversation leaves.
+   */
+  attend(): () => void {
+    const before = this.inView;
+    this.aside = false;
+    this.attended++;
+    // Followed as a session on screen from here, which never waits for room among the page's sessions.
+    if (!before) void this.follow();
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      this.attended--;
+      if (this.inView) return;
+      // Still drawn somewhere without a reply box: followed again from there, while it works.
+      this.unfollow();
+      this.wanted();
+    };
   }
   /**
    * Read by something drawn, the session is followed while it works, and once more to read what it
@@ -385,14 +413,14 @@ export class Session {
   }
   /** A component reads it and it may have more to say: it is followed. */
   private wanted() {
-    if (this.shown || !this.reading || this.aside) return;
+    if (this.inView || !this.reading || this.aside) return;
     this.aside = true;
     void this.follow();
   }
   /** Unless it is on screen, it is no longer followed. */
   private rest() {
     this.aside = false;
-    if (!this.shown) this.unfollow();
+    if (!this.inView) this.unfollow();
   }
 
   constructor(
@@ -431,6 +459,7 @@ export class Session {
   /** The session left the screen: stop following it. What it showed is kept for the next time. */
   hide() {
     this.shown = false;
+    if (this.attended) return;
     this.unfollow();
     // Still drawn by a component of another session: followed again from there.
     this.wanted();
@@ -498,7 +527,7 @@ export class Session {
           if (!this.live.loaded) await this.live.load(id);
           let end: "closed" | "unloaded" | "resync" = "closed";
           let received = false;
-          for await (const event of liveEvents(id, source.signal, this.shown)) {
+          for await (const event of liveEvents(id, source.signal, this.inView)) {
             if (source !== this.source || source.signal.aborted) return;
             if (event.sessionId !== id) throw new Error("Invalid event");
             if (event.type === "unloaded") {
@@ -512,17 +541,16 @@ export class Session {
             received = true;
             failures = 0;
             const session = this.live.doc!.session;
-            // What an extension asks of the person's screen (a draft, a view to show) is for the session on it.
-            if (this.shown) {
-              this.applyExtensionDraft(session, event.type === "snapshot");
-              this.applyAttention();
-            }
+            // What an extension asks of the person's screen (a draft, a view to show) is for the session on it;
+            // a draft is also for its reply box where that is on screen.
+            if (this.inView) this.applyExtensionDraft(session, event.type === "snapshot");
+            if (this.shown) this.applyAttention();
             this.opening = false;
             this.connection = "Live";
             if (event.type === "snapshot") void this.recheckCommand();
             this.host.changed(session);
             // Read from elsewhere and at rest: it needs no connection until it does something again.
-            if (!this.shown && atRest(session)) {
+            if (!this.inView && atRest(session)) {
               this.connection = "Connected";
               return this.rest();
             }

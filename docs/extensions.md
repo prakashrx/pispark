@@ -61,7 +61,7 @@ export default function (pi) {
 
 **One rule:** a contribution point is the name of something an extension can contribute to. Points are named for what they belong to, not for where a screen puts them: an item of a session's history (`item.*`) or the session itself (`session.*`). Components contributed to a point are drawn there instead of PiSpark's default, in the order they were contributed; with none, the default shows. Show or update by emitting again; remove by leaving out `component`.
 
-**One component shape:** every component gets `session` (the session it is part of, see [the session](#the-session-a-component-is-given)), `data` (what that point draws, when it has something), `host` and the props the extension sent. `host.call(name, data)` runs a function its own contribution gave it and resolves with the result, or rejects with the extension's error. `host.file(path)` is the address of a file in the folder its contribution named, and `host.put(path, data)` writes one there when the contribution lets it. `host.Markdown` is the component PiSpark draws Markdown with, for an extension's own text: `<host.Markdown text={notes} />`. A view also gets `host.bar`, which puts one of its elements in the bar of the panel or screen it is shown in, in place of the title, so its controls and PiSpark's (Back, Expand, Close) are one row: `<div use:host.bar>…</div>`.
+**One component shape:** every component gets `session` (the session it is part of, see [the session](#the-session-a-component-is-given)), `data` (what that point draws, when it has something), `host` and the props the extension sent. `host.call(name, data)` runs a function its own contribution gave it and resolves with the result, or rejects with the extension's error. `host.file(path)` is the address of a file in the folder its contribution named, and `host.put(path, data)` writes one there when the contribution lets it. `host.Markdown` is the component PiSpark draws Markdown with, for an extension's own text: `<host.Markdown text={notes} />`. `host.Conversation` is PiSpark's own conversation and reply box, and `host.openSession(id)` goes to a session's own screen (see [a conversation in a component](#a-conversation-in-a-component)). A view also gets `host.bar`, which puts one of its elements in the bar of the panel or screen it is shown in, in place of the title, so its controls and PiSpark's (Back, Expand, Close) are one row: `<div use:host.bar>…</div>`.
 
 | Point | Where the workspace shows it | `data` | Pi's terminal equivalent |
 | --- | --- | --- | --- |
@@ -120,6 +120,26 @@ An extension that starts sessions (see [sessions and processes from code](#sessi
 - **Followed while it works and is drawn.** While something drawn reads an opened session, it is followed live as it works; once it is at rest it is read once and holds no connection, until it does something again or the component tells it something. When nothing reads it, it is let go. There is nothing to close, and calling `open` in a `$derived` or in the markup is fine.
 - **Many at once.** Every session the page follows comes on the page's one connection, so a component can follow many: up to 16 on a page, the session on screen first; past that the others wait their turn. `session.started` shows every one's state meanwhile, so draw the list from the rows and open a session for what the row does not hold.
 - **Not a boundary.** A component runs as the person using PiSpark, who can open any of their sessions. The limit keeps a component to its own work; it does not protect one session from another's extension.
+
+### A conversation in a component
+
+A component can show a real PiSpark conversation, with its reply box, anywhere in what it draws. It is the same conversation a session's screen shows, not a second one: Markdown, tool rows, thinking, diffs, pictures, questions, attachments, editing a message and commands all come with it, and so does whatever the conversation gains later.
+
+- **`<host.Conversation />`** shows the component's own session. **`<host.Conversation session={session.open(id)} />`** shows a session it started.
+- **What it is:** the session's notices, the conversation, a waiting question and the reply box (or the read-only note). There is no top bar, session name, Details or status line: the component draws its own heading, and `host.openSession` reaches the rest.
+- **The component owns the box.** The conversation fills the height it is given and scrolls inside it, so give its box a height. A view's area is a size container: `height: 100cqh` is its full height. It lays itself out for its own width, not the window's, so a narrow column reads like a phone. The component cannot restyle the inside.
+- **`reply={false}`** shows the conversation with no reply box.
+- **One message box on screen.** Of the conversations on screen, one has the reply box: a session screen's own first, then the first placed conversation that asks. Any other says **Open to reply**, which opens that session. To let a person reply to one of several, show one at a time.
+- **Followed live.** The conversation that has the reply box is followed like a session on screen, at rest too, so a message goes at once and its reply shows; it holds one connection. One without the reply box is followed [as any opened session is](#the-sessions-it-started): while it works.
+- **`host.openSession(id)`** goes to the full screen of the component's own session (with no `id`) or of one it started. From a session an [app](agents.md#app-agents) started, the way back there is the app, on the page it was on.
+
+```svelte
+<div class="steps">…the component's own list of the sessions it started…</div>
+<div class="side">
+  <button onclick={() => host.openSession(step.id)}>Open</button>
+  <host.Conversation session={session.open(step.id)} />
+</div>
+```
 
 ```svelte
 {#each session.started as row (row.id)}

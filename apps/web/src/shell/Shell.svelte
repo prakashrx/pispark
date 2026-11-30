@@ -74,7 +74,10 @@
     // App info is about the app, outside it: nothing of the app is opened for it.
     const opened = route.name === "app" && !route.info ? route.id : undefined;
     untrack(() => {
-      if (opened) return void sessions.openApp(opened);
+      if (opened) {
+        if (route.name === "app") sessions.appShown(opened, route.view);
+        return void sessions.openApp(opened);
+      }
       sessions.app = undefined;
       if (shown) void sessions.select(shown);
       else sessions.leave();
