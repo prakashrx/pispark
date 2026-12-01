@@ -63,7 +63,7 @@ PiSpark reads an optional `<data folder>/.env` when the server starts. Variables
 versions/<version>/   one folder per version: node/, app/, release.json
 current               the running version (a junction on Windows, a symlink on Linux)
 state.json            channel, port, automatic updates, data folder
-update/               failed versions; the version being tried during a launcher switch, and
+update/               failed versions and why; the version being tried during a launcher switch, and
                       rolled-back when pispark-start put the previous one back (Linux)
 downloads/            release archives while they download and are checked
 logs/                 launcher.log, server.log (the newest 5 MB, then one older file)
@@ -100,12 +100,12 @@ The launcher checks your channel once a day, and whenever you press **Check now*
 1. **Available:** a check only reads the release list. When there is a newer release, Settings → About, the sessions sidebar and the tray show **Update available**, and checks go on, so a newer build that comes out meanwhile replaces it.
 2. **Update:** when you press **Update** (or automatic install finds nothing running), the launcher reads the list again and downloads the newest release there is then, checks it against `SHA256SUMS` and unpacks it. Nothing running is touched until it restarts. A failed download changes nothing.
 3. **Something running:** if a reply or a background process is running, About says what, and offers **Update when idle** or **Update now**. Background processes end with the server; their agents are told.
-4. **Restart:** the launcher stops the server gracefully and starts the new version's server. If it answers within 30 seconds, `current` points at it. If not, the previous version starts again, and the new one is marked failed and never offered again.
+4. **Restart:** the launcher stops the server gracefully and starts the new version's server. If it answers within 60 seconds, `current` points at it. If not, the previous version starts again, and the new one is marked failed with the reason (`update/failed` and `update/failed.json`). Updates skip it, and Settings → About says which version didn’t start and why, until you press **Try again**: that clears the failure and installs the newest release, with updates on.
 5. **Your windows:** open windows show "Updating PiSpark…" and reconnect by themselves.
 
 When a release changes the launcher itself (`LAUNCHER_VERSION` in `apps/launcher/src/install.ts`), the launchers are switched in the same restart:
 - **Windows:** the old launcher starts the new one and waits for it to report a healthy server before it exits. If the new one doesn't, the old launcher ends it and carries on.
-- **Linux, under systemd:** the old launcher records the try in `update/`, points `current` at the new version and exits. systemd then runs `pispark-start`, which starts the new launcher. If the new launcher doesn't confirm itself within about 45 seconds, `pispark-start` puts the previous version back on the next start. Setup writes `pispark-start`; updates never change it.
+- **Linux, under systemd:** the old launcher records the try in `update/`, points `current` at the new version and exits. systemd then runs `pispark-start`, which starts the new launcher. If the new launcher doesn't confirm itself within about 75 seconds, `pispark-start` puts the previous version back on the next start. Setup writes `pispark-start`; updates never change it.
 
 **The data folder's layout** is recorded in `home.json` (`HOME_FORMAT` in `apps/server/src/core/home.ts`). A PiSpark that finds a newer layout than it knows, for example after going back to an older version, refuses to start rather than misread it. Layout 2 (version 0.2) gave agents and sessions their own folders (`agents/<id>/agent.json`, `sessions/<id>/session.json`). A folder still in layout 1 (from 0.1) is no longer upgraded: PiSpark refuses to start on it.
 

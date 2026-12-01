@@ -7,13 +7,12 @@
   <h2>{published ? `What should change in ${name}?` : `What should ${name} do?`}</h2>
   {#if published}
     <p>
-      Say it in your own words. App Builder changes a draft, which you see running beside this conversation. {name} on Home stays as it is until
-      you publish.
+      Say it in your own words. App Builder changes a draft, which you see running in the Preview. {name} on Home stays as it is until you publish.
     </p>
   {:else}
     <p>
       Say it in your own words: what you want to see, what it should keep, and what it should do without you. App Builder plans it with you,
-      builds it in a draft, and shows it beside this conversation.
+      builds it in a draft, and shows it to you running in the Preview.
     </p>
   {/if}
 </section>

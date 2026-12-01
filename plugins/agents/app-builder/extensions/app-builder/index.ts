@@ -43,6 +43,8 @@ export default function appBuilder(pi: ExtensionAPI) {
   let settle: ReturnType<typeof setTimeout> | undefined;
   /** Whether the agent is at rest, so a message to it starts a turn now. */
   let idle = () => true;
+  /** The draft's files changed while the agent worked: when it is done, the Preview comes forward to show the result. */
+  let touched = false;
 
   const show = (attention = false) => {
     if (!at) return;
@@ -75,6 +77,7 @@ export default function appBuilder(pi: ExtensionAPI) {
     });
   };
   const changed = () => {
+    touched = true;
     clearTimeout(settle);
     settle = setTimeout(show, QUIET_MS);
   };
@@ -162,7 +165,7 @@ export default function appBuilder(pi: ExtensionAPI) {
     },
   };
 
-  pi.on("session_start", (event, ctx) => {
+  pi.on("session_start", (_event, ctx) => {
     at = places(ctx.cwd);
     idle = () => ctx.isIdle();
     if (!at) return;
@@ -172,9 +175,21 @@ export default function appBuilder(pi: ExtensionAPI) {
       ctx.ui.notify(`The app could not be copied into its draft: ${(error as Error).message}`, "error");
     }
     watchFolders();
-    // Opened beside the conversation when a person is there; not again at each reload.
-    show(event.reason !== "reload");
+    // PiSpark's New app and Change open the Preview beside the conversation where there is room; on a phone the
+    // conversation comes first. Either way the Preview comes forward when work on the draft is done (agent_end).
+    show();
     greet(!ctx.sessionManager.getBranch().some((entry) => entry.type === "message"));
+  });
+  // Work that changed the draft ends with the Preview in front, even where the agent looked at the draft in the
+  // Browser view meanwhile: what the person wants to see when it is done is the app, not the agent's own check.
+  pi.on("agent_start", () => {
+    touched = false;
+  });
+  pi.on("agent_end", () => {
+    if (!touched) return;
+    touched = false;
+    clearTimeout(settle);
+    show(true);
   });
   pi.on("session_shutdown", () => {
     clearTimeout(settle);
@@ -258,7 +273,7 @@ export default function appBuilder(pi: ExtensionAPI) {
             ? `The app is on Home. Its files are in ${at.published}: read them if you need to, never change them. Only publishing changes the app.`
             : "The app is not on Home yet.",
           `The draft's data folder is ${at.draftData}${existsSync(at.appData) ? `, a copy of the app's data (${at.appData}, which you leave alone)` : ""}. The app's code finds its data folder as its working folder (ctx.cwd).`,
-          "The person sees the draft running beside this conversation, in the Preview view, at phone and desktop size. It reloads by itself when its files change.",
+          "The person sees the draft running in the Preview view (beside this conversation, or a screen of its own on a phone), at phone and desktop size. It reloads by itself when its files change, and comes forward by itself when you finish work that changed the draft: no need to tell them to open it.",
           `To look at the draft yourself, open ${address(at.draftId)} in the browser, at phone size and at desktop size.`,
           "After a change, call app_check. Only the person publishes.",
         ]

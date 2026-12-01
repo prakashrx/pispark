@@ -134,7 +134,7 @@ An app has the whole screen and draws all of it: its name, its navigation, its c
 ```
 
 - **The app draws its own name and navigation.** List its pages from `session.views` and go to one with `session.showView(key)`; `session.shownView` is the one showing. PiSpark keeps the address, so Back and a reload land on the same page. An app with one page needs no navigation.
-- **Leave the corner clear.** Where the sidebar is not beside the app (a phone, a tablet, a hidden sidebar), PiSpark's round control sits over the top-left corner, 2.5rem with a margin. Keep the first row's start clear of it: about 3.25rem.
+- **Leave the corner clear.** Where the sidebar is not beside the app (a phone, a tablet, a hidden sidebar), PiSpark's control sits over the top-left corner: a small see-through dot (2rem, 2.5rem to tap) near the edge. Keep the first row's start clear of it: about 3.25rem.
 - **The root element fills the area:** `min-height: 100cqh`. Its own background reaches every edge.
 - **Lay out for the space the page is given, not the window.** The page's area is a size container: use `@container` and `cqh`/`cqw`, never `100vh`, `100vw` or `@media` widths. The same app shows in a phone-wide box in the preview and full width on a desktop.
 - **Runes:** components are Svelte 5 (`$props`, `$state`, `$derived`). A `<style>` in the component is scoped to it; global CSS imports are not supported.

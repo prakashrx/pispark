@@ -109,3 +109,62 @@ fresh(
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   },
 );
+
+fresh("About says which update didn't start and why, and Try again asks the launcher to try it again", async ({ page }) => {
+  // A managed install whose last update did not start: the launcher's own status, stood in for at /api/host.
+  let failed = true;
+  const actions: unknown[] = [];
+  await page.route("**/api/host", async (route) => {
+    if (route.request().method() === "POST") {
+      actions.push(route.request().postDataJSON());
+      failed = false;
+      return route.fulfill({ json: {} });
+    }
+    const real = await (await route.fetch()).json();
+    await route.fulfill({
+      json: {
+        ...real,
+        managed: true,
+        version: "0.8.0-main.76",
+        launcher: {
+          channel: "latest",
+          autoUpdate: false,
+          update: { phase: "current", checkedAt: new Date().toISOString() },
+          program: "/opt/pispark",
+          logs: "/opt/pispark/logs",
+          startsAtLogin: true,
+          ...(failed
+            ? {
+                failed: {
+                  version: "0.8.0-main.78",
+                  reason: "It did not answer within 60 seconds. See the server log.",
+                  at: new Date().toISOString(),
+                },
+              }
+            : {}),
+        },
+      },
+    });
+  });
+  await page.goto("/#/settings/about");
+  const notice = page.getByRole("alert").filter({ hasText: "didn’t start" });
+  await expect(notice).toContainText("The update to v0.8.0-main.78 didn’t start.");
+  await expect(notice).toContainText("It did not answer within 60 seconds.");
+  await expect(notice).toContainText("PiSpark went back to v0.8.0-main.76");
+  // Said in words, with an alert icon beside it: not by colour alone.
+  const retry = notice.getByRole("button", { name: "Try again" });
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => actions).toEqual([{ action: "retry" }]);
+  // Tried again: the launcher no longer holds it back, and the notice goes.
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByText(/Up to date/)).toBeVisible();
+
+  // On a phone: the reason and the button fit the screen.
+  failed = true;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/settings/about");
+  await expect(notice.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

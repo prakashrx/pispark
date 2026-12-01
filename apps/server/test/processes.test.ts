@@ -356,12 +356,18 @@ test("a process printing megabytes doesn't hold up the server, and its log is cu
     const session = await f.runtime.create({ folder: f.folder });
     // About 6 MB in 64 KB writes as fast as it can, then one last line.
     const LOUD = `node -e "const b='x'.repeat(65535)+'\\n'; for(let i=0;i<96;i++) process.stdout.write(b); console.log('done')"`;
+    // The longest the server's own work kept a 5 ms timer from running. A gap counts only as far as
+    // this process used the CPU in it: a server held up by its own work uses it all the while, one
+    // waiting for a CPU on a loaded machine (as on CI) hardly uses it at all.
     let worst = 0;
     let last = performance.now();
+    let cpu = process.cpuUsage();
     const ticker = setInterval(() => {
       const now = performance.now();
-      worst = Math.max(worst, now - last - 5);
+      const used = process.cpuUsage(cpu);
+      worst = Math.max(worst, Math.min(now - last - 5, (used.user + used.system) / 1000));
       last = now;
+      cpu = process.cpuUsage();
     }, 5);
     await f.run(session.id, say("start_process", { command: LOUD }));
     const [started] = f.runtime.listProcesses(session.id);
@@ -375,7 +381,7 @@ test("a process printing megabytes doesn't hold up the server, and its log is cu
     assert.equal(all.cut, true);
     const tail = f.runtime.processOutput(session.id, started!.id, ended!.written - 5);
     assert.deepEqual([tail.text, tail.next], ["done\n", ended!.written]);
-    assert(worst < 100, `the event loop was held up for ${worst.toFixed(0)} ms`);
+    assert(worst < 100, `the server was held up for ${worst.toFixed(0)} ms`);
   } finally {
     await f.cleanup();
   }

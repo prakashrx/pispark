@@ -12,7 +12,8 @@ import { RELEASES_URL, check, fetchRelease, find, listReleases, type Available }
 
 const DAY_MS = 24 * 60 * 60_000;
 const IDLE_POLL_MS = 30_000;
-const HEALTH_MS = 30_000;
+/** How long a version has to answer once started. A slow or busy machine needs room: updates here take about 20 s. */
+const HEALTH_MS = 60_000;
 
 /** Exit code that asks systemd to start PiSpark again (`Restart=on-failure`). */
 const RESTART_EXIT = 75;
@@ -74,7 +75,7 @@ export class Daemon {
     trimLogs();
     setInterval(trimLogs, 10 * 60_000).unref();
     this.readRollback();
-    // Versions that failed here are never used again.
+    // Versions that failed here are not used again until they are tried again.
     for (const version of this.install.failed())
       if (version !== this.own.info.version && this.install.installed().includes(version)) this.install.remove(version);
     // A version being tried (Linux handover): it has this long to come up, or systemd starts the previous one.
@@ -99,8 +100,10 @@ export class Daemon {
 
   private status(): LauncherStatus {
     const choices = this.install.choices();
+    const version = this.supervisor.runningRelease?.info.version ?? this.own.info.version;
+    const failed = this.install.heldBack(version);
     return {
-      version: this.supervisor.runningRelease?.info.version ?? this.own.info.version,
+      version,
       channel: choices.channel,
       autoUpdate: choices.autoUpdate,
       update: this.update,
@@ -108,6 +111,7 @@ export class Daemon {
       logs: this.install.logs,
       startsAtLogin: this.startsAtLogin,
       ...(choices.kept ? { kept: choices.kept } : {}),
+      ...(failed ? { failed } : {}),
     };
   }
   private setUpdate(update: UpdateState) {
@@ -226,6 +230,16 @@ export class Daemon {
         this.update = { phase: "idle" };
         this.push();
         return this.check();
+      case "retry": {
+        const current = this.supervisor.runningRelease?.info.version ?? this.own.info.version;
+        const failed = this.install.heldBack(current);
+        if (!failed || this.busy || this.busyPhase()) return;
+        // Trying it again clears its failure, and updates carry on (a kept version is let go).
+        this.install.unmarkFailed(failed.version);
+        this.install.choose({ kept: undefined });
+        this.note(`trying ${failed.version} again`);
+        return this.updateNow();
+      }
       case "cancel":
         if (this.update.phase === "waiting") {
           clearTimeout(this.idleTimer);
@@ -406,7 +420,7 @@ export class Daemon {
       version,
       exit
         ? `It stopped while starting (exit code ${exit.code ?? exit.signal}). See the server log.`
-        : "It did not answer within 30 seconds. See the server log.",
+        : `It did not answer within ${HEALTH_MS / 1000} seconds. See the server log.`,
     );
   }
 
@@ -418,7 +432,7 @@ export class Daemon {
   private async rollBack(old: Release, version: string, reason: string) {
     this.note(`${version} failed: ${reason}; back to ${old.info.version}`);
     await this.supervisor.stop();
-    this.install.markFailed(version);
+    this.install.markFailed(version, reason);
     this.install.point(old.info.version);
     await this.supervisor.start(old, HEALTH_MS);
     if (version !== this.own.info.version) this.install.remove(version);
@@ -465,7 +479,7 @@ export class Daemon {
       this.tray = new Tray(this.own, (choice) => void this.fromTray(choice));
       this.tray.start();
     }
-    await this.rollBack(old, version, "Its launcher did not start PiSpark within 45 seconds. See the logs.");
+    await this.rollBack(old, version, `Its launcher did not start PiSpark within ${(HEALTH_MS + 15_000) / 1000} seconds. See the logs.`);
   }
 
   /** pispark-start rolled back a launcher that failed (Linux): say so once. */
@@ -474,13 +488,10 @@ export class Daemon {
     if (!existsSync(file)) return;
     const version = readFileSync(file, "utf8").trim();
     rmSync(file, { force: true });
-    if (version)
-      this.update = {
-        phase: "failed",
-        version,
-        reason: "Its launcher did not start. PiSpark went back to this version.",
-        at: new Date().toISOString(),
-      };
+    if (!version) return;
+    const reason = "Its launcher did not start. PiSpark went back to this version.";
+    this.install.markFailed(version, reason);
+    this.update = { phase: "failed", version, reason, at: new Date().toISOString() };
   }
 
   async quit() {

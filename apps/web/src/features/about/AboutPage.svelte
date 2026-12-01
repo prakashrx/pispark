@@ -16,6 +16,10 @@
   const status = $derived(host.status);
   const launcher = $derived(status?.launcher);
   const update = $derived(launcher?.update);
+  /** The newest version that didn't start here, and why: updates skip it until it is tried again. */
+  const failed = $derived(
+    launcher?.failed ?? (update?.phase === "failed" ? { version: update.version, reason: update.reason, at: update.at } : undefined),
+  );
   const running = $derived(status?.running ?? { replies: [], processes: [] });
   const busy = $derived(running.replies.length + running.processes.length > 0);
   /** Asked to restart while something runs: say what, and offer to wait. */
@@ -133,14 +137,14 @@
             Downloading v{update.version}… {formatBytes(update.received)}{update.total ? ` of ${formatBytes(update.total)}` : ""}
           </span>
         </div>
-      {:else if update.phase === "failed"}
+      {:else if failed}
         <div class="notice" role="alert">
           <Icon name="alert" class="w-4 h-4 shrink-0" />
           <span class="flex-1">
-            <strong>The update to v{update.version} didn’t start.</strong> PiSpark went back to v{status.version}, and v{update.version} won’t
-            be offered again. <span class="text-muted-foreground">{update.reason}</span>
+            <strong>The update to v{failed.version} didn’t start.</strong>
+            {failed.reason} PiSpark went back to v{status.version}, and won’t update to it unless you try again.
           </span>
-          <Button size="compact" variant="ghost" disabled={acting} onclick={() => void act({ action: "check" })}>Check again</Button>
+          <Button size="compact" variant="primary" disabled={acting} onclick={() => void act({ action: "retry" })}>Try again</Button>
         </div>
       {:else if update.phase === "error"}
         <div class="notice" role="alert">

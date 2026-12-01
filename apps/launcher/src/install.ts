@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { RELEASE_CHANNELS, compareVersions, type ReleaseChannel } from "../../server/src/contract/host-protocol.ts";
 
 /** Bumped when the launcher changes; a release whose launcher differs switches launchers too. */
-export const LAUNCHER_VERSION = 2;
+export const LAUNCHER_VERSION = 3;
 export const windows = process.platform === "win32";
 /** A Windows program by its full path under System32 (`WindowsPowerShell\v1.0\powershell.exe` too), so one on PATH is never run instead. */
 export const system32 = (...path: string[]) => join(process.env.SystemRoot ?? "C:\\Windows", "System32", ...path);
@@ -209,20 +209,57 @@ export class Install {
     writeAtomic(this.stateFile, JSON.stringify(next, null, 2) + "\n");
     return next;
   }
-  /** Versions that failed to start; never offered again. */
+  /** Versions that failed to start; not offered again until they are tried again. */
   failed(): string[] {
     return this.readLines("failed");
   }
-  /** Asked for by name: no longer counted as failed. */
+  /** Tried again, or asked for by name: no longer counted as failed. */
   unmarkFailed(version: string) {
     if (this.failed().includes(version))
       this.writeLines(
         "failed",
         this.failed().filter((v) => v !== version),
       );
+    const why = this.whyFailed();
+    if (why[version]) {
+      delete why[version];
+      this.writeWhy(why);
+    }
   }
-  markFailed(version: string) {
+  markFailed(version: string, reason?: string, at = new Date().toISOString()) {
     if (!this.failed().includes(version)) this.writeLines("failed", [...this.failed(), version]);
+    if (reason) this.writeWhy({ ...this.whyFailed(), [version]: { reason, at } });
+  }
+  private writeWhy(why: Record<string, { reason: string; at: string }>) {
+    writeAtomic(join(this.update, "failed.json"), JSON.stringify(why, null, 2) + "\n");
+  }
+  /**
+   * The newest version that failed here and is newer than `current`: the update you would otherwise
+   * have, and why it didn't start (a failure recorded by an older launcher has no reason).
+   */
+  heldBack(current: string): { version: string; reason: string; at?: string } | undefined {
+    const version = this.failed()
+      .filter((v) => VERSION.test(v) && compareVersions(v, current) > 0)
+      .sort(compareVersions)
+      .at(-1);
+    if (!version) return;
+    const why = this.whyFailed()[version];
+    return why ? { version, ...why } : { version, reason: "It didn’t start." };
+  }
+  /** Why each failed version didn't start, kept beside `failed` (whose plain lines older launchers read). */
+  private whyFailed(): Record<string, { reason: string; at: string }> {
+    try {
+      const saved = JSON.parse(readFileSync(join(this.update, "failed.json"), "utf8")) as unknown;
+      if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+      return Object.fromEntries(
+        Object.entries(saved).filter(
+          ([version, why]) =>
+            VERSION.test(version) && typeof why?.reason === "string" && typeof why?.at === "string" && why.reason.length <= 500,
+        ),
+      ) as Record<string, { reason: string; at: string }>;
+    } catch {
+      return {};
+    }
   }
   /** Linux handover: the version being tried, and the one to go back to. */
   trying(): { version: string; previous: string } | undefined {

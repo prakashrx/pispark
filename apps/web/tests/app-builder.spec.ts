@@ -199,6 +199,13 @@ test("on a phone the preview is a screen of its own, and what it opens comes fro
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/app/feed-app/info");
   await page.getByRole("button", { name: "Change", exact: true }).click();
+  // On a phone the conversation opens first, with its reply box: the person says what to change. The preview is in Details.
+  await expect(page).toHaveURL(/#\/s\/[0-9a-f-]+$/);
+  await expect(
+    page.getByRole("textbox", { name: "Ask anything", exact: true }).or(page.getByRole("textbox", { name: "Reply to session" })),
+  ).toBeVisible();
+  await page.locator("[data-details-toggle]").click();
+  await page.getByRole("list", { name: "Views" }).getByRole("link", { name: "Preview", exact: true }).click();
   await expect(page).toHaveURL(/#\/s\/[0-9a-f-]+\/view\/preview$/);
   await expect(draft(page).getByRole("heading", { name: "Today's stories" })).toBeVisible();
   // The phone is the phone size: no size to choose, and the app fills the screen.

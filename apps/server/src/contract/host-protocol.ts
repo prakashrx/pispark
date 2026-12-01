@@ -18,7 +18,7 @@ export type UpdateState =
   /** Asked to update when nothing is running. */
   | { phase: "waiting"; version: string }
   | { phase: "restarting"; version: string }
-  /** The new version did not start; the previous one runs again and this one is not offered again. */
+  /** The new version did not start; the previous one runs again, and this one is offered again only when you try it again. */
   | { phase: "failed"; version: string; reason: string; at: string }
   /** Checking or downloading failed; tried again at the next check. */
   | { phase: "error"; message: string; at: string };
@@ -34,6 +34,8 @@ export interface LauncherStatus {
   startsAtLogin: boolean;
   /** Kept at this version (`pispark install <version>`, or installed as a specific version): no updates until resumed. */
   kept?: string;
+  /** The newest version that did not start here, and why: updates skip it until you try it again. */
+  failed?: { version: string; reason: string; at?: string };
 }
 
 export interface HostStatus {
@@ -67,6 +69,8 @@ export type HostAction =
   | { action: "cancel" }
   /** Stop keeping a version: updates resume. */
   | { action: "resume" }
+  /** Try the version that did not start again: its failure is cleared and the newest release is installed, with updates on. */
+  | { action: "retry" }
   | { action: "configure"; channel?: ReleaseChannel; autoUpdate?: boolean };
 
 /** Launcher to server, over Node's parent–child channel. */
@@ -88,6 +92,7 @@ export function validHostAction(value: unknown): HostAction | undefined {
     case "check":
     case "cancel":
     case "resume":
+    case "retry":
       return only("action") ? { action: v.action } : undefined;
     case "apply":
       return only("action", "when") && (v.when === "idle" || v.when === "now") ? { action: "apply", when: v.when } : undefined;

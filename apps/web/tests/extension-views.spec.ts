@@ -201,6 +201,23 @@ test("an extension offers whole views of the session: the person switches, the c
   await expect(views.getByRole("listitem").filter({ hasText: "Second page" })).toContainText("2");
   await expect(area).toHaveCount(0);
 
+  // From a view, the session's other views and its Details are one step away: Switch view, in the panel's bar.
+  await views.getByRole("link", { name: "Fixture page" }).click();
+  await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
+  const switcher = panel.getByRole("button", { name: "Switch view" });
+  await switcher.focus();
+  await page.keyboard.press("Enter");
+  const switchMenu = page.getByRole("menu", { name: "Switch view" });
+  await expect(switchMenu.getByRole("menuitem")).toHaveText(["Second page · 2", "Details"]);
+  await page.keyboard.press("Enter");
+  await expect(area.getByRole("heading", { name: "Second page" })).toBeVisible();
+  const second = page.getByRole("complementary", { name: "Second page" });
+  await second.getByRole("button", { name: "Switch view" }).click();
+  await expect(switchMenu.getByRole("menuitem")).toHaveText(["Fixture page", "Details"]);
+  await switchMenu.getByRole("menuitem", { name: "Details" }).click();
+  await expect(area).toHaveCount(0);
+  await expect(views.getByRole("link")).toHaveText(["Fixture page", "Second page"]);
+
   // Narrow: nothing scrolls sideways. Details is a screen that lists the views, and a view is a
   // screen of its own under its title.
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
