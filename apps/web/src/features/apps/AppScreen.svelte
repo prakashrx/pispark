@@ -64,7 +64,9 @@
   <div class="scroll"><AppBody {frame} {session} {failed} /></div>
   <!-- The way out: PiSpark's one control on an app, small and over its corner, only where the sidebar is not beside it. -->
   {#if compact}
-    <a class="corner" href={href({ name: "home" })} aria-label="Back to Home" title="Back to Home"><Icon name="back" class="h-5 w-5" /></a>
+    <a class="corner" href={href({ name: "home" })} aria-label="Back to Home" title="Back to Home">
+      <span class="dot"><Icon name="back" class="h-4 w-4" /></span>
+    </a>
   {:else if layout.menuShown}
     <button
       type="button"
@@ -74,7 +76,7 @@
       title={layout.size === "medium" ? "Open sessions" : "Show sidebar"}
       onclick={() => layout.toggleSidebar()}
     >
-      <Icon name="menu" class="h-5 w-5" />
+      <span class="dot"><Icon name="menu" class="h-4 w-4" /></span>
     </button>
   {/if}
 </main>
@@ -104,27 +106,39 @@
     display: flex;
     flex-direction: column;
   }
-  /* Translucent, so it sits on any app's own colours. */
+  /*
+   * Small and see-through, so it sits quietly on any app's own colours, dark or light: a 2rem
+   * dot of tinted glass, inside a 2.5rem target that is easy to tap.
+   */
   .corner {
     position: absolute;
-    top: max(0.625rem, env(safe-area-inset-top));
-    left: 0.625rem;
+    top: max(0.375rem, env(safe-area-inset-top));
+    left: 0.375rem;
     z-index: 6;
     display: grid;
     place-items: center;
     width: 2.5rem;
     height: 2.5rem;
     border-radius: var(--radius-full);
-    border: 1px solid rgb(128 128 128 / 0.35);
-    background: rgb(255 255 255 / 0.75);
-    color: #111;
-    backdrop-filter: blur(10px);
-    box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+    color: #fff;
+    outline: none;
   }
-  .corner:hover {
-    background: rgb(255 255 255 / 0.92);
+  .dot {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--radius-full);
+    border: 1px solid rgb(255 255 255 / 0.18);
+    background: rgb(0 0 0 / 0.28);
+    backdrop-filter: blur(8px) saturate(1.4);
+    -webkit-backdrop-filter: blur(8px) saturate(1.4);
+    transition: background-color 120ms ease;
   }
-  .corner:focus-visible {
+  .corner:hover .dot {
+    background: rgb(0 0 0 / 0.45);
+  }
+  .corner:focus-visible .dot {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }

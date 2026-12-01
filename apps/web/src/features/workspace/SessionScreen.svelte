@@ -7,6 +7,7 @@
    */
   import { tick, untrack } from "svelte";
   import { focusMain } from "../../lib/focus";
+  import Icon from "../../lib/ui/Icon.svelte";
   import Menu from "../../lib/ui/Menu.svelte";
   import { href } from "../../routes";
   import Screen from "../../shell/Screen.svelte";
@@ -81,6 +82,20 @@
     details.show(session.id);
     session.showView();
   }
+  /**
+   * From a view, the session's other views and its Details are one step away: the view's own
+   * controls take the panel's title and Back, and going through Details to switch was awkward.
+   */
+  const switchTo = $derived([
+    ...session.views
+      .filter((offer) => offer.key !== view?.key)
+      .map((offer) => ({
+        id: `view-${offer.key}`,
+        label: `${offer.title ?? offer.key}${offer.badge ? ` · ${offer.badge}` : ""}`,
+        onselect: () => session.showView(offer.key),
+      })),
+    { id: "details", label: "Details", onselect: toDetails },
+  ]);
   function closeView() {
     details.close(session.id);
     session.showView();
@@ -135,10 +150,17 @@
   <StatusLine />
 {/snippet}
 
+{#snippet viewMenu()}
+  <Menu label="Switch view" items={switchTo}>
+    {#snippet trigger()}<Icon name="views" class="h-4 w-4 text-muted-foreground" />{/snippet}
+  </Menu>
+{/snippet}
+
 {#snippet detailsMenu()}{#if detailsActions.length}<Menu label="Details actions" items={detailsActions} />{/if}{/snippet}
 
 {#if compact && view}
   <Screen title={view.title ?? view.key} back={{ name: "session", id: session.id }} flush scroll={false} bind:bar={viewBar}>
+    {#snippet actions()}{@render viewMenu()}{/snippet}
     {#snippet notices()}<SessionNotices />{/snippet}
     <SessionView {view} bar={viewBar} />
   </Screen>
@@ -179,6 +201,7 @@
       onclose={closeView}
       closeLabel={`Close ${view.title ?? view.key}`}
     >
+      {#snippet actions()}{@render viewMenu()}{/snippet}
       <SessionView {view} bar={viewBar} />
     </SidePanel>
   {:else if side}

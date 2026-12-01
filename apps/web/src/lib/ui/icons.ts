@@ -7,6 +7,18 @@ export const icons = {
     { tag: "rect", attrs: { x: "3.5", y: "4.5", width: "17", height: "15", rx: "2", "stroke-width": "1.6" } },
     { tag: "path", attrs: { d: "M14.5 4.5v15", "stroke-width": "1.6" } },
   ],
+  /** Switch what the side panel shows: another of the session's views, or its Details. */
+  views: [
+    { tag: "rect", attrs: { x: "3.5", y: "8.5", width: "13", height: "11", rx: "2", "stroke-width": "1.6" } },
+    {
+      tag: "path",
+      attrs: {
+        d: "M7.5 5.5V5a1.5 1.5 0 011.5-1.5h9A1.5 1.5 0 0119.5 5v9a1.5 1.5 0 01-1.5 1.5h-1.5",
+        "stroke-width": "1.6",
+        "stroke-linecap": "round",
+      },
+    },
+  ],
   /** Give a panel the whole screen, or show something in full. */
   expand: [
     {
