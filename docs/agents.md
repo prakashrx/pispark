@@ -90,7 +90,7 @@ An agent folder under the app's `plugins/agents/<id>/` ships with PiSpark: it is
 
 The ask is not a sandbox: it covers `edit` and `write` only.
 
-**App Builder** (`app-builder`) builds apps with you. It is built on Agent Builder (its instructions, skills and the ask before a write outside its folder) and adds a shell, the [browser](../plugins/extensions/browser/README.md) to look at its work, and its own extension. It is reached from Home: **New app**, and **Change** on an app. Each opens a conversation that works in the folder of the app's [draft](#a-draft-of-an-app). Its extension:
+**App Builder** (`app-builder`) builds apps with you. It is built on Agent Builder (its instructions, skills and the ask before a write outside its folder) and adds its own instructions and a skill (`building-apps`: the shape of an app, where its data and sign-ins go, pages that lay out for their space, work that needs a model and work that does not, routines, and how to check an app before saying it is ready), a shell, the [browser](../plugins/extensions/browser/README.md) to look at its work, and its own extension. It is reached from Home: **New app**, and **Change** on an app. Each opens a conversation that works in the folder of the app's [draft](#a-draft-of-an-app). Its extension:
 
 - **fills a draft of an app on Home** from the app, and copies the app's data for it (`apps/<draft id>/`), the first time;
 - **shows the draft beside the conversation,** in its Preview view: the app itself ([an app in a component](extensions.md#an-app-in-a-component)), at phone or desktop size, with the draft's state, what it runs on, and why it did not load when it did not;
@@ -100,7 +100,7 @@ The ask is not a sandbox: it covers `edit` and `write` only.
 - **discards a draft:** it becomes what is on Home again, or, for an app never published, empty;
 - gives the agent two tools: `app_check` loads the draft and says whether it runs, or why not, and records what changed for the person; `app_run_routine` runs one of the draft's routines once, on the draft's data.
 
-It keeps nothing else: a draft is an agent's folder, a version is a copy of one, and PiSpark reloads an app when its files change. A draft's own `.git` is never copied, in either direction. No sandbox is claimed: a draft's code runs in the server like any extension, and App Builder has a shell.
+A draft's folder is not offered as a place to start other sessions. It keeps nothing else: a draft is an agent's folder, a version is a copy of one, and PiSpark reloads an app when its files change. A draft's own `.git` is never copied, in either direction. No sandbox is claimed: a draft's code runs in the server like any extension, and App Builder has a shell.
 
 ## Project agents
 

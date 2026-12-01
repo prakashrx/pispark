@@ -27,6 +27,8 @@ interface Api {
   wait(fields: { ids?: string[]; seconds?: number }, signal?: AbortSignal): Promise<Answer>;
 }
 
+/** Where a draft shows as the app it is, on this PiSpark: the server listens where `PORT` says. */
+const address = (draft: string) => `http://127.0.0.1:${process.env.PORT ?? "3000"}/#/app/${draft}`;
 const said = (text: string) => ({ content: [{ type: "text" as const, text }], details: undefined });
 /** A draft's files settle before the view reads them again. */
 const QUIET_MS = 400;
@@ -257,6 +259,7 @@ export default function appBuilder(pi: ExtensionAPI) {
             : "The app is not on Home yet.",
           `The draft's data folder is ${at.draftData}${existsSync(at.appData) ? `, a copy of the app's data (${at.appData}, which you leave alone)` : ""}. The app's code finds its data folder as its working folder (ctx.cwd).`,
           "The person sees the draft running beside this conversation, in the Preview view, at phone and desktop size. It reloads by itself when its files change.",
+          `To look at the draft yourself, open ${address(at.draftId)} in the browser, at phone size and at desktop size.`,
           "After a change, call app_check. Only the person publishes.",
         ]
       : [

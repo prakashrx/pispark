@@ -12,6 +12,9 @@
     "instructions": [
       "local:app-builder"
     ],
+    "skills": [
+      "local:building-apps"
+    ],
     "extensions": [
       "local:app-builder",
       "bundled:browser"

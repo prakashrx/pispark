@@ -208,6 +208,7 @@ export class SessionClient {
   private async changed(areas: readonly string[]) {
     try {
       if (areas.includes("sessions")) await this.refreshList();
+      if (areas.includes("agents")) void this.agents.refresh().catch(() => {});
       if (areas.includes("schedules")) void this.schedules.refresh().catch(() => {});
       if (areas.includes("routines")) void this.routines.refresh().catch(() => {});
       if (areas.includes("processes")) void this.processes.refresh().catch(() => {});

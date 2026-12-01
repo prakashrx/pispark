@@ -1,8 +1,8 @@
 import type { SessionAgent, ThinkingLevel } from "./agent-protocol.js";
 import type { DocOp, Json } from "./stream-ops.js";
 /** What a page's live stream (`GET /api/live`) says changed in the workspace; a client re-reads only those. */
-export type WorkspaceArea = "sessions" | "schedules" | "routines" | "processes" | "host";
-export const WORKSPACE_AREAS: readonly WorkspaceArea[] = ["sessions", "schedules", "routines", "processes", "host"];
+export type WorkspaceArea = "sessions" | "agents" | "schedules" | "routines" | "processes" | "host";
+export const WORKSPACE_AREAS: readonly WorkspaceArea[] = ["sessions", "agents", "schedules", "routines", "processes", "host"];
 export interface WorkspaceChange {
   type: "changed";
   areas: WorkspaceArea[];

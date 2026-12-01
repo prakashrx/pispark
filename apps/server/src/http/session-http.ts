@@ -100,6 +100,8 @@ export class SessionHttp {
     this.files = new SessionFiles(runtime);
     this.workspace = new WorkspaceLive({
       sessions: () => [this.runtime.list(), this.runtime.archivedCount(), this.runtime.unreadableSessions],
+      // Which agents there are and what each is (an app, a draft): an app published or removed shows without a reload.
+      agents: () => this.runtime.agentsListed().map(({ id, name, home, draft, valid }) => [id, name, home, draft, valid]),
       schedules: () => this.runtime.listSchedules(),
       routines: () => this.runtime.listRoutines(),
       processes: () => this.runtime.runningProcesses(),

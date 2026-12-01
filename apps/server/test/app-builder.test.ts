@@ -296,6 +296,8 @@ test("building makes a draft once and opens the conversation it is built in", as
     assert.equal(row.title, "Reading list");
     assert.equal(row.folder.toLowerCase(), f.runtime.agents.dir({ agent: "reading-list-draft" }).toLowerCase());
     assert.equal(row.hasHistory, false, "no message was sent");
+    // Where a draft is built is not offered as a place to start other work.
+    assert.deepEqual(f.runtime.recentFolders(), []);
 
     // Changing it opens the same conversation, however many ask at once, and makes no second draft.
     const again = await Promise.all([1, 2, 3].map(() => f.runtime.buildSession({ builder: "maker", app: "reading-list" })));
@@ -407,6 +409,7 @@ test("App Builder ships built on Agent Builder, with a shell, the browser and it
       ["agent-builder", "app-builder"],
     );
     for (const tool of ["bash", "read", "edit", "write"]) assert.ok(setup.toolsOn.includes(tool), tool);
+    assert.ok(setup.skillDirs.some((dir) => dir.split(/[\\/]/).at(-1) === "building-apps"));
     assert.ok(setup.toolsOff.includes("pispark_start_session"));
     assert.deepEqual(setup.extensionPaths.map((path) => path.split(/[\\/]/).at(-2)).sort(), ["agent-builder", "app-builder", "browser"]);
   } finally {

@@ -78,6 +78,14 @@
     display: flex;
     flex-direction: column;
   }
+  /*
+   * A view has the whole width of its area. Without this, a page centred the usual way (a max-width
+   * and `margin: auto`) would shrink to its content here, since auto margins undo a flex item's stretch.
+   */
+  .extension-view[data-point="session.view"] > :global(*) {
+    box-sizing: border-box;
+    width: 100%;
+  }
   /* Small things in a row: chips beside the session title, actions beside Send. */
   .extension-view[data-point="session.title"],
   .extension-view[data-point="session.input.actions"] {

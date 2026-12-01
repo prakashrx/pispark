@@ -168,6 +168,8 @@ export class SessionRuntime {
         this.known = undefined;
         this.layered.clear();
         this.checkSetups();
+        // Whoever lists the agents hears of it.
+        for (const listener of this.touchedListeners) listener();
       }),
       // A removed agent's keys go with it. A draft has none of its own: its app's stay, unless the app never came to be.
       this.agents.onRemove((id, draft) => {
@@ -402,7 +404,10 @@ export class SessionRuntime {
   get unreadableSessions(): number {
     return this.storage.unreadable;
   }
-  /** Recent distinct working folders, newest first, for the New session folder picker. An app's own folder is its own. */
+  /**
+   * Recent distinct working folders, newest first, for the New session folder picker. An app's own
+   * folder is its own, and a draft's folder is where it is built, not a place to start other work.
+   */
   recentFolders(limit = 8): string[] {
     const folders: string[] = [];
     let apps = this.appsDir;
@@ -411,8 +416,11 @@ export class SessionRuntime {
     } catch {
       /* No app has a folder yet. */
     }
+    const drafts = [...this.agentsKnown().values()]
+      .filter((agent) => agent.draft)
+      .map((agent) => sameFolder(this.agents.dir({ agent: agent.id })));
     for (const session of this.storage.list().sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
-      if (session.cwd && !folders.includes(session.cwd) && !isInside(apps, session.cwd)) {
+      if (session.cwd && !folders.includes(session.cwd) && !isInside(apps, session.cwd) && !drafts.some((same) => same(session.cwd))) {
         folders.push(session.cwd);
         if (folders.length >= limit) break;
       }
@@ -467,6 +475,10 @@ export class SessionRuntime {
   }
   private target(metadata: SessionMetadata): AgentTarget {
     return targetOf(this.agents, metadata);
+  }
+  /** Every agent as the list has it, read once and again after an agent change. */
+  agentsListed(): AgentSummary[] {
+    return [...this.agentsKnown().values()];
   }
   /** Every agent as the list has it, by id; read once, and again after an agent change. */
   private agentsKnown(): Map<string, AgentSummary> {

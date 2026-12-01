@@ -68,6 +68,36 @@ test("a new app is named in place on Home, and opens the conversation it is buil
   // A draft is not an app on Home.
   await page.goto("/");
   await expect(apps(page).getByRole("link")).toHaveText([/Feed app/, /Log app/]);
+  // App Builder builds it, and the person publishes: it is on Home at once, with no reload.
+  const files = await dataFolder(page);
+  await files.put(
+    "agents/reading-list-draft/extensions/app/index.ts",
+    `export default function (pi) {
+  pi.on("session_start", () =>
+    pi.events.emit("pispark:view", { point: "session.view", key: "list", title: "To read", component: new URL("./List.svelte", import.meta.url) }),
+  );
+}
+`,
+  );
+  await files.put("agents/reading-list-draft/extensions/app/List.svelte", "<h2>Nothing to read yet</h2>");
+  await files.put(
+    "agents/reading-list-draft/agent.json",
+    JSON.stringify({ name: "Reading list", home: "list", resources: { extensions: ["local:app"] }, draft: "reading-list" }),
+  );
+  await sessions(page)
+    .getByRole("link", { name: /Reading list/ })
+    .click();
+  await page.getByRole("list", { name: "Views" }).getByRole("link", { name: "Preview", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Reading list", exact: true }).getByRole("heading", { name: "Nothing to read yet" }),
+  ).toBeVisible({
+    timeout: 20_000,
+  });
+  await publish(page).click();
+  await page.getByRole("dialog", { name: "Publish Reading list" }).getByRole("button", { name: "Publish" }).click();
+  await expect(chip(page, "Published")).toBeVisible();
+  await page.getByRole("link", { name: "New session" }).click();
+  await expect(apps(page).getByRole("link")).toHaveText([/Feed app/, /Log app/, /Reading list/]);
   expect(errors).toEqual([]);
 });
 
