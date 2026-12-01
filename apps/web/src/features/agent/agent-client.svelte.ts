@@ -58,7 +58,7 @@ export class AgentClient {
       this.items = (await agentRequest<{ agents: AgentSummary[] }>("")).agents;
       this.error = "";
       // An app is opened, not talked to: a new session is never started with one.
-      if (this.selected && this.items.length && !this.items.some((p) => p.id === this.selected && !(p.home && p.valid)))
+      if (this.selected && this.items.length && !this.items.some((p) => p.id === this.selected && !(p.home && p.valid) && !p.draft))
         this.selected = "default";
     } catch (error) {
       this.error = (error as Error).message;

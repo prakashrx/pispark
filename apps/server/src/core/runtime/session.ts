@@ -29,6 +29,7 @@ import { attachedImages, sentAttachmentNames, namingFiles, saveUpload } from "./
 import { ExtensionRevisions, type ExtensionChange } from "./extension-revisions.js";
 import { SessionRequests } from "./session-requests.js";
 import type { SetupChange } from "./setup-changes.js";
+import type { KeysAnswer } from "../../contract/keys.js";
 import { EXTENSION_TOOL } from "./extension-tool.js";
 import { createSessionServices, resolveFolder } from "./configuration.js";
 import { providerUsageLimited, deadline, replyFailure, RuntimeError, runtimeError, unsupported } from "./errors.js";
@@ -187,6 +188,8 @@ export interface SessionHost {
   requestSetup?(session: Session, change: SetupChange): boolean;
   /** What waits to change once the session is free. */
   pendingSetup?(id: string): PendingSetup | undefined;
+  /** A request about the keys of the session's agent (`contract/keys.ts`). */
+  keys?(session: Session, request: unknown): KeysAnswer;
   /** The staged extension revision a reload will activate, or is activating. */
   extensionPending?(id: string): string | undefined;
   extensionCandidate?(id: string): ExtensionChange[] | undefined;

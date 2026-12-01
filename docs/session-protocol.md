@@ -11,6 +11,7 @@ There is no configuration file. Start the server (`npm run dev` or `npm start`) 
 ├── pispark.lock         one server per data folder
 ├── agents/<id>/       agent.json + instructions/, skills/, prompts/, extensions/
 ├── apps/<agent id>/   the working folder of an app agent that names none
+├── keys/<agent id>.json   what an agent's code keeps private (docs/extensions.md, Keys); never served
 ├── sessions/<id>/          session.json, Pi's transcript, files/ (attachments), an optional agent/ layer (deleting a session removes it)
 ├── providers/           Pi's auth.json, settings.json and model files
 └── logs/

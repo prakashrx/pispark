@@ -117,11 +117,24 @@ The ask is not a sandbox: it covers `edit` and `write` only.
 - **App info** (`#/app/<agent id>/info`) is the one page about an app, and needs nothing running. **Runs on its own:** its routines, each with its switch, next run and Run now, and what keeps it running. **Activity:** what the app's session started (sessions, processes, schedules, a hold) and the other sessions of its agent. **Data:** where its folder is on the computer that runs PiSpark and, for its own folder, how much is in it (`GET /api/apps/<agent id>/data`, counted up to 5,000 files). **Under the hood:** its session, as an ordinary session, and its agent.
 - **Remove** takes the app off Home and stops it running on its own: it takes `home` off the agent's own definition and switches its routines off. Nothing is deleted. The agent, its sessions and its folder are kept; the agent is listed under Agents again, where it can be made an app again (Settings, App home view) or deleted; **Undo** puts the app back as it was. An app that is one because an agent it builds on names the home view has nothing of its own to remove, and says so.
 - **Not an agent to talk to.** An app is not offered where a new session's agent is chosen and is not in the Agents list; its agent's page says **Open app** in place of New session. An app whose agent cannot be used is listed under Agents, so it can be put right. Other sessions of an app's agent (its routines' runs, any from before it was an app) are not in the session list: App info lists them, and search finds them.
+- **It shows its new version by itself.** When an app's files change (its extension's code, a component, its instructions), its own session reloads once it is at rest, and the app on screen shows the change. Nobody is asked: an app has no conversation to offer a reload in. Any other session of the agent is offered the reload as usual. A change that does not load leaves the app saying it did not open, and the next change that loads brings it back.
+- **What it keeps.** An app keeps its data in its own folder and what must stay private in [its keys](extensions.md#keys), not in its session: the session can be replaced, and a reload clears what was only in memory.
 - **Where it works.** An app with a `folder` works there (a project app). An app without one has its own folder, `<data folder>/apps/<agent id>/`, made when it is first opened; no `AGENTS.md` is read from it. A session started from Ask with an app's agent works in the folder chosen there.
 - **Names.** A session of an app's agent with no title goes by the app's name; a first message, the title tool or `pi.setSessionName` names it as for any session.
 - **Inherited** like `folder`, and with the same limits: Default and a session's own layer name none. It is a short key (`A-Z a-z 0-9 _ . : -`, at most 64 characters). It is no part of the setup fingerprint: the agent is the same.
 
 There is no app object, manifest or store: an app is an agent with a home view.
+
+### A draft of an app
+
+`"draft": "feed"` in `agent.json` says this agent is a draft of the app `feed`: its next version, being worked on. The app need not exist yet (a new app begins as a draft). A draft is an agent like any other, with its own files, its own session and its own folder for data; the mark changes four things:
+
+- **It is in no list a person picks from:** not on Home, not under Agents, not where a new session's agent or an agent to build on is chosen. Its sessions are no rows in the session list. It is looked at where it is built, with [the app as a part](extensions.md#an-app-in-a-component), or at its own address, `#/app/<draft id>`.
+- **It never runs on its own.** Its routines are not listed, never come due and cannot be run from Background, whatever its switches say.
+- **It tells nobody anything.** No notification, no nudge and no "needs you" count for its sessions or what they started. A question it asks is answered where it is shown.
+- **It uses its app's [keys](extensions.md#keys),** so a sign-in made in the app is there in the draft, and one made in the draft is the app's.
+
+The mark is the agent's own: an agent built on a draft is not a draft. A draft cannot be a draft of itself. PiSpark does nothing else with drafts: making one, copying an app's data for it and publishing it are done by whatever builds the app.
 
 ## Sessions use agents live
 

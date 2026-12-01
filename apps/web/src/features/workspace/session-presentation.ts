@@ -79,6 +79,14 @@ export function dateGroups<T extends { lastActivity: string }>(sessions: T[], no
  */
 export const sessionRoute = (session: Pick<SessionInfo, "id" | "app" | "agent">): Route =>
   session.app && session.agent ? { name: "app", id: session.agent.id } : { name: "session", id: session.id };
+/**
+ * The sessions a person is told about. A draft of an app is not among them, nor is what it
+ * started: it is looked at where it is built, and says nothing anywhere else.
+ */
+export function toldAbout<T extends Pick<SessionInfo, "id" | "parent" | "agent">>(sessions: T[]): T[] {
+  const drafts = new Set(sessions.filter((session) => session.agent?.draft).map((session) => session.id));
+  return drafts.size ? sessions.filter((session) => !drafts.has(session.id) && !drafts.has(session.parent ?? "")) : sessions;
+}
 export const goesByApp = (session: SessionInfo): boolean => !!session.agent?.home && !validSessionTitle(session.title);
 export function sessionName(session?: SessionInfo): string {
   if (!session) return "This session";

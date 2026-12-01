@@ -347,6 +347,8 @@ export class Session {
     // Loaded or unloaded by the server is not something it did.
     const works = row.status !== before?.status && !["idle", "unloaded", "error"].includes(row.status);
     if (before && (works || before.lastActivity !== row.lastActivity)) this.wanted();
+    // On screen, and the server could not load it when it was last asked: it is loaded now, so it is followed again.
+    if (this.inView && this.connection === "Unloaded" && row.status !== "unloaded") void this.follow();
   }
   /** The session's history and live document, as the server's operations keep them. */
   readonly live: LiveSession;
@@ -374,9 +376,10 @@ export class Session {
     return this.inView || this.aside;
   }
   /**
-   * A conversation of it is on screen with its reply box, in a place other than its own screen (an
-   * extension's component placed it). There it is followed as on its own screen, at rest too, so a
-   * message can be sent and its reply seen at once. Returns what to call when that conversation leaves.
+   * It is on screen in a place other than its own screen, placed there by an extension's component:
+   * its conversation with the reply box, or its app's pages. There it is followed as on its own
+   * screen, at rest too, so a message can be sent and its reply seen at once, and a page shows what
+   * the app shows now. Returns what to call when it leaves that place.
    */
   attend(): () => void {
     const before = this.inView;

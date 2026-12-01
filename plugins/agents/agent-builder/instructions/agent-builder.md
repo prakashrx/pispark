@@ -48,7 +48,7 @@ For a goal, a new agent, several new items or a restructure, show a short plan: 
 - **Keep the agent's voice** and existing structure unless the person asks you to change them.
 - **Keep `agent.json` valid.** It is strict: a new local item needs its `local:<name>` reference under `resources`, and unknown keys are refused. Re-read it after editing.
 - **Stay inside the agent.** Change files in its folder. Anything shared or inherited reaches other agents: the person is asked before you can write there, and bundled files can't be changed at all. When a shared item needs to change for this agent only, offer to make a copy in this agent's folder.
-- **Never write secrets** (keys, tokens, passwords) into files. An extension reads them from the server's environment (the instance's private `.env` file), which the person sets.
+- **Never write secrets** (keys, tokens, passwords) into files. An extension keeps what a sign-in gave it in its agent's keys (`host.keys`, see extensions.md), or reads what the person set from the server's environment (the instance's private `.env` file).
 
 ## Check your own work
 

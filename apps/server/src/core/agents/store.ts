@@ -109,6 +109,12 @@ export class AgentStore {
   private changed(target: AgentTarget): void {
     for (const listener of this.listeners) listener(target);
   }
+  private readonly removals = new Set<(id: string, draft?: string) => void>();
+  /** Called when a person removes an agent (not when its folder is replaced on disk): its id, and the app it was a draft of. */
+  onRemove(listener: (id: string, draft?: string) => void): () => void {
+    this.removals.add(listener);
+    return () => this.removals.delete(listener);
+  }
 
   /** First start: a Default agent with Pi's built-in tools, so a new session has full access. */
   ensureDefault(): void {
@@ -195,6 +201,7 @@ export class AgentStore {
           name: definition.name ?? id,
           ...(definition.description ? { description: definition.description } : {}),
           base: definition.base ?? [],
+          ...(definition.draft ? { draft: definition.draft } : {}),
           builtIn: id === DEFAULT_AGENT,
           ...shipped,
           valid: true,
@@ -240,6 +247,8 @@ export class AgentStore {
     this.writable(target);
     const definition = validateDefinition(input, rules(target));
     if ("agent" in target && definition.base?.includes(target.agent)) fail("cycle", 400, target.agent);
+    // A draft is of another agent: the app it will become the next version of.
+    if ("agent" in target && definition.draft === target.agent) fail("invalid-definition", 400, "draft");
     // Default is always the first layer; it has no parents.
     if ("agent" in target && target.agent === DEFAULT_AGENT && definition.base?.length) fail("invalid-definition", 400, "base");
     const current = this.exists(target) ? this.read(target) : undefined;
@@ -280,7 +289,14 @@ export class AgentStore {
     if (!this.exists({ agent: id })) fail("not-found", 404);
     const dependent = this.list().find((p) => p.base.includes(id));
     if (dependent) fail("in-use", 409, dependent.id);
+    let draft: string | undefined;
+    try {
+      draft = this.read({ agent: id }).definition.draft;
+    } catch {
+      /* One that cannot be read is removed all the same. */
+    }
     rmSync(join(this.agentsDir, id), { recursive: true, force: true });
+    for (const listener of this.removals) listener(id, draft);
     this.changed({ agent: id });
   }
 

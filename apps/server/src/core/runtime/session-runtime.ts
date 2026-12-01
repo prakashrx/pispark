@@ -55,6 +55,7 @@ import { Arrivals } from "./arrivals.js";
 import { scheduleKind, Started } from "./started.js";
 import { Holds } from "./holds.js";
 import { Runs } from "./runs.js";
+import { KeyStore } from "./keys.js";
 import { SessionProcesses } from "./session-processes.js";
 
 /**
@@ -95,6 +96,7 @@ export class SessionRuntime {
     return () => this.touchedListeners.delete(listener);
   }
   private readonly appsDir: string;
+  private readonly keyStore: KeyStore;
   private readonly layered = new Map<string, boolean>();
   /** Delivery of every wake (whatever asks a session to work besides the person), and Pause all. */
   private readonly wakes: Wakes;
@@ -143,11 +145,20 @@ export class SessionRuntime {
       logger,
       configuration.bundledResources,
     );
-    this.unwatchAgents = this.agents.onChange(() => {
-      this.known = undefined;
-      this.layered.clear();
-      this.checkSetups();
-    });
+    this.keyStore = new KeyStore(paths.keys);
+    const unwatch = [
+      this.agents.onChange(() => {
+        this.known = undefined;
+        this.layered.clear();
+        this.checkSetups();
+      }),
+      // A removed agent's keys go with it. A draft has none of its own: its app's stay, unless the app never came to be.
+      this.agents.onRemove((id, draft) => {
+        this.keyStore.remove(id);
+        if (draft && !this.agents.exists({ agent: draft })) this.keyStore.remove(draft);
+      }),
+    ];
+    this.unwatchAgents = () => unwatch.forEach((each) => each());
     const access: SessionAccess = {
       storage: this.storage,
       agents: this.agents,
@@ -221,6 +232,11 @@ export class SessionRuntime {
         return true;
       },
       pendingSetup: (id) => this.setup.view(id),
+      // A draft uses the keys of the app it is a draft of.
+      keys: (session, request) => {
+        const agent = session.metadata.agent;
+        return this.keyStore.answer(this.agentsKnown().get(agent)?.draft ?? agent, request);
+      },
       freed: (session) => this.freedSession(session),
       touched: () => {
         for (const listener of this.touchedListeners) listener();
@@ -387,12 +403,13 @@ export class SessionRuntime {
   private summary(metadata: SessionMetadata, session?: Session): SessionSummary {
     let layered = this.layered.get(metadata.id);
     if (layered === undefined) this.layered.set(metadata.id, (layered = this.agents.exists({ session: metadata.id })));
-    const known = (this.known ??= new Map(listAgents(this.agents).map((p) => [p.id, p]))).get(metadata.agent);
+    const known = this.agentsKnown().get(metadata.agent);
     const agent: SessionAgent = {
       id: metadata.agent,
       name: known?.name ?? metadata.agent,
       layered,
       ...(known?.home ? { home: known.home } : {}),
+      ...(known?.draft ? { draft: true as const } : {}),
     };
     const lastActivity = this.storage.lastActivity(metadata);
     const processes = this.processes?.runningIn(metadata.id);
@@ -432,7 +449,17 @@ export class SessionRuntime {
   private target(metadata: SessionMetadata): AgentTarget {
     return targetOf(this.agents, metadata);
   }
-  /** After any agent edit, flag open sessions whose resolved setup no longer matches. */
+  /** Every agent as the list has it, by id; read once, and again after an agent change. */
+  private agentsKnown(): Map<string, AgentSummary> {
+    return (this.known ??= new Map(listAgents(this.agents).map((agent) => [agent.id, agent])));
+  }
+  /**
+   * After any agent edit, flag open sessions whose resolved setup no longer matches. An app's own
+   * session has no conversation where a person would be offered the reload, so it reloads itself,
+   * once it is at rest: an app shows its new version, and a draft what was just changed. A change
+   * that does not load leaves it unloaded, so it is opened again at the next change, which may be
+   * the one that does.
+   */
   private checkSetups(): void {
     for (const session of this.live.values()) {
       let fingerprint = "";
@@ -442,8 +469,19 @@ export class SessionRuntime {
         /* An unresolvable agent counts as changed. */
       }
       session.checkSetup(fingerprint);
+      if (!session.metadata.app || session.stopping) continue;
+      if (fingerprint === session.metadata.setup) this.selfReloaded.delete(session.id);
+      else if (fingerprint && this.host.requestSetup?.(session, { reload: true })) this.selfReloaded.add(session.id);
     }
+    for (const id of this.selfReloaded)
+      if (!this.live.has(id))
+        void this.open(id).catch((error: unknown) => {
+          // Put away or gone meanwhile: nothing to bring back. Anything else is tried again at the next change.
+          if (runtimeError(error, "execution").code === "not-found") this.selfReloaded.delete(id);
+        });
   }
+  /** Apps' own sessions that reloaded themselves for a change (see `checkSetups`). */
+  private readonly selfReloaded = new Set<string>();
   /** A session keeps its model. A new session: the choice made when starting it, else the agent's, else the default. */
   private async model(metadata: SessionMetadata, setup: Setup) {
     if (this.configuration.fixedModel) {

@@ -10,7 +10,7 @@ import { createAppServer } from "../../src/http/server.js";
 import { localProviderSettings } from "./provider-settings.js";
 import { ProviderHttp } from "../../src/http/provider-http.js";
 import { WORKSPACE_POINTS } from "../../src/http/workspace-points.js";
-import { addAppExtension, addControlledExtension, addFrontendExtension, addViewExtension, writeAgent } from "./home.js";
+import { addAppExtension, addBenchExtension, addControlledExtension, addFrontendExtension, addViewExtension, writeAgent } from "./home.js";
 
 // Optional harness-owned persistent state; never a production configuration switch.
 const persistentRoot = process.argv[2];
@@ -57,6 +57,11 @@ if (!existsSync(join(home, "agents", "default", "agent.json"))) {
   // An app with two pages, whose own code asks a question.
   await writeAgent(home, "feed-app", { name: "Feed app", description: "An app with two pages", home: "today" });
   await addAppExtension(home, "feed-app");
+  // A draft of that app, being worked on, and an agent whose view shows the draft beside its conversation.
+  await writeAgent(home, "feed-draft", { name: "Feed app", description: "The next Feed app", home: "today", draft: "feed-app" });
+  await addAppExtension(home, "feed-draft");
+  await writeAgent(home, "bench", { name: "Preview bench", description: "Shows a draft of an app beside the conversation" });
+  await addBenchExtension(home, "bench");
 }
 const settingsFixture = await localProviderSettings(join(home, "providers"));
 // The local auth provider is signed in and the default, so sessions can start without setup.

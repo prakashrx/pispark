@@ -21,7 +21,10 @@
   const client = useSessions();
   const id = $props.id();
   const apps = $derived(
-    client.agents.items.filter((agent) => agent.valid && agent.home).map((agent) => ({ agent, ...appStanding(agent.id, client.sessions) })),
+    // A draft of an app is worked on where it is built; it is no app to open yet.
+    client.agents.items
+      .filter((agent) => agent.valid && agent.home && !agent.draft)
+      .map((agent) => ({ agent, ...appStanding(agent.id, client.sessions) })),
   );
   let removing = $state<AgentSummary>();
 

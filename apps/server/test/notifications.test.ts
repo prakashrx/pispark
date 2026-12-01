@@ -96,6 +96,25 @@ test("an app that needs you is named as the app, and tapping the notification op
   }
 });
 
+test("a draft of an app tells nobody anything, and neither does what it started", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "pispark-notify-"));
+  const agent = { id: "feed-next", name: "AI Feed", layered: false, home: "today", draft: true as const };
+  const draft = (extra: object) => session("d", { agent, app: true, ...extra });
+  const worker = (extra: object) => session("w", { parent: "d", ask: { state: "working" }, ...extra });
+  let sessions = [draft({ status: "running" }), worker({})];
+  try {
+    const n = new Notifications(folder, () => sessions, (async () => new Response(null, { status: 201 })) as typeof fetch);
+    n.subscribe("phone", PHONE, ["needs-you", "failed", "finished", "schedule-failed"]);
+    n.sessionsChanged();
+    sessions = [draft({ status: "error", waiting: true, question: "Refresh now?" }), worker({ waiting: true, question: "Overwrite?" })];
+    n.sessionsChanged();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(n.take("phone", PHONE), []);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test("a session another one started never notifies on its own; what needs you is named after its parent, and a raise needs you", async () => {
   const folder = await mkdtemp(join(tmpdir(), "pispark-notify-"));
   let now = Date.UTC(2026, 10, 18, 9);

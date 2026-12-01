@@ -1,8 +1,9 @@
+import { SvelteMap } from "svelte/reactivity";
 import { retryDelay, workspaceEvents } from "./live-stream";
 import { getContext, setContext } from "svelte";
 import type { Catalog, HostSettings, SessionDoc, SessionInfo } from "../../../../server/src/contract/protocol";
 import type { ModelChoice } from "../../../../server/src/contract/provider-protocol";
-import { sessionName, sessionRoute, sessionState, type CommandUncertaintyKind } from "./session-presentation";
+import { sessionName, sessionRoute, sessionState, toldAbout, type CommandUncertaintyKind } from "./session-presentation";
 import { attention } from "../../shell/attention.svelte";
 import { Session } from "./session.svelte";
 import { CommandFailed, CommandGone, CommandUncertainty, Transport } from "./transport";
@@ -260,15 +261,21 @@ export class SessionClient {
       roomForDraft: () => [...this.opened.values()].filter((other) => other.draft).length < 32,
       shownView: (sessionId) => {
         const route = router.route;
-        if (route.name === "session") return route.id === sessionId ? route.view : undefined;
+        if (route.name === "session" && route.id === sessionId) return route.view;
         // An app shows a page at all times: the one the address names, or its home.
-        if (route.name !== "app" || this.app?.session !== sessionId) return undefined;
-        return route.view ?? this.sessions.find((each) => each.id === sessionId)?.agent.home;
+        if (route.name === "app" && this.app?.session === sessionId)
+          return route.view ?? this.sessions.find((each) => each.id === sessionId)?.agent.home;
+        // Placed in another screen, it is on the page the part that placed it shows.
+        return this.placed.get(sessionId)?.view();
       },
-      showView: (sessionId, key) =>
-        router.route.name === "app" && this.app?.session === sessionId
-          ? go({ name: "app", id: router.route.id, ...(key ? { view: key } : {}) })
-          : go({ name: "session", id: sessionId, ...(key ? { view: key } : {}) }),
+      showView: (sessionId, key) => {
+        const route = router.route;
+        if (route.name === "app" && this.app?.session === sessionId)
+          return go({ name: "app", id: route.id, ...(key ? { view: key } : {}) });
+        const placed = route.name === "session" && route.id === sessionId ? undefined : this.placed.get(sessionId);
+        if (placed) return placed.show(key);
+        go({ name: "session", id: sessionId, ...(key ? { view: key } : {}) });
+      },
       started: (sessionId) => this.sessions.filter((each) => each.parent === sessionId && !each.forkOf),
       // Called while a component draws, so it changes nothing a drawing may not: a new object, or the one there is.
       open: (sessionId, other) => {
@@ -457,20 +464,33 @@ export class SessionClient {
     }
   }
   /**
-   * An app comes on screen: its own session, the one in the list or, with none there, the one the
-   * server chooses (it makes one the first time). No message is sent; the app shows its home page.
+   * An app's own session: the one in the list or, with none there, the one the server chooses (it
+   * makes one the first time). No message is sent.
    */
+  async appSession(agent: string): Promise<string> {
+    await this.listed;
+    const known = this.sessions.find((session) => session.app && session.agent.id === agent)?.id;
+    if (known) return known;
+    const id = (await this.transport.run({ type: "app", agent })).sessionId!;
+    await this.refresh();
+    return id;
+  }
+  /** Apps a component placed in another screen, by their own session: the page each is on there. */
+  private readonly placed = new SvelteMap<string, { view(): string | undefined; show(key?: string): void }>();
+  /** An app is placed in another screen: its pages change there, not at an address. Returns what to call when it leaves. */
+  place(sessionId: string, part: { view(): string | undefined; show(key?: string): void }): () => void {
+    this.placed.set(sessionId, part);
+    return () => {
+      if (this.placed.get(sessionId) === part) this.placed.delete(sessionId);
+    };
+  }
+  /** An app comes on screen at its own address, showing its home page or the one the address names. */
   async openApp(agent: string): Promise<void> {
     if (this.app?.agent === agent && this.app.session && this.current?.id === this.app.session) return;
     const choice = ++this.choosing;
     this.app = { agent };
     try {
-      await this.listed;
-      let id = this.sessions.find((session) => session.app && session.agent.id === agent)?.id;
-      if (!id) {
-        id = (await this.transport.run({ type: "app", agent })).sessionId!;
-        await this.refresh();
-      }
+      const id = await this.appSession(agent);
       if (choice !== this.choosing || this.disposed) return;
       this.app = { agent, session: id };
       await this.select(id);
@@ -505,7 +525,11 @@ export class SessionClient {
   }
   /** A session that starts needing you while you are elsewhere gets a nudge; the first read only notes them. */
   private noticeNeeds(sessions: SessionInfo[]) {
-    const now = new Set(sessions.filter((session) => sessionState(session) === "needs-you").map((session) => session.id));
+    const now = new Set(
+      toldAbout(sessions)
+        .filter((session) => sessionState(session) === "needs-you")
+        .map((session) => session.id),
+    );
     if (this.needing)
       for (const id of now) {
         if (this.needing.has(id) || id === this.current?.id) continue;

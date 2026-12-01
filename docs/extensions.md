@@ -130,7 +130,7 @@ A component can show a real PiSpark conversation, with its reply box, anywhere i
 - **The component owns the box.** The conversation fills the height it is given and scrolls inside it, so give its box a height. A view's area is a size container: `height: 100cqh` is its full height. It lays itself out for its own width, not the window's, so a narrow column reads like a phone. The component cannot restyle the inside.
 - **`reply={false}`** shows the conversation with no reply box.
 - **One message box on screen.** Of the conversations on screen, one has the reply box: a session screen's own first, then the first placed conversation that asks. Any other says **Open to reply**, which opens that session. To let a person reply to one of several, show one at a time.
-- **Followed live.** The conversation that has the reply box is followed like a session on screen, at rest too, so a message goes at once and its reply shows; it holds one connection. One without the reply box is followed [as any opened session is](#the-sessions-it-started): while it works.
+- **Followed live.** The conversation that has the reply box is followed like a session on screen, at rest too, so a message goes at once and its reply shows. One without the reply box is followed [as any opened session is](#the-sessions-it-started): while it works.
 - **`host.openSession(id)`** goes to the full screen of the component's own session (with no `id`) or of one it started. From a session an [app](agents.md#app-agents) started, the way back there is the app, on the page it was on.
 
 ```svelte
@@ -146,6 +146,22 @@ A component can show a real PiSpark conversation, with its reply box, anywhere i
   {@const worker = session.open(row.id)}
   <li>{row.title}: {row.ask?.state} <button onclick={() => worker.stop()}>Stop</button></li>
 {/each}
+```
+
+### An app in a component
+
+A component can show an [app](agents.md#app-agents) anywhere in what it draws: the app as it shows at its own address, not a picture of it.
+
+- **`<host.App agent="feed" />`** shows the app whose agent has that id: its mark and name, its pages, the page shown, and a question its code asks, at the foot. It is the app's own session, the one its icon opens, so what is done there is done in the app.
+- **The component owns the box.** The app fills the box it is given, so give the box a size. It lays out for the box, not the window: in a box up to 40rem wide its pages are a bar at the bottom, as on a phone, and in a wider one they are in its bar. An app that sizes itself from the window instead of its own area looks wrong here; a view's area is a size container for that reason.
+- **Its pages change in the box.** A placed app has no address of its own, so the page it is on is kept by the part, and the screen around it stays where it is.
+- **Followed live,** like a session on screen, on the page's one connection. When the app's files change it [reloads by itself](agents.md#app-agents) and the box shows the change.
+- **Any app,** a [draft](agents.md#a-draft-of-an-app) included: this is how something that builds an app shows it beside the conversation it is built in. A component runs as the person using PiSpark, who can open any of their apps; nothing is claimed as a boundary.
+
+```svelte
+<div class="preview" style:width={phone ? "390px" : "100%"}>
+  <host.App agent={draft} />
+</div>
 ```
 
 ### Views of a session
@@ -198,6 +214,29 @@ Because the entries are on the session's branch, the state survives a restart, a
 
 **Files for a session.** An extension that needs files for a session (too large or too many for the transcript) keeps them in `<ctx.sessionManager.getSessionDir()>/extensions/<its name>/`. In PiSpark that is the session's own folder: it is archived and deleted with the session, and PiSpark never reads it. In terminal Pi the same call returns a folder shared by every session of a working folder, so state that must work in both belongs in `pi.appendEntry`. Data shared across sessions has no PiSpark place yet; an app keeps it in its own place (its project folder, or `apps/<agent id>/`).
 
+**What an app keeps.** An app's own session can be replaced (put away, the next opening makes a new one), and a reload clears what was only in memory. So an app keeps its data as files in its own folder, which is its working folder (`ctx.cwd`: its project folder, or `apps/<agent id>/`), and what must stay private in its keys. Then a copy of the folder is a copy of the app's data, and App info's Data line says how much there is.
+
+### Keys
+
+An agent has a small private place for what its code must keep but never show: the token a sign-in gave it, an API key the person typed into its own page. Ask for it with the verbs ([below](#sessions-and-processes-from-code)):
+
+```ts
+let host: Api | undefined; // the type is in apps/server/src/contract/verbs.ts
+pi.events.emit("pispark:api", (api: Api) => (host = api));
+// later, in a call from the app's page or a tool:
+const token = await host.keys.get("github"); // undefined when there is none
+await host.keys.set("github", fresh); // replaces it
+await host.keys.delete("github");
+const names = await host.keys.names(); // the names, never the values
+```
+
+- **Where they are.** One file per agent, `<data folder>/keys/<agent id>.json`, readable by the person only. It is outside the agent's folder and its data, so it is in no copy, version or backup of either, and PiSpark never sends a value to a browser. Keep them out of props, notes and the transcript yourself.
+- **Whose they are.** The agent's: every session of it reads and writes the same ones, at once. A [draft](agents.md#a-draft-of-an-app) uses the keys of the app it is a draft of, so a token the service replaces while the draft is tried is the app's new token too, and neither is signed out. Sessions of another agent, such as helpers an app starts with a different agent, have their own: pass them what they need.
+- **Limits.** A name is letters, digits, `.`, `_` and `-`, at most 64 characters; a value is text, at most 64 KiB; an agent keeps at most 64. A refusal throws with the reason in words.
+- **Removed with the agent.** Removing an agent removes its keys. Removing a draft leaves its app's.
+- **Not a vault.** It is a place and a rule. Code that runs as the person can read the file, as it can read the instance's `.env`.
+- On the bus these are `pispark:keys` messages, `{ request: { action, name?, value? }, reply }` (`contract/keys.ts`). In terminal Pi nobody answers.
+
 Folder extensions only: a component file must live inside the extension's folder, so a single-file extension that wants a view becomes a folder (`extensions/<name>/index.ts`).
 
 The `session.*` points in the table are the ones the workspace draws (`apps/server/src/http/workspace-points.ts`). The core knows the items of the history (`item.tool:`, `item.custom:`), that `session.view` takes whole views, and the points its host names; any other point is refused with a notice. Points for a place (a folder shared by several sessions), an agent and the whole workspace are planned ([VISION.md](../VISION.md) §7) and not built.
@@ -215,7 +254,7 @@ let host: Verbs | undefined; // the type is in apps/server/src/contract/verbs.ts
 pi.events.emit("pispark:api", (api: Verbs) => (host = api));
 ```
 
-PiSpark calls back at once with ten functions named after the tools: `startSession`, `startProcess`, `schedule`, `send`, `wait`, `look`, `stop`, `raise`, `note` and `self`. Each takes the tool's own fields and resolves with `{ ok, text, data? }`. They only send `pispark:verb` messages on the session's bus, which stay the contract: an extension that wants no helper can send `{ request: { verb, …fields }, reply }` itself. In terminal Pi nobody calls back, `host` stays undefined, and the extension carries on.
+PiSpark calls back at once with the agent's [keys](#keys) (`host.keys`) and ten functions named after the tools: `startSession`, `startProcess`, `schedule`, `send`, `wait`, `look`, `stop`, `raise`, `note` and `self`. Each takes the tool's own fields and resolves with `{ ok, text, data? }`. They only send `pispark:verb` messages on the session's bus, which stay the contract: an extension that wants no helper can send `{ request: { verb, …fields }, reply }` itself. In terminal Pi nobody calls back, `host` stays undefined, and the extension carries on.
 
 ```ts
 const review = (title: string, subject: unknown) => host!.startSession({ brief: `Review ${title}`, title, agent: "reviewer", data: { subject }, collect: true });
@@ -252,6 +291,12 @@ pi.events.on("pispark:heard", (heard) => {
 - `getEditorText` returns `""`, and autocomplete providers are not used yet.
 - Session actions from commands: `newSession` and `switchSession` fail visibly. `ctx.navigateTree` is Pi's own, in place. `ctx.fork(entryId, {position})` makes a new PiSpark session from that point, next to this one (Pi's would replace the terminal's session), and says so in a notice; `withSession` is refused, since the fork is a session of its own, and `session_before_fork` is not sent. `ctx.reload()` works: it asks for the session's [reload](session-runtime.md#setup-changes), which happens once the command is done, so it returns before the reload. As in Pi, don't use `ctx` or `pi` after it. Extensions see `session_shutdown` and `session_start` with reason `reload`.
 - Shortcuts and flags, expanded tool output, and completion of a command's arguments in the reply box. (Typing `/` in a reply offers the session's prompt templates and commands by name.)
+
+## Code that changes
+
+An extension's code is read again each time its session loads, so a reload picks up a change. Write it as TypeScript or JavaScript (`.ts`, `.js`): Pi reads those afresh each time. A `.mjs` file is read by Node, which keeps it as it first read it until PiSpark restarts, so a change to one shows only then. Components (`.svelte`) and their imports are compiled again whenever they change.
+
+An extension that needs npm packages has its own `package.json` in its folder and its packages installed there (`npm install` in that folder); it imports them as any Node code does. They travel with the folder.
 
 ## Trying it
 

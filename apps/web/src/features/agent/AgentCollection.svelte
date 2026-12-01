@@ -23,12 +23,13 @@
   const visible = $derived(
     client.items
       // An app is on Home, and its agent is reached from its App info. One that cannot run is listed, so it can be put right.
-      .filter((item) => !(item.home && item.valid))
+      // A draft of an app is reached from where it is built.
+      .filter((item) => !(item.home && item.valid) && !item.draft)
       .filter((item) => `${item.name} ${item.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())),
   );
   const baseOptions = $derived([
     { value: "", label: "Only Default" },
-    ...client.items.filter((p) => !p.builtIn && p.valid).map((p) => ({ value: p.id, label: p.name })),
+    ...client.items.filter((p) => !p.builtIn && p.valid && !p.draft).map((p) => ({ value: p.id, label: p.name })),
   ]);
   const kind = (item: AgentSummary) =>
     item.builtIn ? "Base" : item.bundled ? "Bundled" : item.home ? "App" : item.folder ? "Project" : "";

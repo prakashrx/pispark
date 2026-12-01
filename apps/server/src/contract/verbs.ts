@@ -1,4 +1,5 @@
 import type { AgentDefinition } from "./agent-protocol.js";
+import type { Keys } from "./keys.js";
 
 /**
  * What a session says to PiSpark about the things it started: ten verbs, one per word of the
@@ -131,6 +132,8 @@ export const RESULT_CHANNEL = "pispark:result";
  */
 export const API_CHANNEL = "pispark:api";
 export type Verbs = ReturnType<typeof verbs>;
+/** What `API_CHANNEL` hands an extension: the ten verbs, and its agent's keys (`contract/keys.ts`). */
+export type Api = Verbs & { keys: Keys };
 /**
  * Emitted on a session's bus for whatever reaches the session, before its agent hears of it: an
  * answer, a raise or a note from something it started, or an ask or a tell from the session that

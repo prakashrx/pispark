@@ -15,10 +15,10 @@
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Screen from "../../shell/Screen.svelte";
   import { layout } from "../../shell/layout.svelte";
-  import SessionQuestions from "../workspace/SessionQuestions.svelte";
-  import SessionView from "../workspace/SessionView.svelte";
   import type { Session } from "../workspace/session.svelte";
   import { provideSession, useSessions } from "../workspace/session-client.svelte";
+  import AppBody from "./AppBody.svelte";
+  import { AppFrame } from "./app-frame.svelte";
 
   let {
     id,
@@ -41,32 +41,13 @@
   // svelte-ignore state_referenced_locally
   setContext("questions-docked", session?.id);
   const client = useSessions();
-  const agent = $derived(client.agents.items.find((each) => each.id === id));
-  // Until the agents are read, nothing says whether this is an app.
-  const unknown = $derived(!agent && !session && (client.agents.loading || !client.agents.items.length));
-  const name = $derived(agent?.name ?? session?.info?.agent.name ?? "App");
-  const home = $derived(agent?.home ?? session?.info?.agent.home);
+  const frame = new AppFrame(client, () => ({ id, asked, session, failed }));
+  const name = $derived(frame.name);
+  const pages = $derived(frame.pages);
+  const page = $derived(frame.page);
   const compact = $derived(layout.size === "compact");
-
-  const offers = $derived(session?.views ?? []);
-  const pages = $derived([...offers.filter((offer) => offer.key === home), ...offers.filter((offer) => offer.key !== home)]);
-  const page = $derived(pages.find((offer) => offer.key === asked) ?? pages.find((offer) => offer.key === home));
-  const pageHref = (key: string) => href({ name: "app", id, ...(key === home ? {} : { view: key }) });
+  const pageHref = (key: string) => href({ name: "app", id, ...(key === frame.home ? {} : { view: key }) });
   let bar = $state<HTMLElement>();
-
-  // Its session is loaded and no page came: a view may be offered a moment after, so the frame waits a little before saying so.
-  const settled = $derived(!!session && !session.opening);
-  let waited = $state(false);
-  $effect(() => {
-    if (!settled || page) return void (waited = false);
-    const timer = setTimeout(() => (waited = true), 3000);
-    return () => clearTimeout(timer);
-  });
-  const stopped = $derived(!!failed || (settled && (!!session!.error || !!session!.doc?.readOnly || waited)));
-  const stage = $derived(page ? "open" : !unknown && !agent?.home && !session ? "none" : stopped ? "failed" : "opening");
-
-  // What it raised with the person is answered in its session; the frame says so, and where.
-  const raised = $derived(session?.info?.raised);
 
   // Looking at the app reads it, as looking at a session does.
   let visible = $state(typeof document === "undefined" || document.visibilityState === "visible");
@@ -94,39 +75,7 @@
 {/snippet}
 
 <Screen title={name} {lead} flush scroll={false} bind:bar>
-  {#if page}
-    {#key page.key}<SessionView view={page} {bar} />{/key}
-  {:else if stage === "none"}
-    <div class="note">
-      <p class="note-title">There is no app here</p>
-      <p>It may have been removed, or it is no longer an app.</p>
-      <a class="ui-button" href={href({ name: "home" })}>Home</a>
-    </div>
-  {:else if stage === "failed"}
-    <div class="note" role="alert">
-      <p class="note-title">{name} did not open</p>
-      {#if session}
-        <p>Its screen could not be loaded. The reason is in its session.</p>
-        <a class="ui-button" href={href({ name: "session", id: session.id })}>Open its session</a>
-      {:else}
-        <p>{failed}</p>
-        <a class="ui-button" href={href({ name: "home" })}>Home</a>
-      {/if}
-    </div>
-  {:else}
-    <div class="note" role="status"><p>Opening {name}…</p></div>
-  {/if}
-  {#if session && stage !== "failed"}
-    <div class="asks">
-      <SessionQuestions />
-      {#if raised}
-        <p class="raised" role="status">
-          <span><strong>{name} needs you:</strong> {raised}</span>
-          <a class="link" href={href({ name: "session", id: session.id })}>Answer in its session</a>
-        </p>
-      {/if}
-    </div>
-  {/if}
+  <AppBody {frame} {session} {failed} {bar} />
   {#if compact && page && pages.length > 1}<div class="bottom">{@render tabs()}</div>{/if}
 </Screen>
 
@@ -171,47 +120,6 @@
     background: var(--muted);
     color: var(--foreground);
     font-weight: 600;
-  }
-  .note {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 1.5rem;
-    text-align: center;
-    color: var(--muted-foreground);
-    font-size: var(--text-md);
-  }
-  .note-title {
-    color: var(--foreground);
-    font-size: var(--text-lg);
-    font-weight: 600;
-  }
-  /* What the app asks sits at the foot of its frame, in the reading column. */
-  .asks {
-    flex-shrink: 0;
-    width: 100%;
-    max-width: 46rem;
-    margin: 0 auto;
-    padding: 0.5rem 1rem 0;
-  }
-  .asks:empty {
-    display: none;
-  }
-  .raised {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.25rem 1rem;
-    margin-bottom: 0.5rem;
-    padding: 0.625rem 0.875rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--card);
-    font-size: var(--text-sm);
   }
   /* Compact: the app's pages are a bar at the bottom, under the thumb. */
   .bottom {
