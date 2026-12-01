@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { RuntimeError } from "../src/core/runtime/errors.js";
@@ -174,7 +175,9 @@ test("an app's data is where its own folder is and how much is in it; a project 
     await writeFile(join(own, "state.json"), "12345");
     await writeFile(join(own, "stories", "one.md"), "1234567");
     assert.deepEqual(await f.runtime.appData("feed"), { folder: own, own: true, bytes: 12, files: 2 });
-    assert.deepEqual(await f.runtime.appData("desk"), { folder: await realpath(f.folder), own: false });
+    // A project app's data is its project folder, however that folder is written (on Windows a temporary folder may come in its short form).
+    const desk = await f.runtime.appData("desk");
+    assert.deepEqual({ ...desk, folder: realpathSync.native(desk.folder) }, { folder: realpathSync.native(f.folder), own: false });
     await assert.rejects(f.runtime.appData("plain"), (error) => error instanceof RuntimeError && error.code === "invalid-input");
     await assert.rejects(f.runtime.appData("missing"), (error) => error instanceof RuntimeError && error.code === "not-found");
   } finally {

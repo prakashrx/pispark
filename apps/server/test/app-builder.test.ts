@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -294,7 +294,8 @@ test("building makes a draft once and opens the conversation it is built in", as
     const row = f.row(first)!;
     assert.equal(row.agent.id, "maker");
     assert.equal(row.title, "Reading list");
-    assert.equal(row.folder.toLowerCase(), f.runtime.agents.dir({ agent: "reading-list-draft" }).toLowerCase());
+    // The same folder, however it is written (on Windows a temporary folder may come in its short form).
+    assert.equal(realpathSync.native(row.folder), realpathSync.native(f.runtime.agents.dir({ agent: "reading-list-draft" })));
     assert.equal(row.hasHistory, false, "no message was sent");
     // Where a draft is built is not offered as a place to start other work.
     assert.deepEqual(f.runtime.recentFolders(), []);
