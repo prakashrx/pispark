@@ -796,7 +796,8 @@ export class SessionRuntime {
     try {
       if (app !== undefined) {
         if (!validAgentId(app)) throw new RuntimeError("invalid-input");
-        const published = agents.find((agent) => agent.id === app && !agent.draft);
+        // Only an app of the person's own: one with a home view, not one that ships with PiSpark.
+        const published = agents.find((agent) => agent.id === app && !agent.draft && !!agent.home && !agent.bundled && !agent.builtIn);
         draft = agents.find((agent) => agent.draft === app);
         if (!draft && !published) throw new RuntimeError("not-found");
         draft ??= { id: this.agents.createDraft({ name: published!.name, app }).id, name: published!.name };
@@ -1224,6 +1225,7 @@ export class SessionRuntime {
     for (const each of [...children.map((child) => child.id), id]) {
       this.storage.remove(each);
       this.layered.delete(each);
+      this.problems.delete(each);
       this.schedules.forget(each);
       this.wakes.forget(each);
       this.processes.forget(each);

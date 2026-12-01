@@ -323,6 +323,9 @@ test("building makes a draft once and opens the conversation it is built in", as
 
     for (const [request, code] of [
       [{ builder: "maker", app: "nothing" }, "not-found"],
+      // Not an app, or one that ships with PiSpark: there is nothing to change.
+      [{ builder: "maker", app: "maker" }, "not-found"],
+      [{ builder: "maker", app: "agent-builder" }, "not-found"],
       [{ builder: "nobody", name: "X" }, "agent"],
       [{ builder: "maker" }, "invalid-input"],
       [{ builder: "maker", app: "feed", name: "Feed" }, "invalid-input"],
