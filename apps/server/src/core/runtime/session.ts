@@ -29,6 +29,8 @@ import { attachedImages, sentAttachmentNames, namingFiles, saveUpload } from "./
 import { ExtensionRevisions, type ExtensionChange } from "./extension-revisions.js";
 import { SessionRequests } from "./session-requests.js";
 import type { SetupChange } from "./setup-changes.js";
+import type { AppAnswer } from "../../contract/app.js";
+import type { KeysAnswer } from "../../contract/keys.js";
 import { EXTENSION_TOOL } from "./extension-tool.js";
 import { createSessionServices, resolveFolder } from "./configuration.js";
 import { providerUsageLimited, deadline, replyFailure, RuntimeError, runtimeError, unsupported } from "./errors.js";
@@ -74,6 +76,8 @@ export interface SessionSummary {
   title?: string;
   hasHistory?: boolean;
   status: SessionStatus | "unloaded";
+  /** Why it did not load the last time that was tried (`SessionInfo.problem`). */
+  problem?: string;
   interrupted: boolean;
   agent: SessionAgent;
   /** The agent changed since this session started; reload to apply. */
@@ -102,6 +106,10 @@ export interface SessionSummary {
   processes?: number;
   /** Open for reading only, and why. */
   readOnly?: ReadOnlyReason;
+  /** Its app agent's own session: the app itself. */
+  app?: true;
+  /** An app's badge: what its home view last showed. */
+  badge?: string;
 }
 export interface RunResult {
   outcome: "completed" | "cancelled" | "failed";
@@ -183,6 +191,10 @@ export interface SessionHost {
   requestSetup?(session: Session, change: SetupChange): boolean;
   /** What waits to change once the session is free. */
   pendingSetup?(id: string): PendingSetup | undefined;
+  /** A request about the keys of the session's agent (`contract/keys.ts`). */
+  keys?(session: Session, request: unknown): KeysAnswer;
+  /** How an app stands, opened and brought up to date first (`contract/app.ts`). */
+  app?(agent: string): Promise<AppAnswer>;
   /** The staged extension revision a reload will activate, or is activating. */
   extensionPending?(id: string): string | undefined;
   extensionCandidate?(id: string): ExtensionChange[] | undefined;
@@ -637,7 +649,10 @@ export class Session {
     const views = (this.views = new ExtensionViews(
       extensionPaths.map((path) => dirname(path)),
       {
-        changed: () => this.changed(),
+        changed: () => {
+          this.keepBadge(setup.home);
+          this.changed();
+        },
         failed: (message) => ui.failed(message),
         callTimeoutMs: host.callTimeout,
         points: host.points,
@@ -907,6 +922,18 @@ export class Session {
       null,
       2,
     );
+  }
+  /** The views it offers, and what its extensions reported as errors: the last five, each as one line. */
+  standing(): { views: { key: string; title: string }[]; errors: string[] } {
+    return {
+      views: (this.views?.view() ?? [])
+        .filter(({ point }) => point === "session.view")
+        .map(({ key, title }) => ({ key, title: title ?? key })),
+      errors: (this.ui?.view().notices ?? [])
+        .filter(({ kind }) => kind === "error")
+        .slice(-5)
+        .map(({ lines }) => lines.join(" ").slice(0, 500)),
+    };
   }
   /** The last run was cancelled or failed: what was asked for from inside it is not carried out. */
   get lastRunStopped(): boolean {
@@ -1211,6 +1238,31 @@ export class Session {
     this.host.storage.write(metadata);
     this.metadata = metadata;
     if (this.pi && !this.closed) this.pi.setSessionName(title);
+    this.changed();
+  }
+  /**
+   * An app's badge is its home view's. It is kept with the session's record whenever it changes,
+   * so the app's icon shows it with nothing running. While the home view is not offered (the
+   * session is loading, or its extension took the view away) the last one stays.
+   */
+  private keepBadge(home?: string): void {
+    if (!this.metadata.app || !home) return;
+    const view = this.views?.view().find((each) => each.point === "session.view" && each.key === home);
+    if (!view || view.badge === this.metadata.badge) return;
+    const { badge: _badge, ...rest } = this.metadata;
+    const metadata: SessionMetadata = view.badge ? { ...rest, badge: view.badge } : rest;
+    try {
+      this.host.storage.write(metadata);
+      this.metadata = metadata;
+    } catch {
+      /* The badge is not worth failing an extension's update for: the next change tries again. */
+    }
+  }
+  /** From now on this session is its app: the one the app's icon opens. */
+  becomeApp(): void {
+    const metadata: SessionMetadata = { ...this.metadata, app: true };
+    this.host.storage.write(metadata);
+    this.metadata = metadata;
     this.changed();
   }
   /** An empty, never-started session is named after its first message until the agent names it. */

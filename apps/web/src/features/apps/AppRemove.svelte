@@ -1,0 +1,66 @@
+<script lang="ts">
+  /**
+   * Remove an app: it leaves Home and stops running on its own. An app is an agent with a home
+   * view, so removing it takes that view off the agent and switches its routines off. Nothing is
+   * deleted: the agent, its sessions and everything in its folder are kept, the agent is listed
+   * under Agents again, and Undo puts the app back as it was.
+   */
+  import ConfirmDialog from "../../lib/ui/ConfirmDialog.svelte";
+  import { go } from "../../routes";
+  import { attention } from "../../shell/attention.svelte";
+  import { router } from "../../shell/router.svelte";
+  import { useSessions } from "../workspace/session-client.svelte";
+  import type { AgentSummary } from "../../../../server/src/contract/agent-protocol";
+
+  let { app, onclose }: { app: AgentSummary; onclose: () => void } = $props();
+  const client = useSessions();
+  let busy = $state(false);
+  const running = $derived(client.routines.routines.filter((routine) => routine.agent.id === app.id && routine.on));
+
+  async function remove() {
+    busy = true;
+    // Read now: once it is no longer an app, whoever asked may have nothing left to pass in.
+    const { id, name } = app;
+    const home = app.home!;
+    const stopped = [...running];
+    try {
+      const before = await client.agents.amend(id, (definition) => {
+        const { home: _home, ...rest } = definition;
+        return rest;
+      });
+      // It is an app because an agent it builds on is: there is nothing of its own to take off.
+      if (!before.home) {
+        attention.say(`${name} is an app because an agent it builds on is. Change that under Agents.`);
+        return;
+      }
+      for (const routine of stopped) await client.routines.set(routine, false);
+      await client.refresh();
+      if (router.route.name === "app" && router.route.id === id) go({ name: "home" });
+      attention.say(`Removed ${name} from Home`, {
+        label: "Undo",
+        run: () =>
+          void client.agents
+            .amend(id, (definition) => ({ ...definition, home }))
+            .then(async () => {
+              for (const routine of stopped) await client.routines.set(routine, true);
+              await client.refresh();
+            })
+            .catch(() => attention.say(`${name} could not be put back. Set its home view under Agents.`)),
+      });
+    } catch (error) {
+      attention.say(`${name} could not be removed. ${(error as Error).message}`);
+    } finally {
+      busy = false;
+      onclose();
+    }
+  }
+</script>
+
+<ConfirmDialog
+  title={`Remove ${app.name} from Home?`}
+  text={`${app.name} leaves Home${running.length ? " and stops running on its own" : ""}. Nothing is deleted: its agent and everything it saved are kept. It is listed under Agents, where you can make it an app again or delete it.`}
+  action="Remove from Home"
+  {busy}
+  onconfirm={() => void remove()}
+  oncancel={onclose}
+/>

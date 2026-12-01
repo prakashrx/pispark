@@ -26,7 +26,10 @@ test("a newer toast replaces the last; the nudge is apart and leaves after its o
   attention.say("second");
   expect(attention.toast?.text).toBe("second");
   attention.needsYou("s1", "Fix the test");
-  expect(attention.nudge).toEqual({ id: "s1", name: "Fix the test", agent: "Fix the test" });
+  expect(attention.nudge).toEqual({ id: "s1", name: "Fix the test", agent: "Fix the test", route: { name: "session", id: "s1" } });
+  // An app that needs you is opened as the app.
+  attention.needsYou("s2", "AI Feed", "AI Feed", "Refresh now?", { name: "app", id: "feed" });
+  expect(attention.nudge?.route).toEqual({ name: "app", id: "feed" });
   vi.advanceTimersByTime(6_000);
   expect(attention.toast).toBeUndefined();
   expect(attention.nudge).toBeDefined();

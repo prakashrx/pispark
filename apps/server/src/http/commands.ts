@@ -19,6 +19,14 @@ const entryId = Text(64);
 /** Every command a client may send: its type, and exactly the keys that type takes. */
 const CommandShape = Type.Union([
   exact({ commandId: Uuid, type: Type.Literal("create"), folder: Type.Optional(Text(4096)), model, agent: Type.Optional(Type.String()) }),
+  exact({ commandId: Uuid, type: Type.Literal("app"), agent: Type.String() }),
+  exact({
+    commandId: Uuid,
+    type: Type.Literal("build"),
+    builder: Type.String(),
+    app: Type.Optional(Type.String()),
+    name: Type.Optional(Text(80)),
+  }),
   exact({
     ...session,
     type: Type.Enum([
@@ -54,6 +62,9 @@ export function validCommand(value: unknown): Command {
   if (
     ("model" in c && c.model && !validChoice(c.model)) ||
     ("agent" in c && c.agent !== undefined && !validAgentId(c.agent)) ||
+    // An app to change, or the name of a new one: one of the two.
+    (c.type === "build" &&
+      (!validAgentId(c.builder) || (c.app === undefined) === (c.name === undefined) || (c.app !== undefined && !validAgentId(c.app)))) ||
     ("attachments" in c && c.attachments && !c.attachments.every(validAttachmentName)) ||
     // Changing nothing is not a change.
     (c.type === "configure" && !c.model && !c.thinking) ||
@@ -125,6 +136,7 @@ export class Commands {
       .catch((error) => {
         receipt.outcome = "failed";
         receipt.error = failure(error);
+        if (error instanceof RuntimeError && error.detail) receipt.detail = error.detail;
         // A refusal is the receipt's to tell; a command that broke is the log's too.
         if (!(error instanceof RuntimeError))
           this.logger.event(
@@ -155,6 +167,16 @@ export class Commands {
             ...(command.agent ? { agent: command.agent } : {}),
           })
         ).id;
+        break;
+      case "app":
+        receipt.sessionId = await runtime.appSession(command.agent);
+        break;
+      case "build":
+        receipt.sessionId = await runtime.buildSession({
+          builder: command.builder,
+          ...(command.app === undefined ? {} : { app: command.app }),
+          ...(command.name === undefined ? {} : { name: command.name }),
+        });
         break;
       case "open":
         await runtime.open(command.sessionId);
@@ -244,6 +266,7 @@ async function settleRun(
     receipt.state = "settled";
     receipt.outcome = "failed";
     receipt.error = failure(error);
+    if (error.detail) receipt.detail = error.detail;
     return;
   }
   Object.assign(receipt, await run.completion);

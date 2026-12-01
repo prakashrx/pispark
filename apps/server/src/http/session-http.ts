@@ -100,6 +100,8 @@ export class SessionHttp {
     this.files = new SessionFiles(runtime);
     this.workspace = new WorkspaceLive({
       sessions: () => [this.runtime.list(), this.runtime.archivedCount(), this.runtime.unreadableSessions],
+      // Which agents there are and what each is (an app, a draft): an app published or removed shows without a reload.
+      agents: () => this.runtime.agentsListed().map(({ id, name, home, draft, valid }) => [id, name, home, draft, valid]),
       schedules: () => this.runtime.listSchedules(),
       routines: () => this.runtime.listRoutines(),
       processes: () => this.runtime.runningProcesses(),
@@ -210,6 +212,8 @@ export class SessionHttp {
       const receipt = this.commands.receipt(path.split("/").at(-1)!);
       return sendJson(response, receipt ? 200 : 404, receipt ?? { error: "unknown-receipt" });
     }
+    const appData = /^\/api\/apps\/([a-z0-9-]+)\/data$/.exec(path);
+    if (appData && method === "GET" && plain) return sendJson(response, 200, await this.runtime.appData(appData[1]!));
     if (method === "GET" && path === "/api/catalog" && plain)
       return sendJson(response, 200, { home: homedir(), recentFolders: this.runtime.recentFolders() } satisfies Catalog);
     if (method === "GET" && path === "/api/sessions" && (plain || url.search === "?archived")) {

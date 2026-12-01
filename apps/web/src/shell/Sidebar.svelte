@@ -8,11 +8,11 @@
   import { untrack } from "svelte";
   import Icon from "../lib/ui/Icon.svelte";
   import StatusMark from "../lib/ui/StatusMark.svelte";
-  import AppEntry from "../features/workspace/AppEntry.svelte";
+  import AppIcons from "../features/apps/AppIcons.svelte";
   import SessionTree from "../features/workspace/SessionTree.svelte";
   import SessionRow from "../features/workspace/SessionRow.svelte";
   import { useSessions } from "../features/workspace/session-client.svelte";
-  import { dateGroups, sessionName, sessionState } from "../features/workspace/session-presentation";
+  import { dateGroups, sessionName, sessionRoute, sessionState, toldAbout } from "../features/workspace/session-presentation";
   import { go, href, type Route } from "../routes";
   import { layout } from "./layout.svelte";
   import { router } from "./router.svelte";
@@ -28,13 +28,15 @@
   const backend = $derived(
     ["Connected", "Live", "Unloaded"].includes(client.connection) ? "ok" : client.connection === "Disconnected" ? "offline" : "connecting",
   );
-  const apps = $derived(client.agents.items.filter((agent) => agent.valid && agent.home));
   // Most recently active first (L-07): a session you just replied to is at the top, whenever it started.
   const newestFirst = $derived([...client.sessions].sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)));
-  // A session another one started is listed under it (when that one is listed), and an app's
-  // sessions under the app.
+  // A session another one started is listed under it (when that one is listed). An app's own
+  // session is the app, and the other sessions of its agent are its work: App info lists them.
   const listed = $derived(new Set(client.sessions.map((session) => session.id)));
-  const roots = $derived(newestFirst.filter((session) => !session.agent?.home && !(session.parent && listed.has(session.parent))));
+  // A draft of an app is no row either: it is looked at where it is built.
+  const roots = $derived(
+    newestFirst.filter((session) => !session.agent?.home && !session.agent?.draft && !(session.parent && listed.has(session.parent))),
+  );
   $effect(() => {
     if (screen) client.phoneList.query = query;
   });
@@ -48,7 +50,7 @@
     if (openAt < 0) return;
     sessionsNav?.querySelector<HTMLElement>('a[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   });
-  const needsYou = $derived(newestFirst.filter((session) => sessionState(session) === "needs-you"));
+  const needsYou = $derived(toldAbout(newestFirst).filter((session) => sessionState(session) === "needs-you"));
   // What can run without you: schedules, routines switched on, kept sessions and processes.
   const background = $derived(
     client.schedules.schedules.length +
@@ -61,7 +63,7 @@
 
   function nextNeedingYou() {
     const session = needsYou[step++ % needsYou.length];
-    if (session) go({ name: "session", id: session.id });
+    if (session) go(sessionRoute(session));
   }
 </script>
 
@@ -111,14 +113,7 @@
       if (screen) client.phoneList.top = event.currentTarget.scrollTop;
     }}
   >
-    {#if apps.length && !needle}
-      <nav aria-label="Apps">
-        <p class="label">Apps</p>
-        <div class="space-y-px">
-          {#each apps as app (app.id)}<AppEntry {app} />{/each}
-        </div>
-      </nav>
-    {/if}
+    {#if screen && !needle}<AppIcons />{/if}
     <nav aria-label="Sessions" bind:this={sessionsNav}>
       {#if needle}
         <p class="label">Results</p>

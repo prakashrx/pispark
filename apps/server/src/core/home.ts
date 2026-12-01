@@ -10,6 +10,8 @@ export interface HomePaths {
   agents: string;
   /** `apps/<agent id>/`: the place of an app agent that has no folder of its own. */
   apps: string;
+  /** `keys/<agent id>.json`: what each agent's code keeps private, such as a sign-in's token. */
+  keys: string;
   providers: string;
   logs: string;
   /** PiSpark's own settings file. */
@@ -25,6 +27,7 @@ export function homePaths(root: string): HomePaths {
     sessions: join(base, "sessions"),
     agents: join(base, "agents"),
     apps: join(base, "apps"),
+    keys: join(base, "keys"),
     providers: join(base, "providers"),
     logs: join(base, "logs"),
     settings: join(base, "settings.json"),

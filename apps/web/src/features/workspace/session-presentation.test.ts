@@ -8,7 +8,9 @@ import {
   foremostState,
   parentState,
   goesByApp,
+  sessionRoute,
   sessionName,
+  toldAbout,
   sessionStarted,
   sessionState,
   sessionStatus,
@@ -39,6 +41,9 @@ test("an app's session goes by the app's name until it has a title of its own", 
   expect(goesByApp(app)).toBe(true);
   expect(sessionName(app)).toBe("Desk project");
   expect(goesByApp({ ...app, title: "Plan the release" })).toBe(false);
+  // An app's own session is opened as the app; any other session of its agent as a session.
+  expect(sessionRoute({ ...app, app: true })).toEqual({ name: "app", id: app.agent.id });
+  expect(sessionRoute(app)).toEqual({ name: "session", id: app.id });
   expect(sessionName({ ...app, title: "Plan the release" })).toBe("Plan the release");
   expect(goesByApp(session)).toBe(false);
 });
@@ -53,7 +58,8 @@ test("normal status is quiet and cancellation/agent errors remain distinct", () 
   // A question an extension asked comes first while the run waits on it.
   expect(sessionState({ status: "running", interrupted: false, waiting: true })).toBe("needs-you");
   expect(sessionStatus({ status: "running", interrupted: false, waiting: true })).toBe("Needs you");
-  expect(sessionStatus({ status: "idle", interrupted: false, waiting: true })).toBe("");
+  // Asked by an extension's own code, with no run under way: it needs you all the same.
+  expect(sessionStatus({ status: "idle", interrupted: false, waiting: true })).toBe("Needs you");
   expect(sessionStatus({ status: "idle", interrupted: false, queued: true })).toBe("Queued");
   // Of several, the one a person most needs to see: Needs you, then Failed.
   expect(foremostState(["", "working", "failed"])).toBe("failed");
@@ -145,4 +151,13 @@ test("every server error code is said in words; a code the web does not know say
   expect(commandError("owned")).toBe("That session is already open.");
   expect(commandError("toString")).toBe("The server could not do that (toString).");
   expect(commandError("brand-new")).toBe("The server could not do that (brand-new).");
+});
+
+test("a person is told about every session but a draft of an app and what the draft started", () => {
+  const agent = { id: "feed", name: "Feed", layered: false };
+  const row = (id: string, more: object = {}) => ({ id, agent, ...more });
+  const plain = [row("a"), row("b", { parent: "a" })];
+  expect(toldAbout(plain)).toBe(plain);
+  const all = [...plain, row("draft", { agent: { ...agent, id: "feed-next", draft: true as const } }), row("worker", { parent: "draft" })];
+  expect(toldAbout(all).map((session) => session.id)).toEqual(["a", "b"]);
 });

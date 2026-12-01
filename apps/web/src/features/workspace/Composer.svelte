@@ -31,7 +31,8 @@
           },
         ]
       : []),
-    ...sessions.agents.items.filter((p) => p.valid).map((p) => ({ value: p.id, label: p.name })),
+    // An app is opened, not talked to, and a draft of one is worked on where it is built.
+    ...sessions.agents.items.filter((p) => p.valid && !p.home && !p.draft).map((p) => ({ value: p.id, label: p.name })),
   ]);
   const models = $derived(sessions.providers.modelOptions);
   const defaultChoice = $derived(sessions.providers.catalog.defaultModel);

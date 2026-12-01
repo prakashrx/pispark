@@ -50,6 +50,7 @@ try {
     [
       ["default", false],
       ["agent-builder", true],
+      ["app-builder", true],
     ],
   );
   const saved = JSON.parse(await readFile(join(root, "agents", "default", "agent.json"), "utf8"));

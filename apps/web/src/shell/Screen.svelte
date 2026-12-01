@@ -21,6 +21,7 @@
     rename,
     renaming = $bindable(false),
     bar: own = $bindable(),
+    lead,
     actions,
     below,
     notices,
@@ -43,6 +44,8 @@
     renaming?: boolean;
     /** Where the content may put its own controls: in the top bar, in place of the title. */
     bar?: HTMLElement;
+    /** Shown in the top bar in place of the title (an app's mark, name and pages); the title still names the screen. */
+    lead?: Snippet;
     actions?: Snippet;
     /** A second row under the top bar (a session's view tabs on compact). */
     below?: Snippet;
@@ -90,7 +93,9 @@
       {:else if compact}
         <a class="tap" href={href(back)} aria-label="Back"><Icon name="back" class="h-5 w-5" /></a>
       {/if}
-      {#if hideTitle}<span class="grow"></span>
+      {#if lead}<h1 class="sr-only">{title}</h1>
+        <div class="lead">{@render lead()}</div>
+      {:else if hideTitle}<span class="grow"></span>
       {:else if rename && renaming}<div class="title editing">
           <InlineEdit
             value={title}
@@ -188,6 +193,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .lead {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-right: auto;
   }
   /* The content's own controls take the title's place; the title still names the screen to assistive technology. */
   .own {

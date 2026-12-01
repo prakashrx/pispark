@@ -8,7 +8,7 @@ import type { EventBus, InputEvent, PromptTemplate, ResourceLoader } from "@eare
 import type { Api, CredentialStore, Model, Provider } from "@earendil-works/pi-ai";
 import { compactionOverrides } from "./compaction.js";
 import { loadExplicitExtensions } from "./pi-boundary.js";
-import { RuntimeError, unsupported } from "./errors.js";
+import { loadProblem, RuntimeError, unsupported } from "./errors.js";
 import { guardModelDispatch, nativeModelRuntime, requireHealthyModels } from "./native-model-runtime.js";
 import { ProviderError } from "./provider-errors.js";
 import type { ProviderSettings } from "./provider-settings.js";
@@ -241,7 +241,11 @@ export async function createSessionServices(options: {
       loadedExtensions.extensions.slice(1).some((extension) => reserved.some((name) => extension.tools.has(name)))
     ) {
       loadedExtensions.runtime.invalidate("Resource loading failed");
-      throw new RuntimeError("extension");
+      const failed = loadedExtensions.errors[0];
+      throw new RuntimeError(
+        "extension",
+        failed ? loadProblem(failed.path, failed.error) : "An extension names a tool as one of PiSpark's own is named.",
+      );
     }
   } catch (error) {
     unbindViews();

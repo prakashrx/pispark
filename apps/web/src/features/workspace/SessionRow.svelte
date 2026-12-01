@@ -7,7 +7,7 @@
   import InlineEdit from "../../lib/ui/InlineEdit.svelte";
   import SessionMark from "./SessionMark.svelte";
   import { useSessions } from "./session-client.svelte";
-  import { canArchive, parentState, type SessionState } from "./session-presentation";
+  import { canArchive, parentState, sessionRoute, type SessionState } from "./session-presentation";
   import { sourcesOf, startedBy, summary } from "../started/work";
   import { DEFAULT_AGENT } from "../../../../server/src/contract/agent-protocol";
   import type { SessionInfo } from "../../../../server/src/contract/protocol";
@@ -50,7 +50,7 @@
         client.sessions.filter((each) => each.parent === session.id && each.ask),
       ),
   );
-  // An app's sessions are listed under the app, so its mark would only repeat it.
+  // A session of an app's agent is listed in the app's App info, where its mark would only repeat it.
   const agent = $derived(session.agent && session.agent.id !== DEFAULT_AGENT && !session.agent.home ? session.agent.name : undefined);
   let row = $state<HTMLElement>();
   /** The row's actions, opened by a long press or a right-click. */
@@ -98,7 +98,7 @@
       }}
     />
   {:else}<a
-      href={href({ name: "session", id: session.id })}
+      href={href(sessionRoute(session))}
       class="flex min-w-0 flex-1 items-center gap-2"
       data-session-link={session.id}
       aria-current={session.id === client.selected ? "page" : undefined}

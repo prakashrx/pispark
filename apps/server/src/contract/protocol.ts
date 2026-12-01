@@ -1,8 +1,8 @@
 import type { SessionAgent, ThinkingLevel } from "./agent-protocol.js";
 import type { DocOp, Json } from "./stream-ops.js";
 /** What a page's live stream (`GET /api/live`) says changed in the workspace; a client re-reads only those. */
-export type WorkspaceArea = "sessions" | "schedules" | "routines" | "processes" | "host";
-export const WORKSPACE_AREAS: readonly WorkspaceArea[] = ["sessions", "schedules", "routines", "processes", "host"];
+export type WorkspaceArea = "sessions" | "agents" | "schedules" | "routines" | "processes" | "host";
+export const WORKSPACE_AREAS: readonly WorkspaceArea[] = ["sessions", "agents", "schedules", "routines", "processes", "host"];
 export interface WorkspaceChange {
   type: "changed";
   areas: WorkspaceArea[];
@@ -81,6 +81,21 @@ export interface SessionInfo {
    * Its history is read from the transcript; no extension runs. Reloading tries again.
    */
   readOnly?: ReadOnlyReason;
+  /**
+   * Why it did not load the last time that was tried, when that can be said: the extension that
+   * did not load and the loader's own words (one line, at most 500 characters). Gone once it loads.
+   */
+  problem?: string;
+  /**
+   * An app's own session: the app itself, opened from its icon at `#/app/<agent>` and not listed
+   * as a session. An app has one (see the `app` command).
+   */
+  app?: true;
+  /**
+   * For an app's own session: the badge its home view last showed (a count, or one to eight
+   * characters), remembered while the app is not loaded.
+   */
+  badge?: string;
 }
 export type ReadOnlyReason = "model" | "agent" | "folder";
 /**
@@ -340,6 +355,19 @@ export interface HostSettings {
    */
   unattendedPaused: boolean;
 }
+/**
+ * `GET /api/apps/<agent>/data`: where an app keeps its data, on the computer that runs PiSpark. An
+ * app without a folder of its agent's has its own under the data folder, and for that one how much
+ * is in it (`more` when it holds more files than were counted). A project app works in its
+ * project's folder, which is not the app's to measure.
+ */
+export interface AppData {
+  folder: string;
+  own: boolean;
+  bytes?: number;
+  files?: number;
+  more?: true;
+}
 /** Starting points for the New session folder picker. Any existing folder on the host is allowed. */
 export interface Catalog {
   home: string;
@@ -357,6 +385,19 @@ export type Command = { commandId: string } & (
       /** Agent ID; Default when omitted. */
       agent?: string;
     }
+  /**
+   * An app's own session (an app is an agent with a home view): the receipt names it. The server
+   * chooses it, making one in the app's own place the first time, so every device opens the same one.
+   */
+  | { type: "app"; agent: string }
+  /**
+   * The conversation an app is built in: a session of the agent `builder` that works in the
+   * folder of the app's draft (an agent with `draft` in its agent.json). The receipt names it.
+   * `app`: the app to change; its draft is made, empty, when there is none. `name` instead: a
+   * new app of that name, which begins as a draft. The newest such session is the one, or a new
+   * one with no first message. What goes in a draft is the builder's own work.
+   */
+  | { type: "build"; builder: string; app?: string; name?: string }
   | { type: "open" | "cancel" | "stop" | "archive" | "restore" | "delete" | "compact"; sessionId: string }
   /** A new session from this one's history: all of it, or up to and including `entryId`. */
   | { type: "fork"; sessionId: string; entryId?: string }
@@ -424,6 +465,8 @@ export interface Receipt {
   state: "accepted" | "settled";
   outcome?: "completed" | "cancelled" | "failed" | "queued" | "handled";
   error?: string;
+  /** Why, where the failure can say it in words safe to show: the extension that did not load (`SessionInfo.problem`). */
+  detail?: string;
 }
 /** `POST /api/sessions/:id/calls`: an extension component's `host.call(name, data)` to a function of its own placement. */
 export interface CallRequest {

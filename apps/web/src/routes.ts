@@ -24,6 +24,11 @@ export type Route =
    * screen of its own on compact.
    */
   | { name: "session"; id: string; panel?: DetailsView; view?: string }
+  /**
+   * An app (an agent with a home view), as itself: its own session's views are its pages. Without
+   * `view`, its home page. `info`: App info, the page about the app, outside it.
+   */
+  | { name: "app"; id: string; view?: string; info?: true }
   | { name: "archived" }
   /** Without an id, the list of agents; with one, that agent's editor. */
   | { name: "agents"; id?: string }
@@ -51,6 +56,10 @@ export function parseRoute(hash: string): Route {
       if (third === "view" && fourth) return { name: "session", id: second, view: fourth };
       if (third !== "details") return { name: "session", id: second };
       return { name: "session", id: second, panel: isView(fourth) ? fourth : "details" };
+    case "app":
+      if (!second) return { name: "home" };
+      if (third === "info") return { name: "app", id: second, info: true };
+      return third === "view" && fourth ? { name: "app", id: second, view: fourth } : { name: "app", id: second };
     case "settings":
       if (second && Object.hasOwn(renamed, second)) return { name: "settings", section: renamed[second]! };
       return isSection(second) ? { name: "settings", section: second } : { name: "settings" };
@@ -70,6 +79,11 @@ export function href(route: Route): string {
       if (!route.panel) return session;
       return route.panel === "details" ? `${session}/details` : `${session}/details/${route.panel}`;
     }
+    case "app": {
+      const app = `#/app/${encodeURIComponent(route.id)}`;
+      if (route.info) return `${app}/info`;
+      return route.view ? `${app}/view/${encodeURIComponent(route.view)}` : app;
+    }
     case "settings":
       return route.section ? `#/settings/${route.section}` : "#/settings";
     case "agents":
@@ -84,7 +98,7 @@ export function go(route: Route) {
   window.location.hash = href(route).slice(1);
 }
 
-/** The tab's title for a route; a session's own name is added by the session screen. */
+/** The tab's title for a route; a session's own name, and an app's, are added by the shell. */
 export function routeTitle(route: Route): string {
   switch (route.name) {
     case "home":
@@ -92,6 +106,8 @@ export function routeTitle(route: Route): string {
       return "New session";
     case "session":
       return "Session";
+    case "app":
+      return route.info ? "App info" : "App";
     case "archived":
       return "Archived";
     case "agents":

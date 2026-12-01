@@ -1,7 +1,18 @@
 import { join } from "node:path";
 import type { EventBus } from "@earendil-works/pi-coding-agent";
 import { HOLD_CHANNEL, type HoldRequest } from "../../contract/protocol.js";
-import { API_CHANNEL, RESULT_CHANNEL, VERB_CHANNEL, verbs, type Answer, type Verb, type VerbMessage } from "../../contract/verbs.js";
+import { APP_CHANNEL, app, type AppMessage } from "../../contract/app.js";
+import { KEYS_CHANNEL, keys, type KeysMessage } from "../../contract/keys.js";
+import {
+  API_CHANNEL,
+  RESULT_CHANNEL,
+  VERB_CHANNEL,
+  verbs,
+  type Answer,
+  type Api,
+  type Verb,
+  type VerbMessage,
+} from "../../contract/verbs.js";
 import { describeSchedule, parseCron } from "../../contract/cron.js";
 import { validItemName } from "../agents/format.js";
 import type { ExtensionUI } from "../extensions/extension-ui.js";
@@ -43,8 +54,10 @@ export class SessionRequests {
   bind(bus: EventBus, development: boolean): () => void {
     const off = [
       bus.on(VERB_CHANNEL, (message) => this.verb(message)),
-      // An extension asks for the verbs as functions: the same messages, sent for it.
-      bus.on(API_CHANNEL, (take) => typeof take === "function" && take(verbs(bus))),
+      // An extension asks for the verbs and its agent's keys as functions: the same messages, sent for it.
+      bus.on(API_CHANNEL, (take) => typeof take === "function" && take({ ...verbs(bus), keys: keys(bus), app: app(bus) } satisfies Api)),
+      bus.on(KEYS_CHANNEL, (message) => this.keys(message)),
+      bus.on(APP_CHANNEL, (message) => this.app(message)),
       ...(development ? [bus.on(EXTENSION_CHANNEL, (message) => void this.extension(message))] : []),
       bus.on(HOLD_CHANNEL, (message) => this.hold(message)),
       bus.on(RESULT_CHANNEL, (message) => {
@@ -53,6 +66,26 @@ export class SessionRequests {
       }),
     ];
     return () => off.forEach((each) => each());
+  }
+
+  /** An extension reads or writes its agent's keys (`KEYS_CHANNEL`). */
+  private keys(value: unknown): void {
+    const message = value as KeysMessage | undefined;
+    if (!message || typeof message !== "object" || typeof message.reply !== "function") return;
+    message.taken = true;
+    message.reply(this.host.keys?.(this.session, message.request) ?? { ok: false, text: "The keys are not available here." });
+  }
+
+  /** An extension asks how an app stands (`APP_CHANNEL`). */
+  private app(value: unknown): void {
+    const message = value as AppMessage | undefined;
+    if (!message || typeof message !== "object" || typeof message.reply !== "function") return;
+    message.taken = true;
+    const agent = (message.request as { agent?: unknown } | undefined)?.agent;
+    const asked = typeof agent === "string" ? this.host.app?.(agent) : undefined;
+    void (asked ?? Promise.resolve({ ok: false, text: "Name the app's agent by its id." }))
+      .catch((error: unknown) => ({ ok: false, text: `That did not work (${runtimeError(error, "execution").code}).` }))
+      .then((answer) => message.reply(answer));
   }
 
   /** An extension asks to keep this session loaded, or lets go (`HOLD_CHANNEL`). */

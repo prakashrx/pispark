@@ -4,12 +4,13 @@ import { sessionTitle } from "../../contract/session-title.js";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { constants, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { copyFile } from "node:fs/promises";
+import { copyFile, readdir, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Provider } from "@earendil-works/pi-ai";
-import type { HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
+import type { AppData, HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
 import type { SessionAgent, AgentSummary, AgentTarget } from "../../contract/agent-protocol.js";
+import type { AppAnswer } from "../../contract/app.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { silentLogger, type SafeLogger } from "../logger.js";
 import { homePaths } from "../home.js";
@@ -55,6 +56,7 @@ import { Arrivals } from "./arrivals.js";
 import { scheduleKind, Started } from "./started.js";
 import { Holds } from "./holds.js";
 import { Runs } from "./runs.js";
+import { KeyStore } from "./keys.js";
 import { SessionProcesses } from "./session-processes.js";
 
 /**
@@ -62,6 +64,25 @@ import { SessionProcesses } from "./session-processes.js";
  * and when idle ones unload. Each loaded session is a `Session`, which owns its Pi session and lifecycle.
  * No HTTP, browser lifetime, terminal configuration or replay of interrupted tools.
  */
+
+/** How many files of an app's own folder are counted for its size. */
+const APP_DATA_FILES = 5000;
+/** How long an app is waited for when an extension asks how it stands. */
+const APP_CHECK_MS = 30_000;
+/** Whether a path is this folder, as the file system has it. */
+function sameFolder(folder: string): (other: string) => boolean {
+  const real = (path: string) => {
+    let found = path;
+    try {
+      found = realpathSync.native(path);
+    } catch {
+      /* Gone: compared as written. */
+    }
+    return process.platform === "win32" ? found.toLowerCase() : found;
+  };
+  const wanted = real(folder);
+  return (other) => real(other) === wanted;
+}
 
 export class SessionRuntime {
   readonly agents: AgentStore;
@@ -92,6 +113,7 @@ export class SessionRuntime {
     return () => this.touchedListeners.delete(listener);
   }
   private readonly appsDir: string;
+  private readonly keyStore: KeyStore;
   private readonly layered = new Map<string, boolean>();
   /** Delivery of every wake (whatever asks a session to work besides the person), and Pause all. */
   private readonly wakes: Wakes;
@@ -140,11 +162,22 @@ export class SessionRuntime {
       logger,
       configuration.bundledResources,
     );
-    this.unwatchAgents = this.agents.onChange(() => {
-      this.known = undefined;
-      this.layered.clear();
-      this.checkSetups();
-    });
+    this.keyStore = new KeyStore(paths.keys);
+    const unwatch = [
+      this.agents.onChange(() => {
+        this.known = undefined;
+        this.layered.clear();
+        this.checkSetups();
+        // Whoever lists the agents hears of it.
+        for (const listener of this.touchedListeners) listener();
+      }),
+      // A removed agent's keys go with it. A draft has none of its own: its app's stay, unless the app never came to be.
+      this.agents.onRemove((id, draft) => {
+        this.keyStore.remove(id);
+        if (draft && !this.agents.exists({ agent: draft })) this.keyStore.remove(draft);
+      }),
+    ];
+    this.unwatchAgents = () => unwatch.forEach((each) => each());
     const access: SessionAccess = {
       storage: this.storage,
       agents: this.agents,
@@ -218,6 +251,12 @@ export class SessionRuntime {
         return true;
       },
       pendingSetup: (id) => this.setup.view(id),
+      // A draft uses the keys of the app it is a draft of.
+      keys: (session, request) => {
+        const agent = session.metadata.agent;
+        return this.keyStore.answer(this.agentsKnown().get(agent)?.draft ?? agent, request);
+      },
+      app: (agent) => this.appStanding(agent),
       freed: (session) => this.freedSession(session),
       touched: () => {
         for (const listener of this.touchedListeners) listener();
@@ -365,7 +404,10 @@ export class SessionRuntime {
   get unreadableSessions(): number {
     return this.storage.unreadable;
   }
-  /** Recent distinct working folders, newest first, for the New session folder picker. An app's own folder is its own. */
+  /**
+   * Recent distinct working folders, newest first, for the New session folder picker. An app's own
+   * folder is its own, and a draft's folder is where it is built, not a place to start other work.
+   */
   recentFolders(limit = 8): string[] {
     const folders: string[] = [];
     let apps = this.appsDir;
@@ -374,8 +416,11 @@ export class SessionRuntime {
     } catch {
       /* No app has a folder yet. */
     }
+    const drafts = [...this.agentsKnown().values()]
+      .filter((agent) => agent.draft)
+      .map((agent) => sameFolder(this.agents.dir({ agent: agent.id })));
     for (const session of this.storage.list().sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
-      if (session.cwd && !folders.includes(session.cwd) && !isInside(apps, session.cwd)) {
+      if (session.cwd && !folders.includes(session.cwd) && !isInside(apps, session.cwd) && !drafts.some((same) => same(session.cwd))) {
         folders.push(session.cwd);
         if (folders.length >= limit) break;
       }
@@ -384,12 +429,13 @@ export class SessionRuntime {
   private summary(metadata: SessionMetadata, session?: Session): SessionSummary {
     let layered = this.layered.get(metadata.id);
     if (layered === undefined) this.layered.set(metadata.id, (layered = this.agents.exists({ session: metadata.id })));
-    const known = (this.known ??= new Map(listAgents(this.agents).map((p) => [p.id, p]))).get(metadata.agent);
+    const known = this.agentsKnown().get(metadata.agent);
     const agent: SessionAgent = {
       id: metadata.agent,
       name: known?.name ?? metadata.agent,
       layered,
       ...(known?.home ? { home: known.home } : {}),
+      ...(known?.draft ? { draft: true as const } : {}),
     };
     const lastActivity = this.storage.lastActivity(metadata);
     const processes = this.processes?.runningIn(metadata.id);
@@ -422,12 +468,29 @@ export class SessionRuntime {
       ...(metadata.held ? { held: { ...metadata.held } } : {}),
       ...(processes ? { processes } : {}),
       ...(session?.readOnly ? { readOnly: session.readOnly } : {}),
+      ...(!session && this.problems.has(metadata.id) ? { problem: this.problems.get(metadata.id)! } : {}),
+      // Only while its agent is an app: an agent that stopped being one has ordinary sessions.
+      ...(metadata.app && known?.home ? { app: true as const, ...(metadata.badge ? { badge: metadata.badge } : {}) } : {}),
     };
   }
   private target(metadata: SessionMetadata): AgentTarget {
     return targetOf(this.agents, metadata);
   }
-  /** After any agent edit, flag open sessions whose resolved setup no longer matches. */
+  /** Every agent as the list has it, read once and again after an agent change. */
+  agentsListed(): AgentSummary[] {
+    return [...this.agentsKnown().values()];
+  }
+  /** Every agent as the list has it, by id; read once, and again after an agent change. */
+  private agentsKnown(): Map<string, AgentSummary> {
+    return (this.known ??= new Map(listAgents(this.agents).map((agent) => [agent.id, agent])));
+  }
+  /**
+   * After any agent edit, flag open sessions whose resolved setup no longer matches. An app's own
+   * session has no conversation where a person would be offered the reload, so it reloads itself,
+   * once it is at rest: an app shows its new version, and a draft what was just changed. A change
+   * that does not load leaves it unloaded, so it is opened again at the next change, which may be
+   * the one that does.
+   */
   private checkSetups(): void {
     for (const session of this.live.values()) {
       let fingerprint = "";
@@ -437,8 +500,19 @@ export class SessionRuntime {
         /* An unresolvable agent counts as changed. */
       }
       session.checkSetup(fingerprint);
+      if (!session.metadata.app || session.stopping) continue;
+      if (fingerprint === session.metadata.setup) this.selfReloaded.delete(session.id);
+      else if (fingerprint && this.host.requestSetup?.(session, { reload: true })) this.selfReloaded.add(session.id);
     }
+    for (const id of this.selfReloaded)
+      if (!this.live.has(id))
+        void this.open(id).catch((error: unknown) => {
+          // Put away or gone meanwhile: nothing to bring back. Anything else is tried again at the next change.
+          if (runtimeError(error, "execution").code === "not-found") this.selfReloaded.delete(id);
+        });
   }
+  /** Apps' own sessions that reloaded themselves for a change (see `checkSetups`). */
+  private readonly selfReloaded = new Set<string>();
   /** A session keeps its model. A new session: the choice made when starting it, else the agent's, else the default. */
   private async model(metadata: SessionMetadata, setup: Setup) {
     if (this.configuration.fixedModel) {
@@ -490,8 +564,23 @@ export class SessionRuntime {
   private load(metadata: SessionMetadata, reopening: boolean, reloading = false): Promise<SessionDoc> {
     const session = new Session(this.host, metadata, reopening, reloading);
     this.live.set(metadata.id, session); // Reserve the session before any async setup.
-    return session.load();
+    return session.load().then(
+      (doc) => {
+        this.problems.delete(metadata.id);
+        return doc;
+      },
+      (error: unknown) => {
+        const detail = error instanceof RuntimeError ? error.detail : undefined;
+        if (detail) this.problems.set(metadata.id, detail.slice(0, 500));
+        else this.problems.delete(metadata.id);
+        // Its row says why: whoever lists the sessions hears of it.
+        this.host.touched?.();
+        throw error;
+      },
+    );
   }
+  /** Why a session did not load the last time that was tried, where the reason can be said (`SessionInfo.problem`). */
+  private readonly problems = new Map<string, string>();
   /**
    * A new session in the folder given, or in its agent's own place: a project agent's folder,
    * or an app agent's folder under the data root.
@@ -555,6 +644,211 @@ export class SessionRuntime {
       if (request.layer) this.storage.discardUnpublished(id);
       throw error;
     }
+  }
+  private readonly appSessions = new Map<string, Promise<string>>();
+  /**
+   * An app's own session: the one its icon opens. An app has one, and it is decided here, so two
+   * devices opening the app at once get the same one. With none yet, it is the newest session a
+   * person started with the app, or a new one in the app's own place.
+   */
+  appSession(agent: string): Promise<string> {
+    if (!validAgentId(agent)) throw new RuntimeError("invalid-input");
+    let finding = this.appSessions.get(agent);
+    if (!finding) {
+      finding = this.findAppSession(agent).finally(() => this.appSessions.delete(agent));
+      this.appSessions.set(agent, finding);
+    }
+    return finding;
+  }
+  private async findAppSession(agent: string): Promise<string> {
+    this.admit();
+    if (!this.agents.exists({ agent })) throw new RuntimeError("agent");
+    let home: string | undefined;
+    try {
+      home = bindingOf(this.agents, { agent }).home;
+    } catch {
+      throw new RuntimeError("agent");
+    }
+    // Only an app has one: an agent with a home view.
+    if (!home) throw new RuntimeError("invalid-input");
+    const sessions = this.storage
+      .list()
+      .filter((metadata) => metadata.agent === agent && !metadata.archived)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const own = sessions.find((metadata) => metadata.app);
+    if (own) return own.id;
+    // From before an app had one session: the newest a person started. What the app started itself is its work.
+    const earlier = sessions.find((metadata) => !metadata.parent && !metadata.forkOf && !metadata.schedule);
+    if (!earlier) return (await this.createSession({ agent }, { app: true })).id;
+    const live = this.live.get(earlier.id);
+    if (live) live.becomeApp();
+    else this.storage.write({ ...earlier, app: true });
+    return earlier.id;
+  }
+  /**
+   * How an app stands (`contract/app.ts`): its own session, opened as its icon opens it and
+   * brought up to date with its agent's files. Answers when it has loaded or has not; a session
+   * that works is waited for, since it reloads once it is at rest.
+   */
+  async appStanding(agent: string): Promise<AppAnswer> {
+    let id: string;
+    try {
+      id = await this.appSession(agent);
+    } catch (error) {
+      const { code, detail } = runtimeError(error, "execution");
+      // An app whose first load fails has no session yet to say why on.
+      if (detail) return { ok: false, problem: detail, text: `It did not load. ${detail}` };
+      return {
+        ok: false,
+        text:
+          code === "invalid-input"
+            ? 'That agent is not an app yet: its agent.json names no home view ("home": the key of a session.view one of its extensions offers).'
+            : code === "agent"
+              ? "There is no such agent, or its agent.json cannot be read."
+              : `It could not be opened (${code}).`,
+      };
+    }
+    const failed = (code: string): AppAnswer => {
+      const problem = this.problems.get(id);
+      return {
+        ok: false,
+        session: id,
+        text: problem ? `It did not load. ${problem}` : `It did not load (${code}).`,
+        ...(problem ? { problem } : {}),
+      };
+    };
+    const until = Date.now() + APP_CHECK_MS;
+    // A view may be offered a moment after its session loads.
+    let waited = 0;
+    while (Date.now() < until) {
+      const session = this.live.get(id);
+      try {
+        if (!session) await this.open(id);
+        else if (session.stopping) await session.stopping.catch(() => {});
+        else if (session.loading) await session.loading.catch(() => {});
+        else {
+          const fingerprint = resolveSetup(this.agents, this.target(session.metadata)).fingerprint;
+          if (fingerprint === session.metadata.setup) {
+            if (session.readOnly)
+              return {
+                ok: false,
+                session: id,
+                text: `It is open for reading only (its ${session.readOnly} cannot be used), so its code does not run.`,
+              };
+            const { views, errors } = session.standing();
+            const home = bindingOf(this.agents, { agent }).home;
+            const pages = [...views.filter((view) => view.key === home), ...views.filter((view) => view.key !== home)];
+            if (!pages.some((view) => view.key === home) && waited++ < 30) {
+              await new Promise((resolve) => setTimeout(resolve, 100));
+              continue;
+            }
+            if (!pages.some((view) => view.key === home))
+              return {
+                ok: false,
+                session: id,
+                pages,
+                errors,
+                text: `It loaded, but nothing offers its home view "${home}": no extension emitted a session.view with that key.${errors.length ? ` Its code reported: ${errors.join(" | ")}` : ""}`,
+              };
+            return {
+              ok: true,
+              session: id,
+              pages,
+              errors,
+              text: `It loaded. Pages: ${pages.map((page) => page.title).join(", ")}.${errors.length ? ` Its code reported: ${errors.join(" | ")}` : ""}`,
+            };
+          }
+          // Changed since it loaded: reload it now if it is at rest, else once it is.
+          if (session.settled) await this.reload(id);
+          else {
+            this.host.requestSetup?.(session, { reload: true });
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+        }
+      } catch (error) {
+        const code = runtimeError(error, "execution").code;
+        // Another opening or a reload got there first: look again.
+        if (code !== "owned" && code !== "busy") return failed(code);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+    return { ok: false, session: id, text: "It is still busy. Ask again in a moment." };
+  }
+  /** Builds are answered one at a time, so a draft is made once however many ask at once. */
+  private building: Promise<unknown> = Promise.resolve();
+  /**
+   * The conversation an app is built in (the `build` command): a session of `builder` working in
+   * the folder of the app's draft. The draft is found by its mark, or made empty: of the app
+   * named, or of a new app with the name given. The newest such session a person started is the
+   * one; with none, a new one, with no first message.
+   */
+  buildSession(request: { builder: string; app?: string; name?: string }): Promise<string> {
+    const found = this.building.then(() => this.findBuildSession(request));
+    this.building = found.catch(() => {});
+    return found;
+  }
+  private async findBuildSession({ builder, app, name }: { builder: string; app?: string; name?: string }): Promise<string> {
+    this.admit();
+    if (!validAgentId(builder) || (app === undefined) === (name === undefined)) throw new RuntimeError("invalid-input");
+    if (!this.agents.exists({ agent: builder })) throw new RuntimeError("agent");
+    const agents = listAgents(this.agents);
+    let draft: { id: string; name: string } | undefined;
+    try {
+      if (app !== undefined) {
+        if (!validAgentId(app)) throw new RuntimeError("invalid-input");
+        // Only an app of the person's own: one with a home view, not one that ships with PiSpark.
+        const published = agents.find((agent) => agent.id === app && !agent.draft && !!agent.home && !agent.bundled && !agent.builtIn);
+        draft = agents.find((agent) => agent.draft === app);
+        if (!draft && !published) throw new RuntimeError("not-found");
+        draft ??= { id: this.agents.createDraft({ name: published!.name, app }).id, name: published!.name };
+      } else {
+        const title = name!.trim();
+        if (!title) throw new RuntimeError("invalid-input");
+        draft = { id: this.agents.createDraft({ name: title }).id, name: title };
+      }
+    } catch (error) {
+      throw runtimeError(error, "invalid-input");
+    }
+    const folder = this.agents.dir({ agent: draft.id });
+    const same = sameFolder(folder);
+    const earlier = this.storage
+      .list()
+      .filter((metadata) => metadata.agent === builder && !metadata.archived && !metadata.parent && !metadata.forkOf && !metadata.schedule)
+      .filter((metadata) => same(metadata.cwd))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    return earlier?.id ?? (await this.createSession({ agent: builder, folder }, { title: draft.name })).id;
+  }
+  /** Where an app keeps its data and, for its own folder under the data root, how much is in it. */
+  async appData(agent: string): Promise<AppData> {
+    if (!validAgentId(agent)) throw new RuntimeError("invalid-input");
+    if (!this.agents.exists({ agent })) throw new RuntimeError("not-found");
+    let bound: ReturnType<typeof bindingOf>;
+    try {
+      bound = bindingOf(this.agents, { agent });
+    } catch {
+      throw new RuntimeError("agent");
+    }
+    if (!bound.home) throw new RuntimeError("invalid-input");
+    if (bound.folder) return { folder: bound.folder, own: false };
+    const folder = join(this.appsDir, agent);
+    // Counted as far as a glance needs: a folder with more than this says so.
+    let bytes = 0;
+    let files = 0;
+    const dirs = [folder];
+    while (dirs.length && files < APP_DATA_FILES) {
+      const dir = dirs.pop()!;
+      for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        if (entry.isDirectory()) dirs.push(join(dir, entry.name));
+        else if (entry.isFile() && files < APP_DATA_FILES) {
+          bytes += await stat(join(dir, entry.name)).then(
+            (found) => found.size,
+            () => 0,
+          );
+          files++;
+        }
+      }
+    }
+    return { folder, own: true, bytes, files, ...(dirs.length || files >= APP_DATA_FILES ? { more: true as const } : {}) };
   }
   private appFolder(agent: string): string {
     const dir = join(this.appsDir, agent);
@@ -797,7 +1091,8 @@ export class SessionRuntime {
       if (this.live.has(each)) await this.stop(each);
       const metadata = this.storage.read(each);
       if (metadata.queued !== undefined || this.live.has(each)) throw new RuntimeError("busy");
-      const { held: _held, ...kept } = metadata;
+      // Put away, an app's own session is no longer the app: opening the app makes a new one.
+      const { held: _held, app: _app, badge: _badge, ...kept } = metadata;
       this.storage.write({ ...kept, archived: true });
       this.processes.stopSession(each);
     }
@@ -930,6 +1225,7 @@ export class SessionRuntime {
     for (const each of [...children.map((child) => child.id), id]) {
       this.storage.remove(each);
       this.layered.delete(each);
+      this.problems.delete(each);
       this.schedules.forget(each);
       this.wakes.forget(each);
       this.processes.forget(each);

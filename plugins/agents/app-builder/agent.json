@@ -1,0 +1,23 @@
+{
+  "name": "App Builder",
+  "description": "Builds an app with you: describe it, watch it take shape beside the conversation, and publish it when you like it.",
+  "base": [
+    "agent-builder"
+  ],
+  "on": [
+    "tool:bash",
+    "tool:powershell"
+  ],
+  "resources": {
+    "instructions": [
+      "local:app-builder"
+    ],
+    "skills": [
+      "local:building-apps"
+    ],
+    "extensions": [
+      "local:app-builder",
+      "bundled:browser"
+    ]
+  }
+}

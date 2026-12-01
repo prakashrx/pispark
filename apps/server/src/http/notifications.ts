@@ -136,37 +136,41 @@ export class Notifications {
     for (const session of sessions) {
       const before = previous.get(session.id);
       if (!before) continue;
+      // A draft of an app tells nobody anything, and neither does what it started: it is looked at where it is built.
+      if (session.agent.draft || byId.get(session.parent ?? "")?.agent.draft) continue;
       // A session another one started never notifies on its own: its parent's rows say how it goes.
       // When a question in it reaches the person, that is named after its parent.
       const child = !!session.ask && !session.schedule;
-      const name = ((child && byId.get(session.parent ?? "")) || session).title ?? "A session";
+      // An app's own session is the app: it goes by the app's name, and tapping opens the app.
+      const name = session.app ? session.agent.name : (((child && byId.get(session.parent ?? "")) || session).title ?? "A session");
       const ran = ["running", "cancelling", "queued"].includes(before.status);
       if (!before.waiting && session.waiting)
-        void this.tell("needs-you", session.id, name, session.question ? `Needs you: ${session.question}` : "Needs you");
-      else if (!before.raised && session.raised) void this.tell("needs-you", session.id, name, `Needs you: ${session.raised}`);
+        void this.tell("needs-you", session, name, session.question ? `Needs you: ${session.question}` : "Needs you");
+      else if (!before.raised && session.raised) void this.tell("needs-you", session, name, `Needs you: ${session.raised}`);
       else if (child) continue;
       else if (ran && session.status === "error")
         void this.tell(
           session.schedule ? "schedule-failed" : "failed",
-          session.id,
+          session,
           name,
           session.schedule ? "A scheduled run failed" : "The run failed",
         );
       else if (ran && session.status === "idle" && before.workingSince && this.now() - Date.parse(before.workingSince) >= LONG_RUN_MS)
         void this.tell(
           "finished",
-          session.id,
+          session,
           name,
           `Finished after ${Math.round((this.now() - Date.parse(before.workingSince)) / 60_000)} min`,
         );
     }
   }
 
-  private async tell(event: NotifyEvent, sessionId: string, title: string, body: string): Promise<void> {
+  private async tell(event: NotifyEvent, session: SessionInfo, title: string, body: string): Promise<void> {
+    const url = session.app ? `/#/app/${encodeURIComponent(session.agent.id)}` : `/#/s/${session.id}`;
     const to = this.subscriptions.filter((each) => each.events.includes(event) && !this.inView(each.device));
     await Promise.all(
       to.map(async ({ endpoint, device }) => {
-        this.queue(endpoint, { title, body, url: `/#/s/${sessionId}`, tag: `${sessionId}:${event}` });
+        this.queue(endpoint, { title, body, url, tag: `${session.id}:${event}` });
         if ((await this.keys.send(endpoint, this.fetcher)) === "gone") this.unsubscribe(device, endpoint);
       }),
     );

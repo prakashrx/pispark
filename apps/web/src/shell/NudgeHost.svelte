@@ -35,7 +35,7 @@
             {nudge.question ?? "Needs you"}
           </span>
         </span>
-        <a class="open" href={href({ name: "session", id: nudge.id })} onclick={() => attention.dismissNudge()}>Open</a>
+        <a class="open" href={href(nudge.route)} onclick={() => attention.dismissNudge()}>Open</a>
         <button type="button" class="close" aria-label="Dismiss" onclick={() => attention.dismissNudge()}>
           <Icon name="close" class="h-4 w-4" />
         </button>

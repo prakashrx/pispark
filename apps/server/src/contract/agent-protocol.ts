@@ -75,6 +75,13 @@ export interface AgentDefinition {
   home?: string;
   /** What it offers to run on a schedule; inherited like the folder (the nearest layer's list). */
   routines?: RoutineDefinition[];
+  /**
+   * The id of the app this agent is a draft of: the next version of it, being worked on. The app
+   * need not exist yet. A draft is kept out of the lists a person picks from, never runs on its
+   * own, tells nobody anything, and uses that app's keys. Its own only: an agent built on a draft
+   * is not one.
+   */
+  draft?: string;
 }
 
 /** An agent by ID, or the layer a session owns after an in-session edit. */
@@ -100,6 +107,8 @@ export interface AgentSummary {
   folder?: string;
   /** The view its sessions open on, its own or a parent's: an app agent has one. */
   home?: string;
+  /** The app it is a draft of, when it is one. */
+  draft?: string;
   builtIn: boolean;
   /** Shipped with the app (`plugins/agents/`): read-only, replaced by an update. Others may build on it. */
   bundled?: true;
@@ -190,4 +199,6 @@ export interface SessionAgent {
   layered: boolean;
   /** An app agent's home view: the one this session shows first. */
   home?: string;
+  /** Its agent is a draft of an app: its sessions are that draft at work, and are no rows of their own. */
+  draft?: true;
 }

@@ -1,5 +1,8 @@
 <script lang="ts">
   import { Markdown } from "../../lib/markdown";
+  import { go } from "../../routes";
+  import AppPart from "../apps/AppPart.svelte";
+  import ConversationPart from "./ConversationPart.svelte";
   import { contributionsFor, loadView } from "./extension-views";
   import { useSession } from "./session-client.svelte";
 
@@ -10,8 +13,11 @@
    * when it has something: a tool call, a custom item), `host` (whose `call(name, data)` runs a
    * function its own placement gave it, whose `file(path)` is the address of a file in the
    * folder that placement named, whose `put(path, data)` writes one there when the placement lets
-   * it, and whose `Markdown` component draws Markdown the way the conversation does:
-   * `<host.Markdown text={…} />`) and the props its extension sent. PiSpark owns the frame around
+   * it, whose `Markdown` component draws Markdown the way the conversation does
+   * (`<host.Markdown text={…} />`), whose `Conversation` is PiSpark's own conversation and reply
+   * box for its session or one it started (`<host.Conversation session={…} />`), whose `App` is an
+   * app as it shows at its own address (`<host.App agent="…" />`), and whose `openSession(id?)`
+   * goes to that session's own screen) and the props its extension sent. PiSpark owns the frame around
    * them. `only` draws just the contribution with that key: the one view that shows. `bar` is where
    * a view may put its own controls (`<div use:host.bar>`): the bar of the panel or screen it is shown in.
    */
@@ -26,8 +32,16 @@
     file: (path: string) => session.fileUrl(point, key, path),
     put: (path: string, data: Blob | BufferSource | string) => session.putFile(point, key, path, data),
     Markdown,
+    Conversation: ConversationPart,
+    App: AppPart,
+    openSession,
     ...(bar ? { bar: intoBar } : {}),
   });
+  /** Goes to a session's own screen: this one's, or one it started. From an app, Back there returns to the app. */
+  function openSession(id: string = session.id) {
+    if (typeof id !== "string" || (id !== session.id && !session.open(id))) throw new Error("This session did not start that one.");
+    go({ name: "session", id });
+  }
   /** Moves an element of the view into the bar, for as long as both are there. Without a bar it stays where it is. */
   function intoBar(node: HTMLElement) {
     $effect(() => {
@@ -63,6 +77,14 @@
     flex: 1 0 auto;
     display: flex;
     flex-direction: column;
+  }
+  /*
+   * A view has the whole width of its area. Without this, a page centred the usual way (a max-width
+   * and `margin: auto`) would shrink to its content here, since auto margins undo a flex item's stretch.
+   */
+  .extension-view[data-point="session.view"] > :global(*) {
+    box-sizing: border-box;
+    width: 100%;
   }
   /* Small things in a row: chips beside the session title, actions beside Send. */
   .extension-view[data-point="session.title"],

@@ -3,6 +3,8 @@
   import type { From, Turn } from "./session-turns";
   import type { Item } from "../../../../server/src/contract/protocol";
   import { useSession, useSessions } from "./session-client.svelte";
+  import { sessionName } from "./session-presentation";
+  import { go } from "../../routes";
   import { namedFiles } from "./attachments.svelte";
   import SessionMarkdown from "./SessionMarkdown.svelte";
   /**
@@ -19,7 +21,17 @@
   }: { text: string; woken?: string; from?: Turn["from"]; together?: Turn["together"]; item?: Item } = $props();
   const client = useSessions();
   const session = useSession();
-  const known = (from: From) => from.kind === "session" && client.sessions.some((session) => session.id === from.id);
+  const sender = (from: From) => (from.kind === "session" ? client.sessions.find((each) => each.id === from.id) : undefined);
+  const known = (from: From) => !!sender(from);
+  // An app's own session goes by the app's name, and is opened as the app.
+  const titleOf = (from: From) => {
+    const row = sender(from);
+    return row?.app ? sessionName(row) : from.title;
+  };
+  const openSender = (from: From) => {
+    const row = sender(from);
+    if (row) go(client.backTo(row));
+  };
   // In a child, what its parent sent is what it was asked.
   const lead = (from: From) => (from.id === session?.info?.parent && session.info.ask ? "Asked by" : "From");
   // Your own saved message can be edited and sent again, between replies; its versions switch then too.
@@ -45,8 +57,8 @@
     <!-- Its row above holds the answer: here, only that it reached this session. -->
     <p class="woken" data-purpose="delivery">
       <Icon name="sessionBack" class="h-3.5 w-3.5" /><span>
-        Answer from {#if known(from)}<button type="button" class="link" onclick={() => client.open(from.id)}>
-            {from.title}
+        Answer from {#if known(from)}<button type="button" class="link" onclick={() => openSender(from)}>
+            {titleOf(from)}
           </button>{:else}{from.title}{/if}{` reached this session${from.how && from.how !== "finished" ? ` · ${from.how}` : ""}`}
       </span>
     </p>
@@ -55,8 +67,8 @@
       <p class="woken">
         <Icon name="sessionBack" class="h-3.5 w-3.5" /><span>
           {lead(from)}
-          {#if known(from)}<button type="button" class="link" onclick={() => client.open(from.id)}>
-              {from.title}
+          {#if known(from)}<button type="button" class="link" onclick={() => openSender(from)}>
+              {titleOf(from)}
             </button>{:else}{from.title}{/if}{from.how ? ` · ${from.how}` : ""}
         </span>
       </p>

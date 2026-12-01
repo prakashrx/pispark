@@ -11,6 +11,8 @@
   import { sessionName } from "../features/workspace/session-presentation";
   import NewSession from "../features/workspace/NewSession.svelte";
   import SessionScreen from "../features/workspace/SessionScreen.svelte";
+  import AppScreen from "../features/apps/AppScreen.svelte";
+  import AppInfo from "../features/apps/AppInfo.svelte";
   import BackgroundScreen from "../features/background/BackgroundScreen.svelte";
   import Screen from "./Screen.svelte";
   import Button from "../lib/ui/Button.svelte";
@@ -66,15 +68,28 @@
   const compact = $derived(layout.size === "compact");
   let drawer = $state<HTMLDialogElement>();
 
-  // The session on screen is the one the address names.
+  // The session on screen is the one the address names; an app's address names its own session.
   $effect(() => {
     const shown = route.name === "session" ? route.id : undefined;
-    untrack(() => (shown ? void sessions.select(shown) : sessions.leave()));
+    // App info is about the app, outside it: nothing of the app is opened for it.
+    const opened = route.name === "app" && !route.info ? route.id : undefined;
+    untrack(() => {
+      if (opened) {
+        if (route.name === "app") sessions.appShown(opened, route.view);
+        return void sessions.openApp(opened);
+      }
+      sessions.app = undefined;
+      if (shown) void sessions.select(shown);
+      else sessions.leave();
+    });
   });
+  const app = $derived(route.name === "app" && sessions.app?.agent === route.id ? sessions.app : undefined);
+  const appSession = $derived(app?.session && sessions.current?.id === app.session ? sessions.current : undefined);
   // Going somewhere closes the drawer, starts the screen at its top and moves focus there, so
   // screen readers start on the new screen. The first screen keeps focus where the page put it.
   // A session's side panel is not another screen: where it sits beside the conversation, what it
-  // shows changes the address but not the screen, and the panel looks after focus itself.
+  // shows changes the address but not the screen, and the panel looks after focus itself. An
+  // app's pages are one screen too: focus stays on the page link that was followed.
   let first = true;
   let screen = "";
   $effect(() => {
@@ -82,6 +97,7 @@
     const now = untrack(() => {
       layout.drawerOpen = false;
       if (route.name === "agents") sessions.agents.enterRoute();
+      if (route.name === "app" && !route.info) return `app ${route.id}`;
       return route.name === "session" && layout.size !== "compact" ? `session ${route.id}` : href(route);
     });
     const moved = now !== screen;
@@ -102,7 +118,13 @@
     return followPresence();
   });
 
-  const title = $derived(route.name === "session" && sessions.current?.info ? sessionName(sessions.current.info) : routeTitle(route));
+  const title = $derived(
+    route.name === "session" && sessions.current?.info
+      ? sessionName(sessions.current.info)
+      : route.name === "app" && !route.info
+        ? (sessions.agents.items.find((agent) => agent.id === route.id)?.name ?? routeTitle(route))
+        : routeTitle(route),
+  );
 
   function shortcut(event: KeyboardEvent) {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "b") return;
@@ -145,6 +167,12 @@
       {:else}
         <Screen title="Session"><p role="status" class="text-sm text-muted-foreground">Opening…</p></Screen>
       {/if}
+    {:else if route.name === "app" && route.info}
+      {#key route.id}<AppInfo id={route.id} />{/key}
+    {:else if route.name === "app"}
+      {#key `${route.id} ${appSession?.id ?? ""}`}
+        <AppScreen id={route.id} view={route.view} session={appSession} failed={app?.failed} why={app?.why} />
+      {/key}
     {:else if route.name === "archived"}
       {#if Archived.screen}<Archived.screen />{:else}{@render loading(Archived)}{/if}
     {:else if route.name === "agents"}

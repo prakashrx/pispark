@@ -1,5 +1,6 @@
 import type { RuntimeErrorCode, SessionInfo } from "../../../../server/src/contract/protocol";
 import { validSessionTitle } from "../../../../server/src/contract/session-title";
+import type { Route } from "../../routes";
 
 export type CommandUncertaintyKind = "acceptance-unknown" | "settlement-unknown";
 export function commandUncertainty(kind: CommandUncertaintyKind | undefined, hasSession: boolean): string {
@@ -73,6 +74,19 @@ export function dateGroups<T extends { lastActivity: string }>(sessions: T[], no
 }
 
 /** An app's session with no title of its own goes by the app's name. */
+/**
+ * Where a session is opened: an app's own session is the app, so it opens as the app.
+ */
+export const sessionRoute = (session: Pick<SessionInfo, "id" | "app" | "agent">): Route =>
+  session.app && session.agent ? { name: "app", id: session.agent.id } : { name: "session", id: session.id };
+/**
+ * The sessions a person is told about. A draft of an app is not among them, nor is what it
+ * started: it is looked at where it is built, and says nothing anywhere else.
+ */
+export function toldAbout<T extends Pick<SessionInfo, "id" | "parent" | "agent">>(sessions: T[]): T[] {
+  const drafts = new Set(sessions.filter((session) => session.agent?.draft).map((session) => session.id));
+  return drafts.size ? sessions.filter((session) => !drafts.has(session.id) && !drafts.has(session.parent ?? "")) : sessions;
+}
 export const goesByApp = (session: SessionInfo): boolean => !!session.agent?.home && !validSessionTitle(session.title);
 export function sessionName(session?: SessionInfo): string {
   if (!session) return "This session";
@@ -97,8 +111,9 @@ export const STATE_WORDS: Record<Exclude<SessionState, "">, string> = {
 type StateFields = Pick<SessionInfo, "status" | "interrupted" | "waiting" | "queued" | "raised">;
 export function sessionState(session?: StateFields): SessionState {
   const status = session?.status;
-  // It needs you when an extension's question waits, or when it raised something with you.
-  if ((session?.waiting && status === "running") || session?.raised) return "needs-you";
+  // It needs you when an extension's question waits, or when it raised something with you. A
+  // question is not always asked during a run: an extension's own code asks one too (an app's does).
+  if (session?.waiting || session?.raised) return "needs-you";
   if (session?.queued || status === "queued") return "queued";
   if (status === "cancelling" || status === "stopping") return "stopping";
   if (status === "running") return "working";
