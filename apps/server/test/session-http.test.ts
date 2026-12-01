@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
-import { observeLive } from "./fixtures/live-client.js";
+import { livePage, observeLive } from "./fixtures/live-client.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { bundledTransportPatched } from "../src/core/runtime/transport-gate.js";
 import { eventually } from "./fixtures/local-provider.js";
@@ -248,13 +248,16 @@ test("SessionHttp: long stream/coalescing and blocked writable cleanup", async (
     writableEnded = false;
     writes = 0;
     bytes = 0;
+    text: string[] = [];
     writeHead() {
       this.headersSent = true;
     }
     write(value: string) {
       this.writes++;
       this.bytes += Buffer.byteLength(value);
-      return false;
+      this.text.push(value);
+      // The first frame (ready) goes; then the reader stops reading.
+      return this.writes === 1;
     }
     destroy() {
       this.destroyed = true;
@@ -268,7 +271,7 @@ test("SessionHttp: long stream/coalescing and blocked writable cleanup", async (
   const response = new Blocked();
   // SAFETY: only these HTTP members are used by handle/observe; this is a deliberately blocked transport fixture.
   const requestFixture = {
-    url: `/api/sessions/${id}/live`,
+    url: `/api/live`,
     method: "GET",
     headers: { host: "127.0.0.1:1234" },
     socket: { localAddress: "127.0.0.1", localPort: 1234 },
@@ -276,22 +279,31 @@ test("SessionHttp: long stream/coalescing and blocked writable cleanup", async (
   // SAFETY: fixture implements the writable/event surface used by SessionHttp.
   const handling = f.http.handle(requestFixture, response as unknown as ServerResponse);
   await eventually(() => response.writes === 1);
+  const stream = JSON.parse(response.text[0]!.split("data: ")[1]!).stream as string;
+  const follow = await fetch(`${f.base}/api/live/${stream}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ rev: 1, sessions: [id] }),
+  });
+  assert.equal(follow.status, 200);
+  // The snapshot is written, and waits for a reader that never reads.
+  await eventually(() => response.writes === 2);
   for (let i = 0; i < 50; i++) await f.runtime.start(id, `burst${i}`).completion;
-  assert.equal(response.writes, 1);
+  assert.equal(response.writes, 2);
   assert(response.bytes < 256 * 1024);
   await handling;
   assert(response.destroyed);
   // Observer was released, not the runtime. Reconnect returns current finalized state.
-  const stream = await observe(f.base, id);
-  await eventually(() => stream.events.length > 0);
+  const reconnected = await observe(f.base, id);
+  await eventually(() => reconnected.events.length > 0);
   // The snapshot is small (only what is in flight) and names the head; history is read by cursor.
-  const first = stream.events[0]!;
+  const first = reconnected.events[0]!;
   assert(first.type === "snapshot");
   assert.equal(first.doc.tail.length, 0);
   const history = f.runtime.items(id, { limit: 4 });
   assert.equal(first.head, history.head);
   assert.match(JSON.stringify(history), /local:burst49/);
-  await stream.close();
+  await reconnected.close();
 });
 
 test("SessionHttp: real token burst is coalesced, bounded and terminal settlement survives", async (t) => {
@@ -339,9 +351,18 @@ test("SessionHttp: observer admission releases on disconnect, receipt expiry is 
   const f = await fixture(t);
   const id = await f.create("a");
   const streams = await Promise.all(Array.from({ length: 16 }, () => observe(f.base, id)));
-  assert.equal((await fetch(`${f.base}/api/sessions/${id}/live`)).status, 429);
+  // Sixteen pages at once, across every device: the next is refused until one goes.
+  assert.equal((await fetch(`${f.base}/api/live`)).status, 429);
   await streams[0]!.close();
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // The server lets go of a page as soon as it sees it gone.
+  for (let i = 0; i < 100; i++) {
+    const probe = new AbortController();
+    const answer = await fetch(`${f.base}/api/live`, { signal: probe.signal });
+    probe.abort();
+    if (answer.status === 200) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 50));
   const replacement = await observe(f.base, id);
   await replacement.close();
   await Promise.all(streams.slice(1).map((stream) => stream.close()));
@@ -527,15 +548,105 @@ async function workspaceStream(base: string) {
   return { events, close: () => controller.abort() };
 }
 
-test("open workspace streams leave room for session streams", async (t) => {
+test("one page's stream carries the workspace and every session it follows", async (t) => {
+  const f = await fixture(t);
+  const a = await f.create("a");
+  const b = await f.create("b");
+  const page = await livePage(f.base);
+  t.after(() => page.close());
+  await page.ready();
+  assert.equal((await page.follow([a, b])).status, 200);
+  await eventually(() => page.sessions.get(a)?.events[0]?.type === "snapshot" && page.sessions.get(b)?.events[0]?.type === "snapshot");
+  // Both reply at once; each session's operations arrive in order on the one stream (the helper checks each seq).
+  f.provider.automatic = true;
+  await f.settle(await f.post({ type: "start", sessionId: a, text: "alpha" }));
+  await f.settle(await f.post({ type: "start", sessionId: b, text: "beta" }));
+  await eventually(() => page.sessions.get(a)!.committed.length >= 2 && page.sessions.get(b)!.committed.length >= 2);
+  assert.match(JSON.stringify(page.sessions.get(a)!.committed), /alpha/);
+  assert.doesNotMatch(JSON.stringify(page.sessions.get(a)!.committed), /beta/);
+  // And the workspace's changes come on the same stream.
+  await eventually(() => page.events.some((event) => event.type === "changed" && event.areas.includes("sessions")));
+});
+
+test("a page states its whole set: a session gone from it stops, one new to it starts with a snapshot, a late set is ignored", async (t) => {
+  const f = await fixture(t);
+  const a = await f.create("a");
+  const b = await f.create("b");
+  const page = await livePage(f.base);
+  t.after(() => page.close());
+  assert.equal((await page.follow([a])).status, 200);
+  await eventually(() => page.sessions.get(a)?.events.length === 1);
+  assert.equal((await page.follow([b])).status, 200);
+  await eventually(() => page.sessions.get(b)?.events[0]?.type === "snapshot");
+  f.provider.automatic = true;
+  await f.settle(await f.post({ type: "start", sessionId: a, text: "unseen" }));
+  await f.settle(await f.post({ type: "start", sessionId: b, text: "seen" }));
+  await eventually(() => page.sessions.get(b)!.committed.length >= 2);
+  assert.equal(page.sessions.get(a)!.events.length, 1, "a session gone from the set sends nothing more");
+  // A set stated earlier but arriving late changes nothing.
+  assert.equal((await page.follow([a], { rev: 1 })).status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(page.sessions.get(a)!.events.length, 1);
+  // Stating a session again after dropping it gives it a fresh snapshot: how a page catches up on one session.
+  assert.equal((await page.follow([])).status, 200);
+  assert.equal((await page.follow([a, b])).status, 200);
+  await eventually(() => page.sessions.get(a)!.events.length === 2 && page.sessions.get(b)!.events.at(-1)?.type === "snapshot");
+  assert.equal(page.sessions.get(a)!.events[1]!.type, "snapshot");
+});
+
+test("stating a set: only for a stream that is open, in exactly its shape", async (t) => {
   const f = await fixture(t);
   const id = await f.create("a");
-  const workspace = await Promise.all(Array.from({ length: 16 }, () => workspaceStream(f.base)));
-  t.after(() => workspace.forEach((stream) => stream.close()));
-  const controller = new AbortController();
-  const session = await fetch(`${f.base}/api/sessions/${id}/live`, { signal: controller.signal });
-  controller.abort();
-  assert.equal(session.status, 200);
+  const page = await livePage(f.base);
+  const stream = await page.ready();
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${f.base}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  for (const body of [
+    { rev: 0, sessions: [id] },
+    { rev: 1.5, sessions: [id] },
+    { rev: 1, sessions: [id, id] },
+    { rev: 1, sessions: ["not-a-session"] },
+    { rev: 1, sessions: Array.from({ length: 17 }, () => crypto.randomUUID()) },
+    { rev: 1, sessions: [id], more: true },
+    { sessions: [id] },
+  ])
+    assert.equal((await post(`/api/live/${stream}`, body)).status, 400, JSON.stringify(body));
+  // A stream nobody opened, and one that ended, are not found.
+  assert.equal((await post(`/api/live/${crypto.randomUUID()}`, { rev: 1, sessions: [id] })).status, 404);
+  await page.close();
+  let status = 0;
+  for (let i = 0; i < 100 && status !== 404; i++) {
+    status = (await post(`/api/live/${stream}`, { rev: 1, sessions: [id] })).status;
+    if (status !== 404) await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(status, 404);
+  // A browser must say where a change comes from; another site may not.
+  const other = await livePage(f.base);
+  t.after(() => other.close());
+  const otherStream = await other.ready();
+  assert.equal((await post(`/api/live/${otherStream}`, { rev: 1, sessions: [id] }, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await post(`/api/live/${otherStream}`, { rev: 1, sessions: [id] }, { "sec-fetch-site": "same-origin" })).status, 403);
+  // The old address for one session's stream is gone.
+  assert.equal((await fetch(`${f.base}/api/sessions/${id}/live`)).status, 404);
+});
+
+test("a session that stops while a page follows it says unloaded and leaves the set; others go on", async (t) => {
+  const f = await fixture(t);
+  const a = await f.create("a");
+  const b = await f.create("b");
+  const page = await livePage(f.base);
+  t.after(() => page.close());
+  await page.follow([a, b]);
+  await eventually(() => page.sessions.get(a)?.events.length === 1 && page.sessions.get(b)?.events.length === 1);
+  await f.runtime.stop(a);
+  await eventually(() => page.sessions.get(a)!.events.at(-1)?.type === "unloaded");
+  f.provider.automatic = true;
+  await f.settle(await f.post({ type: "start", sessionId: b, text: "still here" }));
+  await eventually(() => page.sessions.get(b)!.committed.length >= 2);
+  // Opened again and stated again, it starts afresh.
+  await f.runtime.open(a);
+  await page.follow([a, b]);
+  await eventually(() => page.sessions.get(a)!.events.at(-1)?.type === "snapshot");
 });
 
 test("the workspace stream says which areas changed, soon after a session changes, and nothing while nothing does", async (t) => {
