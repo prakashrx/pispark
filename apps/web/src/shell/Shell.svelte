@@ -171,7 +171,7 @@
       {#key route.id}<AppInfo id={route.id} />{/key}
     {:else if route.name === "app"}
       {#key `${route.id} ${appSession?.id ?? ""}`}
-        <AppScreen id={route.id} view={route.view} session={appSession} failed={app?.failed} />
+        <AppScreen id={route.id} view={route.view} session={appSession} failed={app?.failed} why={app?.why} />
       {/key}
     {:else if route.name === "archived"}
       {#if Archived.screen}<Archived.screen />{:else}{@render loading(Archived)}{/if}

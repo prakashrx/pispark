@@ -240,6 +240,24 @@ export class AgentStore {
   }
 
   /**
+   * A draft of an app, empty: an agent with the app's name and the mark, and nothing else. Of the
+   * app named, or of a new one, whose id is chosen from the name here so that no agent and no
+   * other draft has it. What goes in it is its builder's work.
+   */
+  createDraft(input: { name: string; app?: string }): { id: string; app: string } {
+    const taken = (candidate: string) => existsSync(join(this.agentsDir, candidate)) || this.bundled(candidate);
+    const drafted = new Set(this.list().map((agent) => agent.draft));
+    const app = input.app ?? slug(input.name, (candidate) => taken(candidate) || drafted.has(candidate));
+    const definition = validateDefinition({ name: input.name, resources: {}, draft: app });
+    const id = slug(`${app.slice(0, 34)}-draft`, taken);
+    mkdirSync(join(this.agentsDir, id), { mode: 0o700 });
+    writeAtomic(join(this.agentsDir, id, "agent.json"), JSON.stringify(definition, null, 2) + "\n");
+    this.logger.event("agent.save", { agentId: id, outcome: "completed" });
+    this.changed({ agent: id });
+    return { id, app };
+  }
+
+  /**
    * Replace agent.json if it still has `expectedRevision`. For a session with no layer yet,
    * `expectedRevision` is "" and the layer is created.
    */

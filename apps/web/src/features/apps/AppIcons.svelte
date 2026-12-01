@@ -5,16 +5,21 @@
    * across above the sessions; where there is room (`home`) they are a centred row above the
    * message box, with the app's line on hover or focus and a "more" button.
    *
-   * What you do to an app lives outside it, here: Open, App info and Remove, from a right-click, a
-   * long press, the menu key or Shift+F10, or the "more" button.
+   * What you do to an app lives outside it, here: Open, Change, App info and Remove, from a
+   * right-click, a long press, the menu key or Shift+F10, or the "more" button.
+   *
+   * The row ends with "New app" where apps can be built: pressed, it becomes one field, in place,
+   * and the name opens the conversation the app is built in.
    */
   import { go, href } from "../../routes";
+  import Icon from "../../lib/ui/Icon.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Menu from "../../lib/ui/Menu.svelte";
   import SessionMark from "../workspace/SessionMark.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
   import type { AgentSummary } from "../../../../server/src/contract/agent-protocol";
   import AppRemove from "./AppRemove.svelte";
+  import { build, canBuild } from "./app-builder";
   import { appStanding } from "./app-standing";
 
   let { home = false }: { home?: boolean } = $props();
@@ -27,6 +32,37 @@
       .map((agent) => ({ agent, ...appStanding(agent.id, client.sessions) })),
   );
   let removing = $state<AgentSummary>();
+  const builds = $derived(canBuild(client));
+  // New app: named in place, where the tile was.
+  let naming = $state(false);
+  let name = $state("");
+  let making = $state(false);
+  let refused = $state<string>();
+  let tile = $state<HTMLButtonElement>();
+  let field = $state<HTMLInputElement>();
+  $effect(() => {
+    if (naming) field?.focus();
+  });
+  async function create(event: Event) {
+    event.preventDefault();
+    if (!name.trim() || making) return;
+    making = true;
+    refused = undefined;
+    try {
+      await build(client, { name: name.trim() });
+    } catch {
+      refused = "The app could not be started. Try again.";
+    } finally {
+      making = false;
+    }
+  }
+  function cancel() {
+    naming = false;
+    name = "";
+    refused = undefined;
+    queueMicrotask(() => tile?.focus());
+  }
+  const change = (agent: AgentSummary) => void build(client, { app: agent.id }).catch((error: unknown) => client.report(error));
 
   /** Opens the icon's menu: it is the "more" button's, so there is one menu however it is asked for. */
   const menu = (from: EventTarget | null) =>
@@ -51,7 +87,7 @@
   }
 </script>
 
-{#if apps.length}
+{#if apps.length || builds}
   <nav class="apps" class:home aria-labelledby={id}>
     <h2 {id} class={home ? "sr-only" : "label"}>Apps</h2>
     <ul class="grid">
@@ -100,6 +136,7 @@
               title={agent.name}
               items={[
                 { id: "open", label: "Open", onselect: () => go({ name: "app", id: agent.id }) },
+                ...(builds ? [{ id: "change", label: "Change", onselect: () => change(agent) }] : []),
                 { id: "info", label: "App info", onselect: () => go({ name: "app", id: agent.id, info: true }) },
                 { id: "remove", label: "Remove", destructive: true, onselect: () => (removing = agent) },
               ]}
@@ -107,6 +144,34 @@
           </span>
         </li>
       {/each}
+      {#if builds}
+        <li class="cell" class:naming>
+          {#if naming}
+            <form class="new-form" onsubmit={create}>
+              <input
+                bind:this={field}
+                bind:value={name}
+                aria-label="Name your app"
+                aria-describedby={refused ? `${id}-refused` : undefined}
+                placeholder="Name your app"
+                maxlength="40"
+                autocomplete="off"
+                onkeydown={(event) => event.key === "Escape" && cancel()}
+              />
+              <button type="submit" class="ui-button" data-size="compact" data-variant="primary" disabled={!name.trim() || making}>
+                Create
+              </button>
+              <button type="button" class="ui-button" data-size="compact" data-variant="ghost" onclick={cancel}>Cancel</button>
+              {#if refused}<p id={`${id}-refused`} class="refused" role="alert">{refused}</p>{/if}
+            </form>
+          {:else}
+            <button type="button" class="icon new" bind:this={tile} onclick={() => (naming = true)}>
+              <span class="mark"><span class="plus"><Icon name="plus" class="h-5 w-5" /></span></span>
+              <span class="name">New app</span>
+            </button>
+          {/if}
+        </li>
+      {/if}
     </ul>
   </nav>
 {/if}
@@ -161,6 +226,59 @@
     box-shadow:
       0 0 0 1px var(--border),
       var(--shadow-sm);
+  }
+  /* New app: an empty place for one, not an app. */
+  .new {
+    width: 100%;
+    color: var(--muted-foreground);
+  }
+  .new:hover,
+  .new:focus-visible {
+    color: var(--foreground);
+  }
+  .plus {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border: 1px dashed var(--border-strong, var(--border));
+    border-radius: var(--radius-md);
+  }
+  /* Named in place: the tile becomes the field, with no dialog over the page. */
+  .cell.naming {
+    grid-column: 1 / -1;
+  }
+  .home .cell.naming {
+    flex: 0 0 100%;
+    width: 100%;
+  }
+  .home .cell.naming:hover,
+  .home .cell.naming:focus-within {
+    --under: var(--background);
+  }
+  .new-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 5.25rem;
+    padding: 0.5rem;
+  }
+  .new-form input {
+    width: min(18rem, 100%);
+    min-height: 2.25rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--input);
+    border-radius: var(--radius-sm);
+    background: var(--background);
+    font-size: var(--text-md);
+  }
+  .refused {
+    flex: 0 0 100%;
+    text-align: center;
+    font-size: var(--text-sm);
+    color: var(--destructive);
   }
   .corner {
     position: absolute;

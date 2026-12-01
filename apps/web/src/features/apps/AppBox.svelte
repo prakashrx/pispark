@@ -4,14 +4,20 @@
    * its foot a question its code asks. What an app's own screen has, drawn for the box's size
    * instead of the window's.
    */
-  import { setContext } from "svelte";
+  import { setContext, untrack } from "svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import type { Session } from "../workspace/session.svelte";
   import { provideSession, useSessions } from "../workspace/session-client.svelte";
   import AppBody from "./AppBody.svelte";
-  import { AppFrame } from "./app-frame.svelte";
+  import { AppFrame, type AppStage } from "./app-frame.svelte";
 
-  let { id, session, failed }: { id: string; session?: Session; failed?: string } = $props();
+  let {
+    id,
+    session,
+    failed,
+    why,
+    onstage,
+  }: { id: string; session?: Session; failed?: string; why?: string; onstage?: (stage: AppStage, problem?: string) => void } = $props();
   // Everything inside draws the app's own session, whichever session the screen around it is.
   // svelte-ignore state_referenced_locally
   if (session) provideSession(session);
@@ -20,11 +26,17 @@
   const client = useSessions();
   // Its page is kept here: a placed app has no address of its own to name one.
   let asked = $state<string>();
-  const frame = new AppFrame(client, () => ({ id, asked, session, failed }));
+  const frame = new AppFrame(client, () => ({ id, asked, session, failed, why }));
   const name = $derived(frame.name);
   const pages = $derived(frame.pages);
   const page = $derived(frame.page);
   let bar = $state<HTMLElement>();
+  // The component that placed it hears how it stands, to say more around it than the box does.
+  $effect(() => {
+    const stage = frame.stage;
+    const problem = frame.problem;
+    untrack(() => onstage?.(stage, problem));
+  });
   // Followed as on its own screen for as long as it is drawn here, and its pages change here.
   $effect(() => session?.attend());
   $effect(() => {

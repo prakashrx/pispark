@@ -47,7 +47,7 @@ export class SessionClient {
    * The app the address names: its own session once the server has said which it is, or why it
    * could not be opened.
    */
-  app = $state<{ agent: string; session?: string; failed?: string }>();
+  app = $state<{ agent: string; session?: string; failed?: string; why?: string }>();
   /** The page each app was last on, so the way back from a session an app started returns there. */
   private readonly appPages = new Map<string, string | undefined>();
   /** An app's page came on screen. */
@@ -113,6 +113,10 @@ export class SessionClient {
       event.returnValue = "";
     }
   };
+  /** Something asked of the workspace did not work: said where the workspace says such things. */
+  report(error: unknown): void {
+    this.fail(error);
+  }
   private fail(error: unknown) {
     // A command the server no longer knows no longer runs; there is nothing to warn about.
     if (error instanceof CommandGone) {
@@ -475,6 +479,15 @@ export class SessionClient {
     await this.refresh();
     return id;
   }
+  /**
+   * The conversation an app is built in (the `build` command): a session of `builder` in the
+   * folder of the app's draft, which the server finds or makes. No message is sent.
+   */
+  async buildSession(builder: string, what: { name: string } | { app: string }): Promise<string> {
+    const id = (await this.transport.run({ type: "build", builder, ...what })).sessionId!;
+    await Promise.all([this.refresh(), this.agents.refresh()]);
+    return id;
+  }
   /** Apps a component placed in another screen, by their own session: the page each is on there. */
   private readonly placed = new SvelteMap<string, { view(): string | undefined; show(key?: string): void }>();
   /** An app is placed in another screen: its pages change there, not at an address. Returns what to call when it leaves. */
@@ -498,7 +511,8 @@ export class SessionClient {
       if (choice !== this.choosing || this.disposed) return;
       this.current?.hide();
       this.current = undefined;
-      this.app = { agent, failed: (error as Error).message || "It could not be opened." };
+      const why = (error as { detail?: string }).detail;
+      this.app = { agent, failed: (error as Error).message || "It could not be opened.", ...(why ? { why } : {}) };
     }
   }
   /** The archived sessions, newest first. */

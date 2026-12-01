@@ -25,6 +25,7 @@
   import type { AppData } from "../../../../server/src/contract/protocol";
   import type { ScheduleSummary } from "../../../../server/src/contract/schedule-protocol";
   import AppRemove from "./AppRemove.svelte";
+  import { build, canBuild } from "./app-builder";
   import { appStanding } from "./app-standing";
 
   let { id }: { id: string } = $props();
@@ -71,6 +72,15 @@
             <span>{standing.line || app.description || "An app"}</span>
           </p>
         </div>
+        {#if canBuild(client)}
+          <button
+            type="button"
+            class="ui-button"
+            onclick={() => void build(client, { app: id }).catch((error: unknown) => client.report(error))}
+          >
+            Change
+          </button>
+        {/if}
         <a class="ui-button" data-variant="primary" href={href({ name: "app", id })}>Open</a>
       </header>
 

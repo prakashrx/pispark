@@ -156,6 +156,7 @@ A component can show an [app](agents.md#app-agents) anywhere in what it draws: t
 - **The component owns the box.** The app fills the box it is given, so give the box a size. It lays out for the box, not the window: in a box up to 40rem wide its pages are a bar at the bottom, as on a phone, and in a wider one they are in its bar. An app that sizes itself from the window instead of its own area looks wrong here; a view's area is a size container for that reason.
 - **Its pages change in the box.** A placed app has no address of its own, so the page it is on is kept by the part, and the screen around it stays where it is.
 - **Followed live,** like a session on screen, on the page's one connection. When the app's files change it [reloads by itself](agents.md#app-agents) and the box shows the change.
+- **`onstage={(stage, problem) => …}`** tells the component how the app stands, whenever that changes: `open` (it shows a page), `opening`, `failed` (it did not open; `problem` says why when that can be said, as the file of the extension that did not load and the loader's words) or `none` (it is no app). The box says the same itself; this is for what the component shows around it.
 - **Any app,** a [draft](agents.md#a-draft-of-an-app) included: this is how something that builds an app shows it beside the conversation it is built in. A component runs as the person using PiSpark, who can open any of their apps; nothing is claimed as a boundary.
 
 ```svelte
@@ -237,6 +238,20 @@ const names = await host.keys.names(); // the names, never the values
 - **Not a vault.** It is a place and a rule. Code that runs as the person can read the file, as it can read the instance's `.env`.
 - On the bus these are `pispark:keys` messages, `{ request: { action, name?, value? }, reply }` (`contract/keys.ts`). In terminal Pi nobody answers.
 
+### How an app stands
+
+Code that works on apps (one that builds an app and wants to know that what it just wrote runs) asks with the same object:
+
+```ts
+const stands = await host.app("feed-draft");
+// { ok, text, session?, pages?, problem?, errors? }
+```
+
+- **It opens the app as its icon does,** and brings it up to date first: its own session is found or made, loaded, or reloaded once it is at rest if its agent's files changed. The answer comes when it has loaded or has not, within 30 seconds.
+- **`ok`** says it is loaded with the files as they are now and offers its home view. `pages` are the views it offers, the home view first; `errors` are the last five errors its code reported; `text` says all of it in words, for an agent to read.
+- **`problem`** says why it did not load, when that can be said: the extension's file, from its `extensions` folder on, and the loader's own words. The same line is `problem` on the session's row and what the app's frame shows.
+- **Any app,** a draft included. An extension runs as the person; nothing is claimed as a boundary. On the bus these are `pispark:app` messages, `{ request: { agent }, reply }` (`contract/app.ts`).
+
 Folder extensions only: a component file must live inside the extension's folder, so a single-file extension that wants a view becomes a folder (`extensions/<name>/index.ts`).
 
 The `session.*` points in the table are the ones the workspace draws (`apps/server/src/http/workspace-points.ts`). The core knows the items of the history (`item.tool:`, `item.custom:`), that `session.view` takes whole views, and the points its host names; any other point is refused with a notice. Points for a place (a folder shared by several sessions), an agent and the whole workspace are planned ([VISION.md](../VISION.md) §7) and not built.
@@ -254,7 +269,7 @@ let host: Verbs | undefined; // the type is in apps/server/src/contract/verbs.ts
 pi.events.emit("pispark:api", (api: Verbs) => (host = api));
 ```
 
-PiSpark calls back at once with the agent's [keys](#keys) (`host.keys`) and ten functions named after the tools: `startSession`, `startProcess`, `schedule`, `send`, `wait`, `look`, `stop`, `raise`, `note` and `self`. Each takes the tool's own fields and resolves with `{ ok, text, data? }`. They only send `pispark:verb` messages on the session's bus, which stay the contract: an extension that wants no helper can send `{ request: { verb, …fields }, reply }` itself. In terminal Pi nobody calls back, `host` stays undefined, and the extension carries on.
+PiSpark calls back at once with the agent's [keys](#keys) (`host.keys`), [how an app stands](#how-an-app-stands) (`host.app`) and ten functions named after the tools: `startSession`, `startProcess`, `schedule`, `send`, `wait`, `look`, `stop`, `raise`, `note` and `self`. Each takes the tool's own fields and resolves with `{ ok, text, data? }`. They only send `pispark:verb` messages on the session's bus, which stay the contract: an extension that wants no helper can send `{ request: { verb, …fields }, reply }` itself. In terminal Pi nobody calls back, `host` stays undefined, and the extension carries on.
 
 ```ts
 const review = (title: string, subject: unknown) => host!.startSession({ brief: `Review ${title}`, title, agent: "reviewer", data: { subject }, collect: true });

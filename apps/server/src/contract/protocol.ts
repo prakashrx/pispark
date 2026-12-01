@@ -82,6 +82,11 @@ export interface SessionInfo {
    */
   readOnly?: ReadOnlyReason;
   /**
+   * Why it did not load the last time that was tried, when that can be said: the extension that
+   * did not load and the loader's own words (one line, at most 500 characters). Gone once it loads.
+   */
+  problem?: string;
+  /**
    * An app's own session: the app itself, opened from its icon at `#/app/<agent>` and not listed
    * as a session. An app has one (see the `app` command).
    */
@@ -385,6 +390,14 @@ export type Command = { commandId: string } & (
    * chooses it, making one in the app's own place the first time, so every device opens the same one.
    */
   | { type: "app"; agent: string }
+  /**
+   * The conversation an app is built in: a session of the agent `builder` that works in the
+   * folder of the app's draft (an agent with `draft` in its agent.json). The receipt names it.
+   * `app`: the app to change; its draft is made, empty, when there is none. `name` instead: a
+   * new app of that name, which begins as a draft. The newest such session is the one, or a new
+   * one with no first message. What goes in a draft is the builder's own work.
+   */
+  | { type: "build"; builder: string; app?: string; name?: string }
   | { type: "open" | "cancel" | "stop" | "archive" | "restore" | "delete" | "compact"; sessionId: string }
   /** A new session from this one's history: all of it, or up to and including `entryId`. */
   | { type: "fork"; sessionId: string; entryId?: string }
@@ -452,6 +465,8 @@ export interface Receipt {
   state: "accepted" | "settled";
   outcome?: "completed" | "cancelled" | "failed" | "queued" | "handled";
   error?: string;
+  /** Why, where the failure can say it in words safe to show: the extension that did not load (`SessionInfo.problem`). */
+  detail?: string;
 }
 /** `POST /api/sessions/:id/calls`: an extension component's `host.call(name, data)` to a function of its own placement. */
 export interface CallRequest {

@@ -25,6 +25,7 @@
     view: asked,
     session,
     failed,
+    why,
   }: {
     /** The app's agent. */
     id: string;
@@ -32,8 +33,9 @@
     view?: string;
     /** The app's own session, once it is known. The screen is made again for another. */
     session?: Session;
-    /** Why the app's session could not be found or made. */
+    /** That the app's session could not be found or made, and the server's own words for why. */
     failed?: string;
+    why?: string;
   } = $props();
   // svelte-ignore state_referenced_locally
   if (session) provideSession(session);
@@ -41,7 +43,7 @@
   // svelte-ignore state_referenced_locally
   setContext("questions-docked", session?.id);
   const client = useSessions();
-  const frame = new AppFrame(client, () => ({ id, asked, session, failed }));
+  const frame = new AppFrame(client, () => ({ id, asked, session, failed, why }));
   const name = $derived(frame.name);
   const pages = $derived(frame.pages);
   const page = $derived(frame.page);

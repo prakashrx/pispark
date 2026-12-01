@@ -40,7 +40,11 @@ export class ResponseTooLarge extends Error {
 }
 /** A command the server refused or that failed there: its code, said in words. */
 export class CommandFailed extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    /** Why, in the server's own words, where it had some to give (`Receipt.detail`). */
+    readonly detail?: string,
+  ) {
     super(commandError(code));
   }
 }
@@ -155,7 +159,7 @@ export class Transport {
         if (++failed >= 2 || this.closed) throw uncertain((error as Error).message);
       }
     }
-    if (receipt.error) throw new CommandFailed(receipt.error);
+    if (receipt.error) throw new CommandFailed(receipt.error, receipt.detail);
     return receipt;
   }
   /** A command sent and settled. */

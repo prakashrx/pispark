@@ -39,7 +39,11 @@
 {:else if frame.stage === "failed"}
   <div class="note" role="alert">
     <p class="note-title">{name} did not open</p>
-    {#if session}
+    {#if frame.problem}
+      <p>Its code did not load.</p>
+      <p class="why">{frame.problem}</p>
+      {#if session && !placed}<a class="ui-button" href={href({ name: "session", id: session.id })}>Open its session</a>{/if}
+    {:else if session}
       <p>Its screen could not be loaded. The reason is in its session.</p>
       <a class="ui-button" href={href({ name: "session", id: session.id })}>Open its session</a>
     {:else}
@@ -79,6 +83,18 @@
     color: var(--foreground);
     font-size: var(--text-lg);
     font-weight: 600;
+  }
+  /* The loader's own words: read as code, and wrapped. */
+  .why {
+    max-width: 100%;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+    text-align: left;
   }
   /* What the app asks sits at the foot of its frame, in the reading column. */
   .asks {

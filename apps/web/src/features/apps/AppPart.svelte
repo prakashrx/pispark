@@ -12,10 +12,20 @@
   import type { Session } from "../workspace/session.svelte";
   import AppBox from "./AppBox.svelte";
 
-  let { agent }: { /** The app's agent, by its id. */ agent: string } = $props();
+  import type { AppStage } from "./app-frame.svelte";
+
+  let {
+    agent,
+    onstage,
+  }: {
+    /** The app's agent, by its id. */
+    agent: string;
+    /** Told how the app stands whenever that changes: it shows a page, is opening, did not open (and why), or is no app. */
+    onstage?: (stage: AppStage, problem?: string) => void;
+  } = $props();
   const client = useSessions();
   // The app's own session, once the server has said which it is, or why there is none.
-  let found = $state.raw<{ agent: string; session?: Session; failed?: string }>();
+  let found = $state.raw<{ agent: string; session?: Session; failed?: string; why?: string }>();
   $effect(() => {
     const id = agent;
     let left = false;
@@ -29,7 +39,8 @@
         if (!left) found = { agent: id, session: client.session(session) };
       },
       (error: unknown) => {
-        if (!left) found = { agent: id, failed: (error as Error).message || "It could not be opened." };
+        const why = (error as { detail?: string }).detail;
+        if (!left) found = { agent: id, failed: (error as Error).message || "It could not be opened.", ...(why ? { why } : {}) };
       },
     );
     return () => {
@@ -40,5 +51,11 @@
 
 <!-- Another app, or another session of it, is another frame: its own page, its own questions. -->
 {#if found}
-  {#key `${found.agent}/${found.session?.id ?? ""}`}<AppBox id={found.agent} session={found.session} failed={found.failed} />{/key}
+  {#key `${found.agent}/${found.session?.id ?? ""}`}<AppBox
+      id={found.agent}
+      session={found.session}
+      failed={found.failed}
+      why={found.why}
+      {onstage}
+    />{/key}
 {/if}

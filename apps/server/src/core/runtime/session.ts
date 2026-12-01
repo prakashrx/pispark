@@ -29,6 +29,7 @@ import { attachedImages, sentAttachmentNames, namingFiles, saveUpload } from "./
 import { ExtensionRevisions, type ExtensionChange } from "./extension-revisions.js";
 import { SessionRequests } from "./session-requests.js";
 import type { SetupChange } from "./setup-changes.js";
+import type { AppAnswer } from "../../contract/app.js";
 import type { KeysAnswer } from "../../contract/keys.js";
 import { EXTENSION_TOOL } from "./extension-tool.js";
 import { createSessionServices, resolveFolder } from "./configuration.js";
@@ -75,6 +76,8 @@ export interface SessionSummary {
   title?: string;
   hasHistory?: boolean;
   status: SessionStatus | "unloaded";
+  /** Why it did not load the last time that was tried (`SessionInfo.problem`). */
+  problem?: string;
   interrupted: boolean;
   agent: SessionAgent;
   /** The agent changed since this session started; reload to apply. */
@@ -190,6 +193,8 @@ export interface SessionHost {
   pendingSetup?(id: string): PendingSetup | undefined;
   /** A request about the keys of the session's agent (`contract/keys.ts`). */
   keys?(session: Session, request: unknown): KeysAnswer;
+  /** How an app stands, opened and brought up to date first (`contract/app.ts`). */
+  app?(agent: string): Promise<AppAnswer>;
   /** The staged extension revision a reload will activate, or is activating. */
   extensionPending?(id: string): string | undefined;
   extensionCandidate?(id: string): ExtensionChange[] | undefined;
@@ -917,6 +922,18 @@ export class Session {
       null,
       2,
     );
+  }
+  /** The views it offers, and what its extensions reported as errors: the last five, each as one line. */
+  standing(): { views: { key: string; title: string }[]; errors: string[] } {
+    return {
+      views: (this.views?.view() ?? [])
+        .filter(({ point }) => point === "session.view")
+        .map(({ key, title }) => ({ key, title: title ?? key })),
+      errors: (this.ui?.view().notices ?? [])
+        .filter(({ kind }) => kind === "error")
+        .slice(-5)
+        .map(({ lines }) => lines.join(" ").slice(0, 500)),
+    };
   }
   /** The last run was cancelled or failed: what was asked for from inside it is not carried out. */
   get lastRunStopped(): boolean {

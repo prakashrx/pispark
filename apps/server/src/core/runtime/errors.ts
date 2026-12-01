@@ -47,12 +47,34 @@ export function providerMessage(text: string | undefined): string | undefined {
   return cleaned.length > 400 ? `${cleaned.slice(0, 399)}…` : cleaned;
 }
 
-/** Public errors never include provider exceptions, credentials or filesystem paths. */
+/**
+ * Public errors never include provider exceptions, credentials or filesystem paths. `detail` is
+ * for the one case where the reason is the person's own to fix and can be said safely: an
+ * extension that did not load (`loadProblem`).
+ */
 export class RuntimeError extends Error {
-  constructor(readonly code: RuntimeErrorCode) {
+  constructor(
+    readonly code: RuntimeErrorCode,
+    readonly detail?: string,
+  ) {
     super(`Session runtime: ${code}`);
     this.name = "RuntimeError";
   }
+}
+
+/**
+ * Why an extension did not load, for the person who wrote it: the file, from its `extensions`
+ * folder on, and the loader's own words with paths, keys and tokens taken out.
+ */
+export function loadProblem(path: string, message: string): string {
+  const file = path.replaceAll("\\", "/");
+  const from = file.lastIndexOf("/extensions/");
+  const name = from < 0 ? (file.split("/").pop() ?? file) : file.slice(from + 1);
+  // The extension's own files are named as it names them; any other path is hidden.
+  const folder = from < 0 ? "" : file.slice(0, from + 1);
+  const words = folder ? message.replaceAll("\\", "/").replaceAll(folder, "") : message;
+  const said = providerMessage(words.replace(/^Failed to load extension:\s*/i, ""));
+  return said ? `${name}: ${said}` : `${name} did not load.`;
 }
 
 export function runtimeError(error: unknown, fallback: RuntimeErrorCode): RuntimeError {

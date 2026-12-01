@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { createSubscriber } from "svelte/reactivity";
 import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
 import type { Json } from "../../../../server/src/contract/stream-ops";
@@ -348,7 +349,8 @@ export class Session {
     const works = row.status !== before?.status && !["idle", "unloaded", "error"].includes(row.status);
     if (before && (works || before.lastActivity !== row.lastActivity)) this.wanted();
     // On screen, and the server could not load it when it was last asked: it is loaded now, so it is followed again.
-    if (this.inView && this.connection === "Unloaded" && row.status !== "unloaded") void this.follow();
+    // One that is only starting is not loaded yet: following it then would ask for it again each time it fails.
+    if (this.inView && this.connection === "Unloaded" && row.status !== "unloaded" && row.status !== "starting") void this.follow();
   }
   /** The session's history and live document, as the server's operations keep them. */
   readonly live: LiveSession;
@@ -382,21 +384,27 @@ export class Session {
    * the app shows now. Returns what to call when it leaves that place.
    */
   attend(): () => void {
-    const before = this.inView;
-    this.aside = false;
-    this.attended++;
-    // Followed as a session on screen from here, which never waits for room among the page's sessions.
-    if (!before) void this.follow();
-    let left = false;
-    return () => {
-      if (left) return;
-      left = true;
-      this.attended--;
-      if (this.inView) return;
-      // Still drawn somewhere without a reply box: followed again from there, while it works.
-      this.unfollow();
-      this.wanted();
-    };
+    // Called from a component's effect: what following reads here (the row, the connection) must not
+    // become that effect's own, or every change to the session would leave and attend again.
+    return untrack(() => {
+      const before = this.inView;
+      this.aside = false;
+      this.attended++;
+      // Followed as a session on screen from here, which never waits for room among the page's sessions.
+      if (!before) void this.follow();
+      let left = false;
+      return () => {
+        if (left) return;
+        left = true;
+        untrack(() => {
+          this.attended--;
+          if (this.inView) return;
+          // Still drawn somewhere without a reply box: followed again from there, while it works.
+          this.unfollow();
+          this.wanted();
+        });
+      };
+    });
   }
   /**
    * Read by something drawn, the session is followed while it works, and once more to read what it
@@ -455,7 +463,8 @@ export class Session {
       this.fail(error);
       if (showing === this.showing) {
         this.opening = false;
-        this.connection = "Disconnected";
+        // The server answered that it cannot load the session: that is not a lost connection.
+        this.connection = error instanceof CommandFailed ? "Unloaded" : "Disconnected";
       }
     }
   }

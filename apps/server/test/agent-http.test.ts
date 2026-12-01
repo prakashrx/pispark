@@ -60,6 +60,7 @@ test("agent HTTP: list Default, create, view the resolved layers, revision-check
     [
       ["default", true, undefined],
       ["agent-builder", false, true],
+      ["app-builder", false, true],
     ],
   );
   const { id } = await f.ok<{ id: string }>("create", {
@@ -136,7 +137,7 @@ test("agent HTTP: item files, session layers and delete rules", async (t) => {
   await f.ok("delete", { id: "dev" });
   assert.deepEqual(
     (await f.list()).map((p) => p.id),
-    ["default", "agent-builder"],
+    ["default", "agent-builder", "app-builder"],
   );
 });
 

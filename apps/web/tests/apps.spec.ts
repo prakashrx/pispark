@@ -138,7 +138,7 @@ fresh(
     // The icon's menu is a sheet, opened as a long press does.
     await icon(page).dispatchEvent("contextmenu");
     await expect(menu(page)).toBeVisible();
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Open", "App info", "Remove"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Open", "Change", "App info", "Remove"]);
     expect((await menu(page).boundingBox())!.y).toBeGreaterThan(500);
     await menu(page).getByRole("menuitem", { name: "Open" }).click();
 
@@ -189,7 +189,7 @@ fresh(
     // The keyboard's menu key opens the icon's menu; Escape closes it and focus stays with the icon.
     await icon(page).focus();
     await page.keyboard.press("Shift+F10");
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Open", "App info", "Remove"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Open", "Change", "App info", "Remove"]);
     await expect(menu(page).getByRole("menuitem", { name: "Open" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(menu(page)).toHaveCount(0);
