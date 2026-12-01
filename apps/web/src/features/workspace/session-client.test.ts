@@ -420,3 +420,44 @@ test("a component reaches the sessions its session started; each is followed whi
   await waitFor(() => expect(server.page).toBeUndefined());
   client.dispose();
 });
+
+test("a conversation placed with its reply box is followed at rest, first among the page's sessions, on the one stream", async () => {
+  const row = (id: string, more: Partial<SessionInfo> = {}) =>
+    ({ id, title: id, status: "idle", lastActivity: "1", ...more }) as SessionInfo;
+  const child = { parent: "parent", ask: { state: "working" } } as const;
+  const server = liveServer((url) => {
+    if (/^\/api\/sessions\/[^/]+\/items/.test(url)) return new Response(JSON.stringify({ items: [], head: null, more: false }));
+    throw new Error(`unexpected ${url}`);
+  });
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
+  const say = (id: string, status: string) => server.page!.send(snapshot(id, { status }));
+  const following = () => server.page?.following ?? [];
+  const client = new SessionClient();
+  client.sessions = [row("parent"), row("w1", child), row("w2", child)];
+  const parent = client.session("parent");
+  const drawn = render(StartedView, { session: parent });
+  await waitFor(() => expect(following()).toEqual(["w1", "w2"]));
+  say("w1", "running");
+
+  // Its conversation is placed with the reply box: it comes first, as a session on screen does.
+  const worker = parent.open("w2");
+  const leave = worker.attend();
+  await waitFor(() => expect(following()).toEqual(["w2", "w1"]));
+  // At rest it stays followed, so a message sent there shows its reply at once.
+  say("w2", "idle");
+  await waitFor(() => expect(worker.connection).toBe("Live"));
+  expect(following()).toEqual(["w2", "w1"]);
+  expect(server.pages).toHaveLength(1);
+
+  // The conversation leaves. A component still draws the session: it is read once more, and at rest it is let go.
+  leave();
+  leave();
+  await waitFor(() => expect(following()).toEqual(["w1", "w2"]));
+  say("w2", "idle");
+  await waitFor(() => expect(following()).toEqual(["w1"]));
+  expect(server.pages).toHaveLength(1);
+
+  drawn.unmount();
+  await waitFor(() => expect(server.page).toBeUndefined());
+  client.dispose();
+});
