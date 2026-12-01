@@ -166,6 +166,42 @@ test("a kept version persists, and asking for a failed version clears its failur
   assert.deepEqual(install.failed(), ["0.4.4"]);
 });
 
+test("a version that didn't start is held back with its reason until it is tried again, across restarts", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pispark-held-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const install = new Install(root);
+  assert.equal(install.heldBack("0.8.0-main.76"), undefined);
+  install.markFailed("0.8.0-main.77", "It stopped while starting (exit code 1). See the server log.", "2026-12-01T10:00:00.000Z");
+  install.markFailed("0.8.0-main.78", "It did not answer within 60 seconds. See the server log.", "2026-12-01T19:30:12.000Z");
+  // The newest one newer than what runs, with its own reason; read again as a restarted launcher would.
+  assert.deepEqual(new Install(root).heldBack("0.8.0-main.76"), {
+    version: "0.8.0-main.78",
+    reason: "It did not answer within 60 seconds. See the server log.",
+    at: "2026-12-01T19:30:12.000Z",
+  });
+  // Older launchers read the plain list, which keeps its shape.
+  assert.deepEqual(
+    readFileSync(join(root, "update", "failed"), "utf8")
+      .trim()
+      .split(/\r?\n/),
+    ["0.8.0-main.77", "0.8.0-main.78"],
+  );
+  // Not newer than what runs: nothing is held back.
+  assert.equal(install.heldBack("0.8.0-main.78"), undefined);
+  // Tried again: no longer failed, and its reason goes; the one before it is still held back.
+  install.unmarkFailed("0.8.0-main.78");
+  assert.deepEqual(install.failed(), ["0.8.0-main.77"]);
+  assert.equal(install.heldBack("0.8.0-main.76")?.version, "0.8.0-main.77");
+  // A failure an older launcher recorded has no reason: it still says that it didn't start.
+  writeFileSync(join(root, "update", "failed"), "0.8.0-main.79\n");
+  assert.deepEqual(install.heldBack("0.8.0-main.76"), { version: "0.8.0-main.79", reason: "It didn’t start." });
+  // A damaged reasons file is ignored, not trusted.
+  writeFileSync(join(root, "update", "failed.json"), "{not json");
+  assert.equal(install.heldBack("0.8.0-main.76")?.reason, "It didn’t start.");
+  writeFileSync(join(root, "update", "failed.json"), JSON.stringify({ "0.8.0-main.79": { reason: 5, at: "x" } }));
+  assert.equal(install.heldBack("0.8.0-main.76")?.reason, "It didn’t start.");
+});
+
 test("a named install is called apart from the main one everywhere it registers", () => {
   assert.deepEqual(identity(), { label: "PiSpark", run: "PiSpark", unit: "pispark.service", command: "pispark" });
   assert.deepEqual(identity("dev"), { label: "PiSpark (dev)", run: "PiSpark-dev", unit: "pispark-dev.service", command: "pispark-dev" });
