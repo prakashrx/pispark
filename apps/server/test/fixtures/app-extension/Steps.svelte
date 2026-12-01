@@ -15,35 +15,46 @@
   let both = $state(false);
   const shown = $derived(session.started.find((row) => row.id === picked) ?? session.started[0]);
   const other = $derived(session.started.find((row) => row.id !== shown?.id));
+  import Pages from "./Pages.svelte";
 </script>
 
-<section class="steps">
-  <div class="list">
-    <button type="button" onclick={() => void host.call("start")}>Start the steps</button>
-    <ul aria-label="Steps">
-      {#each session.started as row (row.id)}
-        <li><button type="button" aria-pressed={row.id === shown?.id} onclick={() => (picked = row.id)}>{row.title}</button></li>
-      {/each}
-    </ul>
-    <label><input type="checkbox" bind:checked={both} /> Show both</label>
-  </div>
-  {#if shown}
-    <div class="pane">
-      <p class="head">
-        <strong>{shown.title}</strong><button type="button" onclick={() => host.openSession(shown.id)}>Open {shown.title}</button>
-      </p>
-      <div class="box"><host.Conversation session={session.open(shown.id)} /></div>
+<div class="app">
+  <Pages session={session as never} />
+
+  <section class="steps">
+    <div class="list">
+      <button type="button" onclick={() => void host.call("start")}>Start the steps</button>
+      <ul aria-label="Steps">
+        {#each session.started as row (row.id)}
+          <li><button type="button" aria-pressed={row.id === shown?.id} onclick={() => (picked = row.id)}>{row.title}</button></li>
+        {/each}
+      </ul>
+      <label><input type="checkbox" bind:checked={both} /> Show both</label>
     </div>
-  {/if}
-  {#if both && other}
-    <div class="pane">
-      <p class="head"><strong>{other.title}</strong></p>
-      <div class="box"><host.Conversation session={session.open(other.id)} /></div>
-    </div>
-  {/if}
-</section>
+    {#if shown}
+      <div class="pane">
+        <p class="head">
+          <strong>{shown.title}</strong><button type="button" onclick={() => host.openSession(shown.id)}>Open {shown.title}</button>
+        </p>
+        <div class="box"><host.Conversation session={session.open(shown.id)} /></div>
+      </div>
+    {/if}
+    {#if both && other}
+      <div class="pane">
+        <p class="head"><strong>{other.title}</strong></p>
+        <div class="box"><host.Conversation session={session.open(other.id)} /></div>
+      </div>
+    {/if}
+  </section>
+</div>
 
 <style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100cqh;
+    container-type: inline-size;
+  }
   /* The page's whole height: a view's area is a size container. */
   .steps {
     display: flex;

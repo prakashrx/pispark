@@ -38,7 +38,8 @@ fresh("apps are icons on Home, and an app opens as itself: its own address, its 
   await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Feed app", exact: true })).toHaveCount(1);
   await expect(page).toHaveTitle(/Feed app/);
-  // The frame is the app's: no reply box, no session name to rename, no Details.
+  // The screen is the app's: no PiSpark bar, no reply box, no session name to rename, no Details.
+  await expect(page.getByRole("banner")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Reply to session" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Rename / })).toHaveCount(0);
   await expect(page.locator("[data-details-toggle]")).toHaveCount(0);
@@ -46,17 +47,15 @@ fresh("apps are icons on Home, and an app opens as itself: its own address, its 
   await expect(sessions(page)).toContainText("No sessions yet.");
 
   // Its pages are the views its extension offers, the home view first. Each has an address.
-  await expect(pages(page).getByRole("link")).toHaveText(["Today", "Saved", "Steps"]);
-  await expect(pages(page).getByRole("link", { name: "Today" })).toHaveAttribute("aria-current", "page");
-  const saved = pages(page).getByRole("link", { name: "Saved" });
+  await expect(pages(page).getByRole("button")).toHaveText(["Today", "Saved", "Steps"]);
+  await expect(pages(page).getByRole("button", { name: "Today" })).toHaveAttribute("aria-current", "page");
+  const saved = pages(page).getByRole("button", { name: "Saved" });
   await saved.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/app\/feed-app\/view\/saved$/);
   await expect(page.getByRole("heading", { name: "Saved for later" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Today", exact: true })).toHaveCount(0);
   await expect(saved).toHaveAttribute("aria-current", "page");
-  // A page is not another screen: focus stays on the link that was followed.
-  await expect(saved).toBeFocused();
   // A reload and Back land on the same page of the same app.
   await page.reload();
   await expect(page.getByRole("heading", { name: "Saved for later" })).toBeVisible();
@@ -72,7 +71,7 @@ fresh("apps are icons on Home, and an app opens as itself: its own address, its 
   expect(made[0]!.app).toBe(true);
   await other.close();
 
-  // An app with one page has no page bar, and an address that names no app says so.
+  // An app draws what it likes: this one has no pages to go between. An address that names no app says so.
   await page.goto("/#/app/log-app");
   await expect(page.getByRole("region", { name: "Log", exact: true })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Log app pages" })).toHaveCount(0);
@@ -143,27 +142,28 @@ fresh(
     await menu(page).getByRole("menuitem", { name: "Open" }).click();
 
     await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
+    // The app has the whole screen and draws its own pages; PiSpark's one control is the way back, in the corner.
+    await expect(page.getByRole("banner")).toHaveCount(0);
     const bar = pages(page);
-    await expect(bar.getByRole("link")).toHaveText(["Today", "Saved", "Steps"]);
-    const box = (await bar.boundingBox())!;
-    expect(box.y).toBeGreaterThan(700);
-    expect(box.width).toBeGreaterThan(380);
-    // Each page link is a comfortable target.
-    expect((await bar.getByRole("link", { name: "Saved" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await bar.getByRole("link", { name: "Saved" }).click();
+    await expect(bar.getByRole("button")).toHaveText(["Today", "Saved", "Steps"]);
+    const back = page.getByRole("link", { name: "Back to Home" });
+    const corner = (await back.boundingBox())!;
+    expect(corner.x).toBeLessThan(16);
+    expect(corner.y).toBeLessThan(16);
+    expect(corner.height).toBeGreaterThanOrEqual(40);
+    await bar.getByRole("button", { name: "Saved" }).click();
     await expect(page.getByRole("heading", { name: "Saved for later" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // The question card fits above the page bar.
-    await bar.getByRole("link", { name: "Today" }).click();
+    // A question the app's code asks comes up at its foot, on screen.
+    await bar.getByRole("button", { name: "Today" }).click();
     await page.getByRole("region", { name: "Today", exact: true }).getByRole("button", { name: "Refresh" }).click();
     const question = page.getByRole("group", { name: "Refresh now?" });
     await expect(question).toBeVisible();
-    expect((await question.boundingBox())!.y + (await question.boundingBox())!.height).toBeLessThanOrEqual(
-      (await bar.boundingBox())!.y + 1,
-    );
+    const asked = (await question.boundingBox())!;
+    expect(asked.y + asked.height).toBeLessThanOrEqual(844 + 1);
     await question.getByRole("button", { name: "No" }).click();
     // Back goes Home.
-    await page.getByRole("link", { name: "Back" }).click();
+    await back.click();
     await expect(page).toHaveURL(/#\/$/);
     await expect(icon(page)).toBeVisible();
     // App info reads on a phone without scrolling sideways.

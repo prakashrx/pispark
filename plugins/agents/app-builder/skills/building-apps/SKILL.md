@@ -101,48 +101,67 @@ export default function app(pi: ExtensionAPI) {
 
 ## Pages
 
+An app has the whole screen and draws all of it: its name, its navigation, its colours and type. PiSpark draws nothing around it, except a small round control over the top-left corner where the sidebar is not beside the app, and a question your code asks, at the app's foot.
+
 ```svelte
 <script lang="ts">
-  let { items = [], host }: { items?: { id: string; title: string }[]; host: { call(name: string, data?: unknown): Promise<unknown> } } = $props();
+  let { items = [], host, session }: { items?: { id: string; title: string }[]; host: any; session: any } = $props();
 </script>
 
-<section class="page">
-  <h2>To read</h2>
-  {#if items.length}
-    <ul>
-      {#each items as item (item.id)}
-        <li><span>{item.title}</span><button type="button" onclick={() => host.call("save", item.id)}>Save</button></li>
+<div class="app">
+  <header>
+    <p class="brand">Reading list</p>
+    <nav aria-label="Pages">
+      {#each session.views as view (view.key)}
+        <button type="button" aria-current={view.key === session.shownView ? "page" : undefined} onclick={() => session.showView(view.key)}>{view.title}</button>
       {/each}
-    </ul>
-  {:else}
-    <p class="quiet">Nothing new. Sources are fetched every morning.</p>
-  {/if}
-</section>
+    </nav>
+  </header>
+  <main>
+    {#if items.length}
+      <ul>{#each items as item (item.id)}<li>{item.title} <button type="button" onclick={() => host.call("save", item.id)}>Save</button></li>{/each}</ul>
+    {:else}
+      <p>Nothing new. Sources are fetched every morning.</p>
+    {/if}
+  </main>
+</div>
 
 <style>
-  .page { padding: 1rem; max-width: 46rem; margin: 0 auto; font-size: var(--text-md); color: var(--foreground); }
-  li { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--border); }
-  li span { flex: 1; min-width: 0; }
-  button { min-height: 2.25rem; padding: 0 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); color: inherit; font: inherit; cursor: pointer; }
-  .quiet { color: var(--muted-foreground); }
-  @container (min-width: 40rem) { .page { padding: 1.5rem; } }
+  .app { min-height: 100cqh; container-type: inline-size; }
+  header { padding-left: 3.25rem; }  /* the corner is PiSpark's where its control shows */
+  @container (min-width: 48rem) { /* … the wide layout … */ }
 </style>
 ```
 
-- **The page's root element gets the whole width.** Cap a reading column with `max-width` and centre it with `margin: 0 auto`.
-- **Lay out for the space the page is given, not the window.** The page's area is a size container: use `@container (min-width: 40rem)` and `100cqh`, never `100vh`, `100vw` or `@media` widths. The same app shows in a phone-wide box in the preview and full width on a desktop.
-- **Phone first.** One column that reads well at 390 px, buttons at least 2.25rem high, nothing that needs hover.
-- **Use PiSpark's colours and sizes,** so the app follows the person's theme, dark ones included: `--background`, `--foreground`, `--muted`, `--muted-foreground`, `--card`, `--border`, `--accent` (hover), `--primary` with `--primary-foreground` (the one main button), `--destructive`, `--ring` (focus); `--radius-sm`, `--radius-md`, `--radius-lg`; `--text-xs` to `--text-xl`; `--font-sans`, `--font-mono`. No colours of your own for surfaces or text.
-- **Say every state:** nothing yet, loading, and what went wrong, in words. Never by colour alone.
-- **The app's name and its pages are drawn by PiSpark** above the page. Do not draw a second title bar.
-- **Runes:** components are Svelte 5 (`$props`, `$state`, `$derived`). A `<style>` in the component is scoped to it.
+- **The app draws its own name and navigation.** List its pages from `session.views` and go to one with `session.showView(key)`; `session.shownView` is the one showing. PiSpark keeps the address, so Back and a reload land on the same page. An app with one page needs no navigation.
+- **Leave the corner clear.** Where the sidebar is not beside the app (a phone, a tablet, a hidden sidebar), PiSpark's round control sits over the top-left corner, 2.5rem with a margin. Keep the first row's start clear of it: about 3.25rem.
+- **The root element fills the area:** `min-height: 100cqh`. Its own background reaches every edge.
+- **Lay out for the space the page is given, not the window.** The page's area is a size container: use `@container` and `cqh`/`cqw`, never `100vh`, `100vw` or `@media` widths. The same app shows in a phone-wide box in the preview and full width on a desktop.
+- **Runes:** components are Svelte 5 (`$props`, `$state`, `$derived`). A `<style>` in the component is scoped to it; global CSS imports are not supported.
+
+## How it looks
+
+There is no house style. Choose a look that suits what the app is, and commit to it: a game can be loud and playful, a reader quiet and editorial, a dashboard dense and calm, a tool for a kitchen big and warm. Say the look in one line in your plan, before you build.
+
+- **A clear idea, carried through.** Pick a palette of a few colours (a background, a surface, text, one or two accents), one or two typefaces, and one shape language (radius, borders or none, shadows or none), and use them everywhere. Put them in CSS custom properties at the root so they stay consistent.
+- **Hierarchy first.** One thing on each page is clearly the most important. Size, weight and space do that work before colour does.
+- **Type.** Use a type scale with real contrast between levels. A display face for headings and a readable face for text is often enough. Fonts must ship with the app: import a font file from the extension's folder (`@font-face` with an imported `.woff2`), or use system fonts. Nothing loads from the internet.
+- **Space and rhythm.** Generous, consistent spacing from one scale. Align things to each other.
+- **Motion with a purpose.** Short transitions that show what changed (an item arriving, a page changing). Honour `prefers-reduced-motion`.
+- **Imagery and icons.** Inline SVG, CSS gradients and shapes, or image files shipped in the extension's folder. Emoji only when they suit the vibe.
+- **Light and dark.** Decide. An app with its own strong look can keep it always; one that should follow the person can use `prefers-color-scheme` with a palette for each.
+- **Readable, always.** Text against its background at least 4.5 : 1 (3 : 1 for large text). Every button and field has a visible focus. Touch targets at least 44 px. State is a shape or words, never colour alone.
+- **Phone first.** One column that reads well at 390 px, nothing that needs hover. Then use the room on a desktop: columns, a sidebar of its own, larger type.
+- **Every state is designed:** nothing yet, loading, working, done, and what went wrong, in words.
+
+**When the person asks for PiSpark's look** ("make it look like PiSpark", "match my theme", "use the app's own colours"), read `references/pispark-look.md` and use it. Only then: by default an app looks like itself.
 
 ## What an app says outside its pages
 
 - **A count on its icon:** `badge` on the home view's offer (a number, or one to eight characters). Leave it out for none.
 - **A line under its name:** `await host.note("3 new stories · 7:02")`. It never interrupts.
 - **It needs the person:** `await host.raise("The sign-in expired. Open the app to sign in again.")`. Use it sparingly.
-- **A question:** `ctx.ui.confirm`, `select` or `input` inside a call. PiSpark shows it at the foot of the app.
+- **A question:** `ctx.ui.confirm`, `select` or `input` inside a call. PiSpark shows it over the app's foot, in its own look, while it is open.
 
 ## Work that takes a model, and work that does not
 

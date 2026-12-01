@@ -1,19 +1,19 @@
 <script lang="ts">
   /**
-   * An app as itself (an agent with a home view), at its own address. PiSpark draws its mark, its
-   * name and its pages; everything else on screen is the app's. Its pages are the views its own
-   * session's extensions offer, the home view first: in the bar where there is room, a bar at the
-   * bottom on compact. There is no session name, no reply box and no Details: the app has a
-   * session, not a conversation, and what you do to an app lives outside it.
+   * An app as itself (an agent with a home view), at its own address. The app has the whole area
+   * and draws all of it: its name, its navigation, its colours and type. Its pages are the views its
+   * own session's extensions offer; it goes from one to another through its session
+   * (`session.showView`), and the address follows.
    *
-   * Two things PiSpark still shows here, because the frame hides the session they would wait in: a
-   * question the app's code asks, and the states where there is no app to draw (it is opening, or
-   * it did not open).
+   * PiSpark draws only what an app cannot do for itself:
+   * - a way out where the sidebar is not beside it: one small round control over the top-left
+   *   corner (Back to Home on compact, the sessions menu on medium or with the sidebar hidden);
+   * - a question the app's code asks, or something it raised, over the app's foot while it is open;
+   * - the states where there is no app to draw: it is opening, or it did not open.
    */
   import { setContext } from "svelte";
   import { href } from "../../routes";
-  import IdentityMark from "../../lib/ui/IdentityMark.svelte";
-  import Screen from "../../shell/Screen.svelte";
+  import Icon from "../../lib/ui/Icon.svelte";
   import { layout } from "../../shell/layout.svelte";
   import type { Session } from "../workspace/session.svelte";
   import { provideSession, useSessions } from "../workspace/session-client.svelte";
@@ -39,17 +39,13 @@
   } = $props();
   // svelte-ignore state_referenced_locally
   if (session) provideSession(session);
-  // The frame shows its own session's waiting question at its foot: a conversation the app places for that session does not show it again.
+  // The screen shows its own session's waiting question at its foot: a conversation the app places for that session does not show it again.
   // svelte-ignore state_referenced_locally
   setContext("questions-docked", session?.id);
   const client = useSessions();
   const frame = new AppFrame(client, () => ({ id, asked, session, failed, why }));
   const name = $derived(frame.name);
-  const pages = $derived(frame.pages);
-  const page = $derived(frame.page);
   const compact = $derived(layout.size === "compact");
-  const pageHref = (key: string) => href({ name: "app", id, ...(key === frame.home ? {} : { view: key }) });
-  let bar = $state<HTMLElement>();
 
   // Looking at the app reads it, as looking at a session does.
   let visible = $state(typeof document === "undefined" || document.visibilityState === "visible");
@@ -63,85 +59,73 @@
   });
 </script>
 
-{#snippet tabs()}
-  <nav class="pages" aria-label={`${name} pages`}>
-    {#each pages as each (each.key)}
-      <a class="page" href={pageHref(each.key)} aria-current={each.key === page?.key ? "page" : undefined}>{each.title ?? each.key}</a>
-    {/each}
-  </nav>
-{/snippet}
-
-{#snippet lead()}
-  <span class="who"><IdentityMark {name} size="md" /><span class="name" aria-hidden="true">{name}</span></span>
-  {#if !compact && page && pages.length > 1}{@render tabs()}{/if}
-{/snippet}
-
-<Screen title={name} {lead} flush scroll={false} bind:bar>
-  <AppBody {frame} {session} {failed} {bar} />
-  {#if compact && page && pages.length > 1}<div class="bottom">{@render tabs()}</div>{/if}
-</Screen>
+<main id="main" class="app-screen" aria-label={name} tabindex="-1">
+  <h1 class="hidden-name">{name}</h1>
+  <div class="scroll"><AppBody {frame} {session} {failed} /></div>
+  <!-- The way out: PiSpark's one control on an app, small and over its corner, only where the sidebar is not beside it. -->
+  {#if compact}
+    <a class="corner" href={href({ name: "home" })} aria-label="Back to Home" title="Back to Home"><Icon name="back" class="h-5 w-5" /></a>
+  {:else if layout.menuShown}
+    <button
+      type="button"
+      class="corner"
+      data-sidebar-toggle
+      aria-label={layout.size === "medium" ? "Open sessions" : "Show sidebar"}
+      title={layout.size === "medium" ? "Open sessions" : "Show sidebar"}
+      onclick={() => layout.toggleSidebar()}
+    >
+      <Icon name="menu" class="h-5 w-5" />
+    </button>
+  {/if}
+</main>
 
 <style>
-  .who {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
+  .app-screen {
+    position: relative;
+    flex: 1;
     min-width: 0;
-    padding: 0 0.375rem;
-  }
-  .name {
-    font-size: var(--text-base);
-    font-weight: 600;
-    white-space: nowrap;
+    min-height: 0;
+    height: 100%;
     overflow: hidden;
-    text-overflow: ellipsis;
+    outline: none;
   }
-  .pages {
-    display: inline-flex;
-    gap: 0.125rem;
-    margin-left: 0.5rem;
-    min-width: 0;
-    overflow-x: auto;
-  }
-  .page {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    min-height: 2rem;
-    padding: 0 0.75rem;
-    border-radius: var(--radius-sm);
-    font-size: var(--text-sm);
-    color: var(--muted-foreground);
+  /* The app's name, for the page's outline and screen readers; the app shows its own. */
+  .hidden-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
     white-space: nowrap;
   }
-  .page:hover {
-    background: var(--accent);
-    color: var(--foreground);
-  }
-  .page[aria-current="page"] {
-    background: var(--muted);
-    color: var(--foreground);
-    font-weight: 600;
-  }
-  /* Compact: the app's pages are a bar at the bottom, under the thumb. */
-  .bottom {
-    flex-shrink: 0;
-    border-top: 1px solid var(--border);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .bottom .pages {
+  .scroll {
+    height: 100%;
+    overflow: auto;
     display: flex;
-    margin: 0;
-    gap: 0;
+    flex-direction: column;
   }
-  .bottom .page {
-    flex: 1 0 auto;
-    justify-content: center;
-    min-height: 3rem;
-    border-radius: 0;
+  /* Translucent, so it sits on any app's own colours. */
+  .corner {
+    position: absolute;
+    top: max(0.625rem, env(safe-area-inset-top));
+    left: 0.625rem;
+    z-index: 6;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--radius-full);
+    border: 1px solid rgb(128 128 128 / 0.35);
+    background: rgb(255 255 255 / 0.75);
+    color: #111;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
   }
-  .bottom .page[aria-current="page"] {
-    background: transparent;
-    box-shadow: inset 0 2px 0 var(--foreground);
+  .corner:hover {
+    background: rgb(255 255 255 / 0.92);
+  }
+  .corner:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 </style>

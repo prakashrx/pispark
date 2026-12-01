@@ -275,8 +275,11 @@ export class SessionClient {
       },
       showView: (sessionId, key) => {
         const route = router.route;
-        if (route.name === "app" && this.app?.session === sessionId)
-          return go({ name: "app", id: route.id, ...(key ? { view: key } : {}) });
+        if (route.name === "app" && this.app?.session === sessionId) {
+          // The home page is the app's own address.
+          const home = this.sessions.find((each) => each.id === sessionId)?.agent.home;
+          return go({ name: "app", id: route.id, ...(key && key !== home ? { view: key } : {}) });
+        }
         const placed = route.name === "session" && route.id === sessionId ? undefined : this.placed.get(sessionId);
         if (placed) return placed.show(key);
         go({ name: "session", id: sessionId, ...(key ? { view: key } : {}) });

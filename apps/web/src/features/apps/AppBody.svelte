@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * What an app's frame holds under its bar (see AppFrame): the page, or the state where there is
-   * no app to draw (it is opening, or it did not open), and at its foot what PiSpark still shows
-   * because the frame hides the session it would wait in: a question the app's code asks.
+   * What an app shows (see AppFrame): its page, which it draws whole, or the state where there is
+   * no app to draw (it is opening, or it did not open), and at its foot, while one is open, what
+   * only PiSpark can show because the app's session is not on screen: a question the app's code
+   * asks, and something it raised.
    */
   import { href } from "../../routes";
   import SessionQuestions from "../workspace/SessionQuestions.svelte";
@@ -14,14 +15,11 @@
     frame,
     session,
     failed,
-    bar,
     placed = false,
   }: {
     frame: AppFrame;
     session?: Session;
     failed?: string;
-    /** Where the page may put its own controls. */
-    bar?: HTMLElement;
     /** Drawn inside another screen, which has its own way home. */
     placed?: boolean;
   } = $props();
@@ -29,7 +27,7 @@
 </script>
 
 {#if frame.stage === "open" && frame.page}
-  {#key frame.page.key}<SessionView view={frame.page} {bar} />{/key}
+  {#key frame.page.key}<SessionView view={frame.page} />{/key}
 {:else if frame.stage === "none"}
   <div class="note">
     <p class="note-title">There is no app here</p>
@@ -54,7 +52,7 @@
 {:else}
   <div class="note" role="status"><p>Opening {name}…</p></div>
 {/if}
-{#if session && frame.stage !== "failed"}
+{#if session && frame.stage !== "failed" && (session.doc?.extensions.dialogs.length || frame.raised)}
   <div class="asks">
     <SessionQuestions />
     {#if frame.raised}
@@ -96,13 +94,22 @@
     overflow-wrap: anywhere;
     text-align: left;
   }
-  /* What the app asks sits at the foot of its frame, in the reading column. */
+  /* What the app asks, over its foot while it is open: PiSpark's own, on any app's colours. */
   .asks {
     flex-shrink: 0;
-    width: 100%;
-    max-width: 46rem;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    width: min(46rem, 100%);
+    box-sizing: border-box;
     margin: 0 auto;
-    padding: 0.5rem 1rem 0;
+    padding: 0.625rem 0.75rem calc(0.25rem + env(safe-area-inset-bottom));
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: var(--background);
+    color: var(--foreground);
+    box-shadow: 0 -8px 30px rgb(0 0 0 / 0.22);
   }
   .asks:empty {
     display: none;
