@@ -28,27 +28,6 @@ const PUT_REFUSED: Record<string, string> = {
   limit: "The file is larger than 100 MB.",
 };
 
-/**
- * The sessions components follow besides the one on screen. Each holds a connection, and a browser
- * gives one host only a handful, which the app needs too: so a few at a time, the rest in turn.
- */
-const elsewhere = {
-  free: 3,
-  queue: [] as (() => void)[],
-  take(go: () => void) {
-    if (this.free > 0) return void (this.free--, go());
-    this.queue.push(go);
-  },
-  give() {
-    const next = this.queue.shift();
-    if (next) next();
-    else this.free++;
-  },
-  leave(go: () => void) {
-    const at = this.queue.indexOf(go);
-    if (at >= 0) this.queue.splice(at, 1);
-  },
-};
 /** Nothing runs or waits in it: it has said what it had to say. */
 const atRest = (session: SessionDoc) => (session.status === "idle" || session.status === "error") && !session.queued && !session.waiting;
 
@@ -383,10 +362,10 @@ export class Session {
   private showing = 0;
   /** Something drawn reads it while it is not on screen: a component of the session that started it. */
   private reading = false;
-  /** Its turn among the sessions followed from elsewhere: none, waited for, or had. */
-  private turn: "none" | "waiting" | "had" = "none";
+  /** Followed for something drawn while it is not on screen. */
+  private aside = false;
   private get followed(): boolean {
-    return this.shown || this.turn === "had";
+    return this.shown || this.aside;
   }
   /**
    * Read by something drawn, the session is followed while it works, and once more to read what it
@@ -404,21 +383,15 @@ export class Session {
   private read() {
     if (!this.shown) this.subscribe();
   }
-  private readonly begin = () => {
-    this.turn = "had";
-    void this.follow();
-  };
-  /** A component reads it and it may have more to say: it takes a turn at being followed, or waits for one. */
+  /** A component reads it and it may have more to say: it is followed. */
   private wanted() {
-    if (this.shown || !this.reading || this.turn !== "none") return;
-    this.turn = "waiting";
-    elsewhere.take(this.begin);
+    if (this.shown || !this.reading || this.aside) return;
+    this.aside = true;
+    void this.follow();
   }
-  /** Gives its turn back; unless it is on screen, it is no longer followed. */
+  /** Unless it is on screen, it is no longer followed. */
   private rest() {
-    if (this.turn === "had") elsewhere.give();
-    else if (this.turn === "waiting") elsewhere.leave(this.begin);
-    this.turn = "none";
+    this.aside = false;
     if (!this.shown) this.unfollow();
   }
 
@@ -525,7 +498,7 @@ export class Session {
           if (!this.live.loaded) await this.live.load(id);
           let end: "closed" | "unloaded" | "resync" = "closed";
           let received = false;
-          for await (const event of liveEvents(id, source.signal)) {
+          for await (const event of liveEvents(id, source.signal, this.shown)) {
             if (source !== this.source || source.signal.aborted) return;
             if (event.sessionId !== id) throw new Error("Invalid event");
             if (event.type === "unloaded") {

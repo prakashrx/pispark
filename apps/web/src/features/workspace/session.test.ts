@@ -3,6 +3,7 @@ import { waitFor } from "@testing-library/svelte";
 import type { LiveEvent, SessionDoc } from "../../../../server/src/contract/protocol";
 import { Session } from "./session.svelte";
 import { Transport } from "./transport";
+import { liveServer } from "./testing/live-server";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -11,25 +12,24 @@ afterEach(() => {
 
 const session = { id: "s", status: "idle" } as unknown as SessionDoc;
 const snapshot: LiveEvent = { type: "snapshot", sessionId: "s", head: null, doc: { session, tail: [], progress: {} } };
-const stream = (body: string) => new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+
+const items = () => new Response(JSON.stringify({ items: [], head: null, more: false }));
 
 test("a live stream the server ends on purpose is followed on at once, and the session stays Live", async () => {
   const states: string[] = [];
-  let streams = 0;
-  let hold!: () => void;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => {
-      if (url.startsWith("/api/sessions/s/items")) return new Response(JSON.stringify({ items: [], head: null, more: false }));
-      if (url === "/api/sessions/s/live") {
-        streams++;
-        // The first stream sends the session and ends, as the server does after its lifetime; the next stays open.
-        if (streams === 1) return stream(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
-        return new Promise<Response>((resolve) => (hold = () => resolve(stream(""))));
-      }
+  // The first page stream sends the session and ends, as the server does after its lifetime; the next stays open.
+  const server = liveServer(
+    (url) => {
+      if (url.startsWith("/api/sessions/s/items")) return items();
       throw new Error(`unexpected ${url}`);
-    }),
+    },
+    (page, added) => {
+      if (!added.includes("s") || page.id !== "page-1") return;
+      page.send(snapshot);
+      page.end();
+    },
   );
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
   const transport = new Transport();
   const session = new Session("s", transport, {
     changed: () => states.push(session.connection),
@@ -41,42 +41,39 @@ test("a live stream the server ends on purpose is followed on at once, and the s
   const timers = vi.spyOn(globalThis, "setTimeout");
   try {
     await session.show();
-    await waitFor(() => expect(streams).toBe(2));
+    await waitFor(() => expect(server.pages[1]?.following).toEqual(["s"]));
     expect(session.connection).toBe("Live");
     expect(states).toEqual(["Live"]);
     // No pause before following on: the reconnect delay is only for a stream that failed.
-    expect(timers.mock.calls.some(([, delay]) => delay === 2000)).toBe(false);
+    expect(timers.mock.calls.some(([, delay]) => (delay ?? 0) > 1000 && (delay ?? 0) <= 15_000)).toBe(false);
   } finally {
-    hold?.();
     session.hide();
     transport.close();
   }
 });
 
 test("a session the server unloads is followed on when a reply sent meanwhile already loaded it again", async () => {
-  let streams = 0;
-  let hold!: () => void;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.startsWith("/api/sessions/s/items")) return new Response(JSON.stringify({ items: [], head: null, more: false }));
-      if (url === "/api/sessions/s/live") {
-        streams++;
-        // The first stream sends the session, then says the server unloaded it; the next stays open.
-        if (streams === 1)
-          return stream(
-            `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\nevent: unloaded\ndata: ${JSON.stringify({ type: "unloaded", sessionId: "s" })}\n\n`,
-          );
-        return new Promise<Response>((resolve) => (hold = () => resolve(stream(""))));
-      }
+  let follows = 0;
+  const server = liveServer(
+    (url, init) => {
+      if (url.startsWith("/api/sessions/s/items")) return items();
       if (url === "/api/commands") {
         const { commandId, type } = JSON.parse(String(init?.body));
         expect(type).toBe("open");
         return new Response(JSON.stringify({ commandId, state: "settled", sessionId: "s", outcome: "failed", error: "owned" }));
       }
       throw new Error(`unexpected ${url}`);
-    }),
+    },
+    (page, added) => {
+      if (!added.includes("s")) return;
+      // The first time it sends the session, then says the server unloaded it, which takes it out of the set.
+      if (++follows > 1) return;
+      page.send(snapshot);
+      page.send({ type: "unloaded", sessionId: "s" });
+      page.sets.push(page.following.filter((id) => id !== "s"));
+    },
   );
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
   const transport = new Transport();
   const session = new Session("s", transport, {
     changed: () => {},
@@ -87,10 +84,9 @@ test("a session the server unloads is followed on when a reply sent meanwhile al
   });
   try {
     await session.show();
-    await waitFor(() => expect(streams).toBe(2));
+    await waitFor(() => expect(follows).toBe(2));
     expect(session.connection).not.toBe("Unloaded");
   } finally {
-    hold?.();
     session.hide();
     transport.close();
   }
@@ -104,18 +100,11 @@ const noViews = { shownView: () => undefined, showView: () => {}, started: () =>
  * `address` is the view the address names when the session opens, as after a reload or from a link.
  */
 function followed(id: string, address?: string) {
-  let feed!: ReadableStreamDefaultController<Uint8Array>;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => {
-      if (url.startsWith(`/api/sessions/${id}/items`)) return new Response(JSON.stringify({ items: [], head: null, more: false }));
-      if (url === `/api/sessions/${id}/live`)
-        return new Response(new ReadableStream<Uint8Array>({ start: (controller) => void (feed = controller) }), {
-          headers: { "Content-Type": "text/event-stream" },
-        });
-      throw new Error(`unexpected ${url}`);
-    }),
-  );
+  const server = liveServer((url) => {
+    if (url.startsWith(`/api/sessions/${id}/items`)) return items();
+    throw new Error(`unexpected ${url}`);
+  });
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
   const transport = new Transport();
   const session = new Session(id, transport, {
     changed: () => {},
@@ -151,10 +140,8 @@ function followed(id: string, address?: string) {
         tail: [],
         progress: {},
       };
-      await waitFor(() => expect(feed).toBeDefined());
-      feed.enqueue(
-        new TextEncoder().encode(`event: snapshot\ndata: ${JSON.stringify({ type: "snapshot", sessionId: id, head: null, doc })}\n\n`),
-      );
+      await waitFor(() => expect(server.page?.following).toContain(id));
+      server.page!.send({ type: "snapshot", sessionId: id, head: null, doc } as unknown as LiveEvent);
       // Applied once the session shows this snapshot's marker.
       await waitFor(() => expect(session.doc?.title).toBe(title));
     },

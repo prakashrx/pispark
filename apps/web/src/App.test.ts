@@ -157,9 +157,7 @@ test("the new session's draft and a session's reply draft each survive going els
         )
       : String(url).startsWith("/api/sessions/open-session/items")
         ? new Response(JSON.stringify({ items: [], head: null, more: false }))
-        : url === "/api/sessions/open-session/live"
-          ? new Promise<Response>(() => {})
-          : base(url, init),
+        : base(url, init),
   );
   render(App);
   await type(screen.getByRole("textbox", { name: /Ask anything/ }), "Unsent question");

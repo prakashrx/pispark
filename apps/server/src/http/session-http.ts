@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { UUID } from "../contract/ids.js";
 import { validEvents, type NotificationState } from "../contract/notification-protocol.js";
-import type { CallRequest, Catalog } from "../contract/protocol.js";
+import type { CallRequest, Catalog, LiveFollow } from "../contract/protocol.js";
 import type { ScheduleInput } from "../contract/schedule-protocol.js";
 import type { Json } from "../contract/stream-ops.js";
 import { CallError } from "../core/extensions/views.js";
@@ -16,8 +16,8 @@ import { AgentHttp } from "./agent-http.js";
 import { Commands, validCommand } from "./commands.js";
 import { HostHttp } from "./host-http.js";
 import { body, failure, logFailure, sendJson, statusOf } from "./io.js";
-import { LiveStreams } from "./live-streams.js";
-import { exact, shaped, type Same } from "./shape.js";
+import { LiveStreams, MAX_FOLLOWED } from "./live-streams.js";
+import { exact, shaped, Uuid, type Same } from "./shape.js";
 import { Notifications } from "./notifications.js";
 import type { ProviderHttp } from "./provider-http.js";
 import { validEndpoint } from "./push.js";
@@ -47,6 +47,13 @@ const validNotify = {
   endpoint: shaped(exact({ endpoint })),
   presence: shaped(exact({ page: word("^[\\w-]{1,64}$"), visible: Type.Boolean() })),
 };
+/** The sessions a page follows on its live stream: each once, at most 16. */
+const FollowShape = exact({
+  rev: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+  sessions: Type.Array(Uuid, { maxItems: MAX_FOLLOWED, uniqueItems: true }),
+});
+true satisfies Same<Static<typeof FollowShape>, LiveFollow>;
+const validFollow = shaped(FollowShape);
 /** A routine switched on or off. */
 const validSwitch = shaped(exact({ on: Type.Boolean() }));
 
@@ -184,7 +191,12 @@ export class SessionHttp {
     if (path === "/api/agents" || path.startsWith("/api/agents/")) return this.agents.handle(request, response);
     if (path.startsWith("/api/notifications/") && plain && method === "POST")
       return this.notify(path, request, response, device ?? "local");
-    if (path === "/api/live" && plain && method === "GET") return this.live.workspaceChanges(response, device);
+    if (path === "/api/live" && plain && method === "GET") return this.live.open(response, device);
+    const stream = /^\/api\/live\/([\w-]+)$/.exec(path);
+    if (stream && UUID.test(stream[1]!) && plain && method === "POST") {
+      this.live.follow(stream[1]!, validFollow(await body(request)), device);
+      return sendJson(response, 200, {});
+    }
     if (path === "/api/host" && plain) return this.host.handle(request, response);
     if (path === "/api/host/notes" && plain && method === "GET") return this.host.notes(response);
     if (path.startsWith("/api/providers") && this.providers) return this.providers.handle(request, response);
@@ -214,11 +226,11 @@ export class SessionHttp {
     if (method === "GET" && view && plain) return this.files.component(view[1]!, response);
     const asset = /^\/api\/views\/assets\/([a-f0-9]{32}\.[a-z0-9]{2,5})$/.exec(path);
     if (method === "GET" && asset && plain) return this.files.asset(asset[1]!, response);
-    await this.session(request, response, url, device);
+    await this.session(request, response, url);
   }
 
-  /** `/api/sessions/<id>/…`: one session, its files, its history, its live document. */
-  private async session(request: IncomingMessage, response: ServerResponse, url: URL, device: string | undefined): Promise<void> {
+  /** `/api/sessions/<id>/…`: one session, its files, its history. Its live document comes on the page's stream. */
+  private async session(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
     const path = url.pathname;
     const method = request.method;
     const plain = !url.search;
@@ -236,13 +248,11 @@ export class SessionHttp {
     if (id && method === "GET" && attachment && plain) return this.files.attachment(id, attachment[1]!, response);
     if (id && method === "POST" && rest === "/calls" && plain) return this.call(id, validCall(await body(request)), response);
     if (id && method === "GET" && rest === "" && plain) return sendJson(response, 200, this.runtime.session(id));
-    const match = /^\/(live|items)(?:\/([\w-]{1,64})\/parts\/(\d{1,3}))?$/.exec(rest);
+    const match = /^\/items(?:\/([\w-]{1,64})\/parts\/(\d{1,3}))?$/.exec(rest);
     if (!id || method !== "GET" || !match) return sendJson(response, 404, { error: "not-found" });
-    const [, kind, itemId, part] = match;
-    if (kind === "live" && plain && !itemId) return this.live.session(id, response, device);
-    if (kind === "items" && itemId) return this.files.part(id, itemId, Number(part), url.searchParams, response);
-    if (kind === "items") return sendJson(response, 200, this.runtime.items(id, historyQuery(url.searchParams)), ITEMS_FRAME);
-    sendJson(response, 400, { error: "invalid-input" });
+    const [, itemId, part] = match;
+    if (itemId) return this.files.part(id, itemId, Number(part), url.searchParams, response);
+    return sendJson(response, 200, this.runtime.items(id, historyQuery(url.searchParams)), ITEMS_FRAME);
   }
 
   /** Stores a request's raw body as a file and answers what was stored. */

@@ -43,8 +43,14 @@ test("blocked browser storage supports live replies and a session unloaded by a 
   await reply.fill("keep through reopen");
   const { sessions } = await (await request.get("/api/sessions")).json();
   const id = sessions.findLast((s: { title: string }) => s.title === "peer unload regression").id;
-  // The old stream can still report Live until it sees the unload. Wait for its replacement.
-  const reconnected = page.waitForResponse((response) => response.ok() && response.url().endsWith(`/api/sessions/${id}/live`));
+  // The page can still report Live until it hears the unload. Wait for it to state its set again once it opened the session.
+  const reconnected = page.waitForResponse(
+    (response) =>
+      response.ok() &&
+      response.request().method() === "POST" &&
+      /\/api\/live\/[\w-]+$/.test(response.url()) &&
+      (response.request().postData() ?? "").includes(id),
+  );
   const stop = await request.post("/api/commands", {
     data: { type: "stop", commandId: crypto.randomUUID(), sessionId: id },
   });

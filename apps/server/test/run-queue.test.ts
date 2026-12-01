@@ -9,6 +9,7 @@ import { createAppServer } from "../src/http/server.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { addControlledExtension, testHome } from "./fixtures/home.js";
 import { eventually } from "./fixtures/local-provider.js";
+import { livePage } from "./fixtures/live-client.js";
 
 async function fixture(maxRunning: number) {
   const h = await testHome("pispark-queue-");
@@ -316,10 +317,15 @@ test("the live stream of a session that is not loaded says so as an event, not a
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const session = await runtime.create({ folder: await h.folder("work") });
     await runtime.stop(session.id);
-    const response = await fetch(`${base}/api/sessions/${session.id}/live`);
-    assert.equal(response.status, 200);
-    assert.match(response.headers.get("content-type") ?? "", /text\/event-stream/);
-    assert.equal(await response.text(), `event: unloaded\ndata: {"type":"unloaded","sessionId":"${session.id}"}\n\n`);
+    const page = await livePage(base);
+    assert.equal((await page.follow([session.id])).status, 200);
+    await eventually(() => page.events.some((event) => event.type === "unloaded"));
+    assert.deepEqual(page.events.at(-1), { type: "unloaded", sessionId: session.id });
+    // It left the page's set: opened again and stated again, it starts with a snapshot.
+    await runtime.open(session.id);
+    assert.equal((await page.follow([session.id])).status, 200);
+    await eventually(() => page.events.at(-1)?.type === "snapshot");
+    await page.close();
   } finally {
     await http.shutdown();
     server.closeAllConnections();

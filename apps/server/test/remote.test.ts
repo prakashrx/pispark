@@ -202,9 +202,33 @@ test("remote access: only paired devices at the address, managed only from this 
   assert.equal(status.devices.length, 1);
   assert.ok(status.devices[0].lastUsed);
 
-  // Removed: its access ends at once.
+  // The device's live stream: only the device may say what it follows.
+  let endStream!: () => void;
+  const streamEnded = new Promise<void>((resolve) => (endStream = resolve));
+  const streamId = await new Promise<string>((resolve, reject) => {
+    const req = httpRequest(
+      { host: "127.0.0.1", port, path: "/api/live", headers: { Host: remoteHost, Origin: remote.origin, Cookie: cookie } },
+      (res) => {
+        res.setEncoding("utf8");
+        res.on("data", (text: string) => {
+          const ready = /"stream":"([\w-]+)"/.exec(text);
+          if (ready) resolve(ready[1]!);
+        });
+        res.on("end", endStream);
+        res.on("close", endStream);
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+  const follow = { rev: 1, sessions: [] };
+  assert.equal((await call(`/api/live/${streamId}`, { origin: local, body: follow })).status, 404, "not this computer's stream");
+  assert.equal((await call(`/api/live/${streamId}`, { ...remote, cookie, body: follow })).status, 200);
+
+  // Removed: its access ends at once, and so does its stream.
   await call("/api/remote", { origin: local, body: { action: "remove", device: status.devices[0].id } });
   assert.equal((await call("/api/sessions", { ...remote, cookie })).status, 401);
+  await streamEnded;
 
   // Off: PiSpark refuses the address and Tailscale stops serving it.
   status = (await call("/api/remote", { origin: local, body: { action: "off" } })).body;

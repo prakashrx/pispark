@@ -1,11 +1,24 @@
 import type { SessionAgent, ThinkingLevel } from "./agent-protocol.js";
 import type { DocOp, Json } from "./stream-ops.js";
-/** What the workspace stream (`GET /api/live`) says changed; a client re-reads only those. */
+/** What a page's live stream (`GET /api/live`) says changed in the workspace; a client re-reads only those. */
 export type WorkspaceArea = "sessions" | "schedules" | "routines" | "processes" | "host";
 export const WORKSPACE_AREAS: readonly WorkspaceArea[] = ["sessions", "schedules", "routines", "processes", "host"];
 export interface WorkspaceChange {
   type: "changed";
   areas: WorkspaceArea[];
+}
+/** A page's live stream (`GET /api/live`) is listening: `stream` names it when the page states what it follows. */
+export interface LiveReady {
+  type: "ready";
+  stream: string;
+}
+/**
+ * `POST /api/live/<stream>`: the whole set of sessions the page follows now (at most 16). `rev` grows
+ * with each set the page states, so one arriving late is ignored.
+ */
+export interface LiveFollow {
+  rev: number;
+  sessions: string[];
 }
 /**
  * A file in a session's files folder (its artifacts): what the person attached, and what the agent
