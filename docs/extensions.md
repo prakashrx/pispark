@@ -333,6 +333,8 @@ The snapshot covers the copied files, not arbitrary modules or files the extensi
 
 Extensions run in the server process with the user's permissions. Their terminal text reaches the browser only as styled spans (links limited to http/https). Their Svelte components run in the PiSpark page, as trusted as the extension's server code: only extensions the session's agent enables are loaded, only files inside their folders are compiled, and nothing is claimed as isolated.
 
+An error from an extension's code that nothing catches (a timer that throws, a promise nobody awaits) does not stop the server: PiSpark writes it to standard error and logs `extension.failure` with the agent, and every session carries on. An error is the extension's when a frame of its stack is in the data folder, in the bundled `plugins/`, or outside PiSpark's install. Any other such error is PiSpark's own and stops the server, which the launcher restarts. This keeps one session's mistake from ending the others; it is not isolation, and an extension can still break the process in other ways. Stop timers and loops at `session_shutdown`: after it, using `pi` throws.
+
 ## How PiSpark draws the conversation
 
 The conversation is a list of **segments** (`session-turns.ts`): text, thinking, tool activity, custom messages and entries, summaries, diffs, pictures, notices. PiSpark draws each with the view registered for its kind (`features/workspace/views.svelte.ts`, defaults in `default-views.ts`), and describes tool calls with the views in `tool-views.ts` ("Editing demo.ts", then "Edited demo.ts"). This registry is PiSpark's own.

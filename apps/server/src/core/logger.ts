@@ -10,6 +10,7 @@ const events = [
   "http.reject",
   "http.failure",
   "command.failure",
+  "extension.failure",
   "agent.save",
   "session.create",
   "session.recover",

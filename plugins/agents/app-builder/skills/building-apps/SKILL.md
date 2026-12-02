@@ -97,6 +97,7 @@ export default function app(pi: ExtensionAPI) {
 - **Signing out in the draft signs the app out too,** for the same reason. If you try a sign-out, sign in again afterwards when you can, and tell the person either way.
 - **A token a service replaces:** read the keys again before each request and write the new pair at once. Never keep a token in a variable across requests: the app and its draft are two running copies of the same sign-in.
 - **Memory: nothing that matters.** Every change to the draft reloads it and clears memory, and so does every restart. Anything that must survive is in a file.
+- **Stop everything at `session_shutdown`:** timers, polling loops, watchers, requests under way. A reload or a publish closes the old copy's session, and after that its `pi` must not be used: an `emit` from a loop that ends after shutdown fails. Set a `closed` flag there and check it before anything that runs after an `await` or on a timer calls `show()`.
 - **Give the data a `version`,** and when you change its shape, read the old shape too (`migrate` above). The app on Home has data in the old shape when the person publishes, and they may go back a version.
 
 ## Pages
