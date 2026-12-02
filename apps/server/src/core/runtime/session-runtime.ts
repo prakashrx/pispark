@@ -529,7 +529,7 @@ export class SessionRuntime {
       session.checkSetup(fingerprint);
       if (!session.metadata.app || session.stopping) continue;
       if (fingerprint === session.metadata.setup) this.selfReloaded.delete(session.id);
-      else if (this.beingBuilt(session.metadata.agent)) continue;
+      else if (this.beingBuilt(session.metadata.agent)) this.waitingForBuilder.add(session.id);
       else if (fingerprint && this.host.requestSetup?.(session, { reload: true })) this.selfReloaded.add(session.id);
     }
     for (const id of this.selfReloaded)
@@ -539,6 +539,8 @@ export class SessionRuntime {
           if (runtimeError(error, "execution").code === "not-found") this.selfReloaded.delete(id);
         });
   }
+  /** Apps whose change waits for a session at work in their folder to be done (see `checkSetups`). */
+  private readonly waitingForBuilder = new Set<string>();
   /** Whether a session works in the agent's own folder and is not at rest: the app's builder, mid-turn. */
   private beingBuilt(agent: string): boolean {
     const same = sameFolder(this.agents.dir({ agent }));
@@ -973,8 +975,11 @@ export class SessionRuntime {
   /** A session became free: what waited for it is applied, then waiting wakes may go. */
   private freedSession(session: Session): void {
     if (!this.accepting) return;
-    // A session at work in an agent's folder is done: an app it changed loads its change now.
-    if (!session.metadata.app && session.metadata.cwd && isInside(this.agentsDir, session.metadata.cwd)) this.checkSetups();
+    // A session is done while an app waits for its builder: the app loads its change now, unless a builder still works.
+    if (!session.metadata.app && this.waitingForBuilder.size) {
+      this.waitingForBuilder.clear();
+      this.checkSetups();
+    }
     void this.applySetup(session)
       .catch(() => undefined)
       .finally(() => void this.wakes.drain());
