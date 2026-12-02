@@ -19,9 +19,17 @@ interface Answer {
   text: string;
   data?: unknown;
 }
+interface Standing extends Answer {
+  problem?: string;
+  pages?: { key: string; title: string }[];
+  errors?: string[];
+  held?: { extension: string; reason: string };
+  holdAsked?: { extension: string; reason: string };
+  log?: { at: string; level: string; text: string; from: string }[];
+}
 interface Api {
-  /** How an app stands, opened and brought up to date first. */
-  app(agent: string): Promise<Answer & { problem?: string; pages?: { key: string; title: string }[]; errors?: string[] }>;
+  /** How an app stands, opened and brought up to date first, with what keeps it awake and its newest log lines. */
+  app(agent: string): Promise<Standing>;
   startSession(fields: { brief: string; title?: string; agent?: string; folder?: string; collect?: boolean }): Promise<Answer>;
   wait(fields: { ids?: string[]; seconds?: number }, signal?: AbortSignal): Promise<Answer>;
 }
@@ -97,11 +105,27 @@ export default function appBuilder(pi: ExtensionAPI) {
     if (!host) throw new Error("Not available here: this session is not hosted by PiSpark.");
     return host.app(at!.app);
   };
+  /**
+   * Over the reply box once a change is kept: the version, and Undo to the version before.
+   * Nothing while the next turn runs.
+   */
+  const offerKept = (version?: { n: number; before?: number }) => {
+    if (!at || closed) return;
+    pi.events.emit("pispark:view", {
+      point: "session.input.above",
+      key: "kept",
+      ...(version ? { component: new URL("./Kept.svelte", import.meta.url), props: { n: version.n, before: version.before }, calls } : {}),
+    });
+  };
   /** A change that loads is kept as a version, so it can be undone. With `attention`, the Preview comes forward. */
   const keepIfLoads = async (attention: boolean) => {
     if (!at || !look(at).home) return;
     const stands = await standing();
-    if (stands.ok && !closed) keep(at);
+    if (stands.ok && !closed) {
+      const before = look(at).runs;
+      const version = keep(at);
+      if (version) offerKept({ n: version.n, ...(before !== undefined ? { before } : {}) });
+    }
     show(attention);
   };
   /** One run of a routine, now: a session of the app's agent, in the app's data, as its clock would start it. */
@@ -127,6 +151,7 @@ export default function appBuilder(pi: ExtensionAPI) {
     rollBack: (request: { n?: unknown }) => {
       if (!at || typeof request?.n !== "number") throw new Error("Name the version to go back to.");
       rollBack(at, request.n);
+      offerKept();
       show();
       return { n: request.n };
     },
@@ -168,6 +193,7 @@ export default function appBuilder(pi: ExtensionAPI) {
   });
   pi.on("agent_start", () => {
     touched = false;
+    offerKept();
   });
   // A turn ends with the app's change kept, when it loads: this turn's, or one made by hand since the last version.
   // Work that changed the app brings the Preview to the front, even where the agent looked at the app in the
@@ -232,6 +258,30 @@ export default function appBuilder(pi: ExtensionAPI) {
           .filter(Boolean)
           .join(" "),
       );
+    },
+  });
+  pi.registerTool({
+    name: "app_status",
+    label: "How the app is doing",
+    description:
+      "Say how the app the person uses is doing now: whether it loads and its pages, what keeps it awake or asks to, and the newest lines of its log (what its code wrote with host.log, and errors PiSpark caught in it, from routines and background work too). Use it when the person says something is wrong, before you guess, and after a change to background work.",
+    promptSnippet: "How the app is doing now: loads, stays awake, its newest log lines.",
+    parameters: Type.Object({}, { additionalProperties: false }),
+    async execute() {
+      if (!at) return said("This session does not build an app.");
+      const stands = await standing();
+      const lines = [stands.text];
+      if (stands.held) lines.push(`Kept awake by ${stands.held.extension}: ${stands.held.reason}.`);
+      else if (stands.holdAsked) lines.push(`It asks to stay awake (${stands.holdAsked.reason}); the person has not answered.`);
+      if (stands.log?.length)
+        lines.push(
+          "Newest log lines, newest first:",
+          ...stands.log.map(
+            (entry) => `- ${entry.at} ${entry.level}${entry.from === "failure" ? " (caught by PiSpark)" : ""}: ${entry.text}`,
+          ),
+        );
+      else lines.push("Its log is empty.");
+      return said(lines.join("\n"));
     },
   });
   pi.registerTool({

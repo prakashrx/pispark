@@ -1,5 +1,6 @@
 import { isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AppLogs } from "./app-logs.js";
 import type { SafeLogger } from "./logger.js";
 
 /**
@@ -53,7 +54,7 @@ const folded = (path: string) => (process.platform === "win32" ? path.toLowerCas
  * standard error, and the process keeps running. Any other such error is written there too and stops the process, as
  * Node would.
  */
-export function catchStrayErrors(folders: { app: string; data: string }, logger: SafeLogger): void {
+export function catchStrayErrors(folders: { app: string; data: string }, logger: SafeLogger, logs?: AppLogs): void {
   const stray = (error: unknown) => {
     const source = strayErrorSource(error, folders);
     if (!source) {
@@ -62,6 +63,13 @@ export function catchStrayErrors(folders: { app: string; data: string }, logger:
     }
     logger.event("extension.failure", { agentId: source.agentId, outcome: "failed", code: "extension", cause: error }, "error");
     console.error(`An extension's code failed and nothing caught it. PiSpark keeps running.\n${(error as Error).stack}`);
+    // The app's own log says what failed, in its words, for the person and for whoever builds it.
+    const where = (source.file.split(/[\\/]extensions[\\/]/).at(-1) ?? source.file).replaceAll("\\", "/");
+    logs?.write(source.agentId, {
+      level: "error",
+      text: `Nothing caught this error, in ${where}: ${error instanceof Error ? error.message : String(error)}`,
+      from: "failure",
+    });
   };
   process.on("uncaughtException", stray);
   process.on("unhandledRejection", stray);

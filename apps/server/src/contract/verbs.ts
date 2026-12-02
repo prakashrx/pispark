@@ -1,6 +1,7 @@
 import type { AgentDefinition } from "./agent-protocol.js";
 import type { AppCheck } from "./app.js";
 import type { Keys } from "./keys.js";
+import type { Log } from "./log.js";
 
 /**
  * What a session says to PiSpark about the things it started: ten verbs, one per word of the
@@ -134,10 +135,12 @@ export const RESULT_CHANNEL = "pispark:result";
 export const API_CHANNEL = "pispark:api";
 export type Verbs = ReturnType<typeof verbs>;
 /**
- * What `API_CHANNEL` hands an extension: the ten verbs, its agent's keys (`contract/keys.ts`), and
- * how an app stands (`contract/app.ts`).
+ * What `API_CHANNEL` hands an extension: the ten verbs, its agent's keys (`contract/keys.ts`), how
+ * an app stands (`contract/app.ts`), its agent's log (`contract/log.ts`), and `signal`, aborted
+ * when this copy of the session closes (a reload, a change, a restart, being put away): give it to
+ * a request, a long poll or a timer, and it stops with the copy.
  */
-export type Api = Verbs & { keys: Keys; app: AppCheck };
+export type Api = Verbs & { keys: Keys; app: AppCheck; log: Log; signal: AbortSignal };
 /**
  * Emitted on a session's bus for whatever reaches the session, before its agent hears of it: an
  * answer, a raise or a note from something it started, or an ask or a tell from the session that

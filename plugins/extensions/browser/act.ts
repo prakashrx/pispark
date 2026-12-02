@@ -11,9 +11,9 @@ export interface Request {
   target?: string;
   /** What the action takes: the text to fill or type, the key, the option, the files, the words to wait for, where to scroll, or the script. */
   value?: string;
-  /** For `wait`: wait for the words to go instead of to appear. */
+  /** For `wait`: wait for the words (or the target) to go instead of to appear. */
   gone?: boolean;
-  /** For `wait`: how long to wait for the words, or with no words how long to pause. */
+  /** For `wait`: how long to wait for the words or the target, or with neither how long to pause. */
   seconds?: number;
 }
 
@@ -44,7 +44,12 @@ function need(value: string | undefined, what: string): string {
  */
 export async function present(page: Page, target: string | undefined): Promise<Locator> {
   const element = locate(page, need(target, "a target: a reference from the outline, such as e12"));
-  if (!(await element.count())) throw new Error(NOT_FOUND);
+  const count = await element.count();
+  if (!count) throw new Error(NOT_FOUND);
+  // A selector that matches parts inside each other, such as an app's main inside the page's: the innermost.
+  // Parts side by side stay several, and say so where one is needed.
+  if (count > 1 && (await element.evaluateAll((all) => all.every((each, i) => i === 0 || all[i - 1]!.contains(each)))))
+    return element.last();
   return element;
 }
 
@@ -118,15 +123,16 @@ export async function act(page: Page, request: Request, folder: string): Promise
       await back(page);
       break;
     case "wait": {
-      const seconds = request.seconds ?? (request.value ? WAIT_SECONDS : 1);
-      if (!request.value) await page.waitForTimeout(seconds * 1000);
+      // An element (a target) is what to wait for when words could also be in what was already there.
+      const what = request.target ?? request.value;
+      const seconds = request.seconds ?? (what ? WAIT_SECONDS : 1);
+      if (!what) await page.waitForTimeout(seconds * 1000);
       else
-        await page
-          .getByText(request.value)
+        await (request.target ? locate(page, request.target) : page.getByText(what))
           .first()
           .waitFor({ state: request.gone ? "hidden" : "visible", timeout: seconds * 1000 })
           .catch(() => {
-            throw new Error(`"${request.value}" ${request.gone ? "was still there" : "did not show"} after ${seconds} seconds.`);
+            throw new Error(`"${what}" ${request.gone ? "was still there" : "did not show"} after ${seconds} seconds.`);
           });
       break;
     }
@@ -190,7 +196,9 @@ export function told(request: Request, outline: string): string {
     case "scroll":
       return element ? `Scrolled to ${element}` : `Scrolled ${request.value ?? "down"}`;
     case "wait":
-      return request.value ? `Waited for "${request.value}"${request.gone ? " to go" : ""}` : "Paused";
+      return (request.target ?? request.value)
+        ? `Waited for "${request.target ?? request.value}"${request.gone ? " to go" : ""}`
+        : "Paused";
     case "run":
       return "Ran a script";
   }

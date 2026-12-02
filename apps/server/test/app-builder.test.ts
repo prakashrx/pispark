@@ -426,9 +426,14 @@ test("App Builder shows the app beside the conversation; a turn that changed it 
     await turn(() => f.put("agents/trial/extensions/trial/index.ts", page(2)));
     await eventually(() => props().runs === 2 && !props().changed, 20_000);
     await eventually(() => running() === 2, 20_000);
+    // Over the reply box: the version kept, and Undo to the one before.
+    const kept = () => f.runtime.session(id).extensions.views.find((each) => each.key === "kept");
+    await eventually(() => !!kept());
+    assert.deepEqual(kept()!.props, { n: 2, before: 1 });
 
     // Going back: the app loads version 1 again by itself, and version 2 is still there to come back to.
     assert.deepEqual(await call("rollBack", { n: 1 }), { n: 1 });
+    await eventually(() => !kept());
     await eventually(() => props().runs === 1 && !props().changed);
     await eventually(() => running() === 1, 20_000);
     assert.deepEqual(

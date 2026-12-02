@@ -66,8 +66,9 @@ test("PiSpark keeps running after an extension's stray errors, logs them, and st
   const script = `
 import { catchStrayErrors } from ${module("../src/core/stray-errors.ts")};
 import { SafeLogger } from ${module("../src/core/logger.ts")};
+import { AppLogs } from ${module("../src/core/app-logs.ts")};
 const logger = new SafeLogger({ directory: ${JSON.stringify(join(data, "logs"))} });
-catchStrayErrors({ app: ${JSON.stringify(fileURLToPath(new URL("../../../", import.meta.url)))}, data: ${JSON.stringify(data)} }, logger);
+catchStrayErrors({ app: ${JSON.stringify(fileURLToPath(new URL("../../../", import.meta.url)))}, data: ${JSON.stringify(data)} }, logger, new AppLogs(${JSON.stringify(join(data, "logs", "apps"))}));
 (await import(${JSON.stringify(pathToFileURL(extension).href)})).start();
 await new Promise((resolve) => setTimeout(resolve, 300));
 console.log("still running");
@@ -99,4 +100,16 @@ setTimeout(() => { throw new Error("PiSpark's own"); }, 0);
   );
   // The log keeps names, never what an error said.
   assert.doesNotMatch(JSON.stringify(logged), /timer|nobody/);
+  // The agent's own log says what failed, in its words, where it shows in App info.
+  const own = (await readFile(join(data, "logs", "apps", "stray.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    own.map(({ level, from, text }) => ({ level, from, text })).sort((a, b) => a.text.localeCompare(b.text)),
+    [
+      { level: "error", from: "failure", text: "Nothing caught this error, in index.mjs: rejected with nobody waiting" },
+      { level: "error", from: "failure", text: "Nothing caught this error, in index.mjs: thrown from a timer" },
+    ],
+  );
 });

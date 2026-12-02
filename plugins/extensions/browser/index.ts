@@ -221,12 +221,12 @@ export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
           ACTIONS.map((action) => Type.Literal(action)),
           {
             description:
-              "fill sets a field's text at once; type presses its keys one by one. wait waits for words, or with no value pauses. run evaluates JavaScript in the page and returns its value, for anything the other actions do not cover.",
+              "fill sets a field's text at once; type presses its keys one by one. wait waits for words (value), or for an element (target: better when the words may be on the page already, such as in an earlier message), or with neither pauses. run evaluates JavaScript in the page and returns its value, for anything the other actions do not cover.",
           },
         ),
         target: Type.Optional(Type.String({ maxLength: 500 })),
         value: Type.Optional(Type.String({ maxLength: 20_000 })),
-        gone: Type.Optional(Type.Boolean({ description: "With wait: wait for the words to go instead of to appear." })),
+        gone: Type.Optional(Type.Boolean({ description: "With wait: wait for the words or the element to go instead of to appear." })),
         seconds: Type.Optional(
           Type.Integer({
             minimum: 1,

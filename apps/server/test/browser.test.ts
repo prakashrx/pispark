@@ -138,6 +138,8 @@ const PAGES: Record<string, string> = {
   "/": PAGE,
   "/kit": KIT,
   "/next": "<title>Next</title><h1>Next page</h1>",
+  // An app's own main inside the page's, as PiSpark shows an app.
+  "/nested": "<title>Nested</title><main><p>Frame</p><main><h1>The app</h1></main></main>",
   "/article":
     "<title>Article</title><nav>Menu words</nav><article><h1>On browsers</h1><p>First paragraph about reading.</p><p>Second paragraph about acting.</p></article>",
   // What it shows comes a moment after it loads, as an app's does.
@@ -172,6 +174,7 @@ test("a step is told as a person would say it", () => {
   assert.equal(told({ action: "click", target: "#save" }, OUTLINE), "Clicked #save");
   assert.equal(told({ action: "press", value: "Enter" }, OUTLINE), "Pressed Enter");
   assert.equal(told({ action: "wait", value: "Saved", gone: true }, OUTLINE), 'Waited for "Saved" to go');
+  assert.equal(told({ action: "wait", target: "e7", gone: true }, OUTLINE), 'Waited for "e7" to go');
   assert.equal(told({ action: "scroll" }, OUTLINE), "Scrolled down");
   assert.equal(told({ action: "type", target: "e9", value: "abc" }, OUTLINE), 'Typed in button "Save"');
   assert.equal(told({ action: "upload", target: "#file", value: "a.png" }, OUTLINE), "Chose a file for #file");
@@ -427,6 +430,8 @@ describe("the browser tools, with this machine's browser", () => {
     );
     assert.match((await tools.run("look", { read: "text", in: "nav" })).text, /Text of nav:\nMenu words$/);
     await assert.rejects(tools.run("look", { in: "#nowhere" }), /Nothing on the page matches that target/);
+    await tools.run("open", { url: `${origin}/nested` });
+    assert.match((await tools.run("look", { read: "text", in: "main" })).text, /Text of main:\nThe app$/);
 
     const kit = await tools.run("open", { url: `${origin}/kit` });
     assert.match(kit.text, /Layout checks: tap targets under 24 px: /);
@@ -479,6 +484,12 @@ describe("the browser tools, with this machine's browser", () => {
     await assert.rejects(
       tools.run("act", { action: "wait", value: "words that never come", seconds: 1 }),
       /^Error: "words that never come" did not show after 1 seconds\.$/,
+    );
+    // An element is waited for by its target, not by words that could be anywhere on the page.
+    assert.doesNotMatch((await tools.run("act", { action: "wait", target: 'heading "Kit"' })).text, /Error/);
+    await assert.rejects(
+      tools.run("act", { action: "wait", target: 'button "Never"', seconds: 1 }),
+      /^Error: "button "Never"" did not show after 1 seconds\.$/,
     );
     const run = async (value: string) => (await tools.run("act", { action: "run", value })).text.split("\n")[1];
     assert.deepEqual(

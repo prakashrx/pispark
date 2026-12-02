@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { LogLevel } from "../../contract/log.js";
 import { basename, dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -135,6 +136,9 @@ export interface RunHandle {
 type ModelSelection = Awaited<ReturnType<ProviderSettings["select"]>>;
 
 /** What a session needs from the runtime that holds it. */
+/** An extension's reply to a hold request (`HoldRequest.reply`). */
+type HoldReply = (answer: { state: "held" | "asked" | "released" | "refused" | "denied"; text: string }) => void;
+
 export interface SessionHost {
   readonly storage: SessionStorage;
   readonly slots: RunSlots;
@@ -178,8 +182,10 @@ export interface SessionHost {
   /** An extension asks to keep the session loaded (or lets go). */
   hold?(
     session: Session,
-    request: { extension: string; hold: boolean; reason: string },
+    request: { extension: string; hold: boolean; reason: string; reply?: HoldReply },
   ): { state: "held" | "asked" | "released" | "refused"; text: string };
+  /** A line for the session's agent's log (`contract/log.ts`). */
+  log?(session: Session, line: { level: LogLevel; text: string; data?: unknown; from: "app" | "failure" }): void;
   /** One of the session's runs ended (a child reports back). Called outside Pi's listeners. */
   ended?(session: Session, result: RunResult): void;
   /** A message from above reached the session while it works: a wait inside its turn ends early. */
@@ -289,6 +295,8 @@ export class Session {
   private closed = false;
   private extensionErrors = 0;
   private unsubscribe?: () => void;
+  /** Lets go of what the session's extensions ask on its bus, and aborts the API's signal. */
+  private unbindRequests?: () => void;
   /** The current (or last) run and its completion. */
   private run?: Run;
   private runDone?: Promise<RunResult>;
@@ -322,6 +330,8 @@ export class Session {
   resultData?: unknown;
   /** An extension asked to keep this session loaded; the agent does not allow it yet. */
   holdAsked?: { extension: string; reason: string };
+  /** Whom to tell when the person answers `holdAsked`: the extension's own reply, called again. Not saved. */
+  holdReply?: HoldReply;
   /** What its tools and extensions ask of PiSpark on its bus. */
   private readonly requests: SessionRequests;
 
@@ -712,7 +722,9 @@ export class Session {
         requests: {
           bind: (bus) => {
             this.bus = bus;
-            return this.requests.bind(bus, development);
+            const unbind = this.requests.bind(bus, development);
+            this.unbindRequests = unbind;
+            return unbind;
           },
         },
       },
@@ -796,6 +808,11 @@ export class Session {
         // Once the session is open, a failing handler is reported and the session keeps working, as in Pi.
         if (this.published) ui.extensionFailed(extensionName(failure.extensionPath), failure.event, failure.error);
         else this.error = "extension";
+        this.host.log?.(this, {
+          level: "error",
+          text: `The ${extensionName(failure.extensionPath)} extension failed in ${failure.event}: ${failure.error}`,
+          from: "failure",
+        });
         this.changed();
       },
     });
@@ -1629,6 +1646,8 @@ export class Session {
       await session.settingsManager.flush();
       if (session.settingsManager.drainErrors().length) cleanupError = "storage";
       this.unsubscribe?.();
+      // After its extensions heard the shutdown: what they started with the API's signal stops now.
+      this.unbindRequests?.();
       session.dispose();
       this.metadata.active = this.error === "storage";
       try {

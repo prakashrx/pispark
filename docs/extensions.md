@@ -244,13 +244,35 @@ Code that works on apps (one that builds an app and wants to know that what it j
 
 ```ts
 const stands = await host.app("feed");
-// { ok, text, session?, pages?, problem?, errors? }
+// { ok, text, session?, pages?, problem?, errors?, held?, holdAsked?, log? }
 ```
 
 - **It opens the app as its icon does,** and brings it up to date first: its own session is found or made, loaded, or reloaded once it is at rest if its agent's files changed. This is also how a builder working in the app's folder loads its change mid-turn: otherwise the app waits until the turn ends. The answer comes when it has loaded or has not, within 30 seconds.
 - **`ok`** says it is loaded with the files as they are now and offers its home view. `pages` are the views it offers, the home view first; `errors` are the last five errors its code reported; `text` says all of it in words, for an agent to read.
 - **`problem`** says why it did not load, when that can be said: the extension's file, from its `extensions` folder on, and the loader's own words. The same line is `problem` on the session's row and what the app's frame shows.
+- **`held`** says what keeps it loaded while no one watches, and **`holdAsked`** what asks to and waits for the person's answer. **`log`** is the newest ten lines of [its log](#its-log), newest first.
 - **Any app.** An extension runs as the person; nothing is claimed as a boundary. On the bus these are `pispark:app` messages, `{ request: { agent }, reply }` (`contract/app.ts`).
+
+### Its log
+
+What an extension's code does on its own (a routine's run, a connection, a timer) happens where no one watches. It says how that goes in its agent's log:
+
+```ts
+host.log("info", "Fetched 12 stories");
+host.log("error", "The feed did not answer", { status: 503 });
+```
+
+- **What it holds.** The lines the code wrote (`info`, `warn` or `error`; text up to 2,000 characters; data, as JSON, up to 4 KB), and what failed in the agent's extensions that PiSpark caught: a handler that threw, and an error nothing caught. One file per agent, `<data folder>/logs/apps/<agent id>.jsonl`, the newest kept as it grows past 256 KB. `GET /api/apps/<agent id>/log` answers the newest fifty, newest first.
+- **Where it shows.** An app's App info shows the last error and the recent log under Health, and [`host.app`](#how-an-app-stands) answers the newest lines, so whatever builds the app reads them too.
+- **Not for secrets.** It is the person's, on the computer that runs PiSpark, and shown in App info: keep keys and tokens out of it. On the bus these are `pispark:log` messages, `{ level, text, data? }` (`contract/log.ts`). In terminal Pi nobody listens.
+
+### When the copy closes
+
+A session's extensions run in a copy of it that closes at a reload, a change to its agent, a restart or when it is put away. `host.signal` is an `AbortSignal` aborted then, after `session_shutdown`: pass it to a request, a long poll or a timer, and what was under way stops with the copy instead of running on in one nobody can reach.
+
+```ts
+const updates = await fetch(url, { signal: host.signal });
+```
 
 Folder extensions only: a component file must live inside the extension's folder, so a single-file extension that wants a view becomes a folder (`extensions/<name>/index.ts`).
 
@@ -269,7 +291,7 @@ let host: Verbs | undefined; // the type is in apps/server/src/contract/verbs.ts
 pi.events.emit("pispark:api", (api: Verbs) => (host = api));
 ```
 
-PiSpark calls back at once with the agent's [keys](#keys) (`host.keys`), [how an app stands](#how-an-app-stands) (`host.app`) and ten functions named after the tools: `startSession`, `startProcess`, `schedule`, `send`, `wait`, `look`, `stop`, `raise`, `note` and `self`. Each takes the tool's own fields and resolves with `{ ok, text, data? }`. They only send `pispark:verb` messages on the session's bus, which stay the contract: an extension that wants no helper can send `{ request: { verb, …fields }, reply }` itself. In terminal Pi nobody calls back, `host` stays undefined, and the extension carries on.
+PiSpark calls back at once with the agent's [keys](#keys) (`host.keys`), [how an app stands](#how-an-app-stands) (`host.app`), [its log](#its-log) (`host.log`), [a signal for when the copy closes](#when-the-copy-closes) (`host.signal`) and ten functions named after the tools: `startSession`, `startProcess`, `schedule`, `send`, `wait`, `look`, `stop`, `raise`, `note` and `self`. Each takes the tool's own fields and resolves with `{ ok, text, data? }`. They only send `pispark:verb` messages on the session's bus, which stay the contract: an extension that wants no helper can send `{ request: { verb, …fields }, reply }` itself. In terminal Pi nobody calls back, `host` stays undefined, and the extension carries on.
 
 ```ts
 const review = (title: string, subject: unknown) => host!.startSession({ brief: `Review ${title}`, title, agent: "reviewer", data: { subject }, collect: true });
@@ -333,7 +355,7 @@ The snapshot covers the copied files, not arbitrary modules or files the extensi
 
 Extensions run in the server process with the user's permissions. Their terminal text reaches the browser only as styled spans (links limited to http/https). Their Svelte components run in the PiSpark page, as trusted as the extension's server code: only extensions the session's agent enables are loaded, only files inside their folders are compiled, and nothing is claimed as isolated.
 
-An error from an extension's code that nothing catches (a timer that throws, a promise nobody awaits) does not stop the server: PiSpark writes it to standard error and logs `extension.failure` with the agent, and every session carries on. An error is the extension's when a frame of its stack is in the data folder, in the bundled `plugins/`, or outside PiSpark's install. Any other such error is PiSpark's own and stops the server, which the launcher restarts. This keeps one session's mistake from ending the others; it is not isolation, and an extension can still break the process in other ways. Stop timers and loops at `session_shutdown`: after it, using `pi` throws.
+An error from an extension's code that nothing catches (a timer that throws, a promise nobody awaits) does not stop the server: PiSpark writes it to standard error, logs `extension.failure` with the agent, and writes what it said to [the agent's log](#its-log), and every session carries on. An error is the extension's when a frame of its stack is in the data folder, in the bundled `plugins/`, or outside PiSpark's install. Any other such error is PiSpark's own and stops the server, which the launcher restarts. This keeps one session's mistake from ending the others; it is not isolation, and an extension can still break the process in other ways. Stop timers and loops at `session_shutdown`: after it, using `pi` throws.
 
 ## How PiSpark draws the conversation
 

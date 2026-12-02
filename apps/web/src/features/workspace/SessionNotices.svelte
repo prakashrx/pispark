@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from "../../lib/ui/Button.svelte";
   import ContributionPoint from "./ContributionPoint.svelte";
+  import HoldAsk from "./HoldAsk.svelte";
   import { layout } from "../../shell/layout.svelte";
   import { commandUncertainty } from "./session-presentation";
   import { useSession, useSessions } from "./session-client.svelte";
@@ -94,19 +95,7 @@
 {/snippet}
 {#snippet reloading()}<p role="status" class="notice">The session reloads when this reply finishes; your messages stay.</p>{/snippet}
 {#snippet holdAsked()}
-  <div role="status" class="notice flex flex-wrap items-center gap-3">
-    <span class="min-w-0 flex-[1_1_20rem]">
-      <strong>{doc?.holdAsked?.extension}</strong> (an extension of {info?.agent.name}) wants to keep this session running when no one is
-      watching: <em>{doc?.holdAsked?.reason}</em>.
-      <span class="block text-xs text-muted-foreground">
-        Allowed, it stays loaded and starts again after PiSpark restarts. Pause all stops it.
-      </span>
-    </span>
-    <Button size="compact" variant="primary" onclick={() => void client.hold(session.id, "allow-hold")}>
-      Allow for {info?.agent.name}
-    </Button>
-    <Button size="compact" onclick={() => void client.hold(session.id, "deny-hold")}>Not now</Button>
-  </div>
+  <div class="notice"><HoldAsk /></div>
 {/snippet}
 
 {#each shown as notice, index (notice)}

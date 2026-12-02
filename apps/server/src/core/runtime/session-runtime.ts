@@ -14,6 +14,8 @@ import type { AppAnswer } from "../../contract/app.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { silentLogger, type SafeLogger } from "../logger.js";
 import { homePaths, type HomePaths } from "../home.js";
+import { AppLogs } from "../app-logs.js";
+import type { LogEntry } from "../../contract/log.js";
 import { isInside } from "../files.js";
 import { AgentStore } from "../agents/store.js";
 import { foldDrafts, type Fold } from "../agents/fold-drafts.js";
@@ -115,6 +117,8 @@ export class SessionRuntime {
   }
   private readonly appsDir: string;
   private readonly agentsDir: string;
+  /** Each agent's log (`contract/log.ts`). */
+  private readonly appLogs: AppLogs;
   private readonly keyStore: KeyStore;
   private readonly layered = new Map<string, boolean>();
   /** Delivery of every wake (whatever asks a session to work besides the person), and Pause all. */
@@ -152,6 +156,7 @@ export class SessionRuntime {
     this.settingsPath = paths.settings;
     this.appsDir = paths.apps;
     this.agentsDir = paths.agents;
+    this.appLogs = new AppLogs(join(paths.logs, "apps"));
     const stored = readSettings(this.settingsPath);
     this.slots = new RunSlots(configuration.maxRunning ?? stored.maxRunning);
     this.unattendedPaused = stored.unattendedPaused;
@@ -235,6 +240,7 @@ export class SessionRuntime {
       ended: (session, result) => this.children.ended(session, result),
       arrived: (session) => this.arrivals.tell(session.id, "message"),
       hold: (session, request) => this.holds.request(session, request),
+      log: (session, line) => this.appLogs.write(session.metadata.agent, line),
       toolsSeen: (fingerprint, paths, tools) => this.tools.remember(fingerprint, paths, tools),
       started: {
         say: (sessionId, verb, signal) => this.started.say(sessionId, verb, signal),
@@ -725,9 +731,27 @@ export class SessionRuntime {
   /**
    * How an app stands (`contract/app.ts`): its own session, opened as its icon opens it and
    * brought up to date with its agent's files. Answers when it has loaded or has not; a session
-   * that works is waited for, since it reloads once it is at rest.
+   * that works is waited for, since it reloads once it is at rest. With what keeps it loaded and
+   * the newest lines of its log.
    */
   async appStanding(agent: string): Promise<AppAnswer> {
+    const answer = await this.standingOf(agent);
+    const metadata = answer.session ? (this.live.get(answer.session)?.metadata ?? this.storage.read(answer.session)) : undefined;
+    const asked = answer.session ? this.live.get(answer.session)?.holdAsked : undefined;
+    const log = validAgentId(agent) ? this.appLogs.read(agent, 10) : [];
+    return {
+      ...answer,
+      ...(metadata?.held ? { held: { ...metadata.held } } : {}),
+      ...(asked ? { holdAsked: { ...asked } } : {}),
+      ...(log.length ? { log } : {}),
+    };
+  }
+  /** The newest lines of an agent's log, newest first (`GET /api/apps/<agent>/log`). */
+  appLog(agent: string): { entries: LogEntry[] } {
+    if (!validAgentId(agent)) throw new RuntimeError("invalid-input");
+    return { entries: this.appLogs.read(agent, 50) };
+  }
+  private async standingOf(agent: string): Promise<AppAnswer> {
     let id: string;
     try {
       id = await this.appSession(agent);

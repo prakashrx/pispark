@@ -91,7 +91,11 @@ test("Agent Builder asks before writing outside the agent and never changes app 
   agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never);
   const asked: string[] = [];
   let answer = false;
-  const ctx = { cwd: agent, ui: { confirm: async (_title: string, message: string) => (asked.push(message), answer) } };
+  const ctx = {
+    cwd: agent,
+    ui: { confirm: async (_title: string, message: string) => (asked.push(message), answer) },
+    sessionManager: { getSessionDir: () => join(root, "sessions", "s1") },
+  };
   const call = (path: string, toolName = "write") =>
     handlers.get("tool_call")!({ toolName, input: { path } }, ctx) as Promise<{ block?: boolean; reason?: string } | undefined>;
 
@@ -121,6 +125,13 @@ test("Agent Builder asks before writing outside the agent and never changes app 
   assert.equal(shipped?.block, true);
   assert.match(shipped!.reason!, /ships with PiSpark/);
   assert.equal(asked.length, 4, "app files are refused without asking");
+
+  // The session's own files folder is its own: written without asking. The rest of its folder is not.
+  answer = false;
+  assert.equal(await call(join(root, "sessions", "s1", "files", "patch.py")), undefined);
+  assert.equal(asked.length, 4);
+  assert.equal((await call(join(root, "sessions", "s1", "session.json")))?.block, true);
+  assert.equal(asked.length, 5);
 
   const prompt = (await handlers.get("before_agent_start")!({ systemPrompt: "Base." }, ctx)) as { systemPrompt: string };
   assert.ok(prompt.systemPrompt.startsWith("Base.\n\n## Agent Builder"));
