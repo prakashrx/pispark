@@ -3,7 +3,7 @@ import { hostedTest as test } from "./isolated-host";
 
 // App Builder comes with PiSpark. "New app" on Home and "Change" on an app open the conversation an
 // app is built in, with the app itself running beside it: there is no draft and nothing to publish.
-// Every change that loads is kept as a version when App Builder's turn ends. "Feed app" is an app.
+// A turn of App Builder that changed the app can be undone, once. "Feed app" is an app.
 const apps = (page: Page) => page.getByRole("navigation", { name: "Apps" });
 const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
 const chip = (page: Page, state: string) => page.getByRole("button", { name: state, exact: true });
@@ -30,21 +30,11 @@ const change = async (page: Page) => {
   await page.getByRole("menuitem", { name: "Change" }).click();
   await expect(page).toHaveURL(/#\/s\/[0-9a-f-]+\/view\/preview$/);
 };
-/** A turn of App Builder ends: what changed is kept as a version, when it loads. */
-const finishTurn = async (page: Page) => {
-  await reply(page).fill("done");
+/** A turn of App Builder: `text` is what it is told (the test model reads `tool:` as a tool to call). */
+const turn = async (page: Page, text = "done") => {
+  await reply(page).fill(text);
   await reply(page).press("Enter");
 };
-/** A menu in the preview, opened from More. A session that comes back on screen draws its view once more a moment later, which closes a menu opened before that. */
-const versionsOf = async (page: Page) => {
-  await expect(async () => {
-    if (!(await page.getByRole("menuitem", { name: "Versions" }).isVisible()))
-      await page.getByRole("button", { name: "More", exact: true }).click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Reload", "Versions"], { timeout: 1000 });
-    await page.getByRole("menuitem", { name: "Versions" }).click({ timeout: 1000 });
-  }).toPass();
-};
-
 test("a new app is named in place on Home, built in its own folder beside the conversation, and is on Home once it has a page", async ({
   page,
 }) => {
@@ -75,7 +65,7 @@ test("a new app is named in place on Home, built in its own folder beside the co
   await chip(page, "New").focus();
   await page.keyboard.press("Enter");
   const about = page.getByRole("dialog", { name: "About Reading list" });
-  await expect(about).toContainText("Nothing is kept yet.");
+  await expect(about).toContainText("When it finishes a change, you can undo it");
   await expect(about).toContainText("A message it sends is sent.");
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();
@@ -84,7 +74,7 @@ test("a new app is named in place on Home, built in its own folder beside the co
   await page.goto("/");
   await expect(apps(page).getByRole("link")).toHaveText([/Feed app/, /Log app/]);
 
-  // App Builder builds it: it is on Home at once, with no reload, and the turn's end keeps it as version 1.
+  // App Builder builds it: it is on Home at once, with no reload.
   const files = await dataFolder(page);
   await files.put(
     "agents/reading-list/extensions/app/index.ts",
@@ -110,24 +100,22 @@ test("a new app is named in place on Home, built in its own folder beside the co
   ).toBeVisible({
     timeout: 20_000,
   });
-  await finishTurn(page);
-  await expect(chip(page, "Version 1")).toBeVisible({ timeout: 20_000 });
+  await expect(chip(page, "Running")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("link", { name: "Open app" })).toHaveAttribute("href", "#/app/reading-list");
   expect(errors).toEqual([]);
 });
 
-test("an app is changed in place: what changed shows at once, is kept when the turn ends, and an earlier version is one step away", async ({
-  page,
-}) => {
+test("an app is changed in place: what changed shows at once, and a turn's change is undone in one click", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await change(page);
-  const files = await dataFolder(page);
-  // The app itself runs beside the conversation, at the version it was before App Builder.
+  // The app itself runs beside the conversation, as it is on Home.
   await expect(feed(page).getByRole("heading", { name: "Today's stories" })).toBeVisible();
   await expect(reply(page)).toBeVisible();
-  await expect(chip(page, "Version 1")).toBeVisible();
+  await expect(chip(page, "Running")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open app" })).toHaveAttribute("href", "#/app/feed-app");
+  const undo = page.getByRole("button", { name: "Undo this change" });
+  await expect(undo).toHaveCount(0);
 
   // Phone size is a phone's width; Desktop lays the app out as on a laptop, shown smaller to fit.
   const box = () => feed(page).evaluate((node) => Math.round(node.getBoundingClientRect().width));
@@ -138,29 +126,26 @@ test("an app is changed in place: what changed shows at once, is kept when the t
   await expect(page.getByText(/^Shown at/)).toHaveCount(0);
   await page.getByRole("radiogroup", { name: "Preview size" }).getByText("Desktop").click();
 
-  // A change shows by itself, beside the conversation and on Home alike: it is the app.
-  await files.edit("agents/feed-app/extensions/app/Today.svelte", (text) => text.replace("Today's stories", "Today's top stories"));
+  // App Builder's turn changes the app: it shows beside the conversation and on Home alike, and Undo is over the reply box.
+  await turn(
+    page,
+    `tool:bash:${JSON.stringify({ command: `sed -i "s/Today's stories/Today's top stories/" extensions/app/Today.svelte` })}`,
+  );
   await expect(feed(page).getByRole("heading", { name: "Today's top stories" })).toBeVisible({ timeout: 20_000 });
-  await expect(chip(page, "Changed")).toBeVisible();
-  await finishTurn(page);
-  await expect(chip(page, "Version 2")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Feed app changed")).toBeVisible({ timeout: 20_000 });
   const builder = page.url();
   await page.getByRole("link", { name: "Open app" }).click();
   await expect(page.getByRole("heading", { name: "Today's top stories" })).toBeVisible({ timeout: 20_000 });
 
-  // Versions are a step in from More; going back is one more step, and leaves the data alone.
+  // A turn that only talks leaves the change undoable.
   await page.goto(builder);
-  await expect(feed(page).getByRole("heading", { name: "Today's top stories" })).toBeVisible({ timeout: 20_000 });
-  await versionsOf(page);
-  const versions = page.getByRole("dialog", { name: "Versions of Feed app" });
-  await expect(versions.getByRole("listitem")).toHaveText([/Version 2.*Now/, /Version 1.*As it was before App Builder.*Go back/]);
-  await versions.getByRole("listitem").filter({ hasText: "Version 1" }).getByRole("button", { name: "Go back" }).click();
-  const back = page.getByRole("dialog", { name: "Go back to version 1" });
-  await expect(back).toContainText("The data stays as it is now");
-  await back.getByRole("button", { name: "Go back to version 1" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Feed app is back at version 1." })).toBeVisible();
-  await expect(chip(page, "Version 1")).toBeVisible();
+  await turn(page);
+  await expect(page.getByText("local:done")).toBeVisible({ timeout: 20_000 });
+  await expect(undo).toBeVisible({ timeout: 20_000 });
+  // Undo: the app is as it was before the turn, by keyboard too, and there is nothing more to undo.
+  await undo.press("Enter");
   await expect(feed(page).getByRole("heading", { name: "Today's stories" })).toBeVisible({ timeout: 20_000 });
+  await expect(undo).toHaveCount(0);
   await page.goto("/#/app/feed-app");
   await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible({ timeout: 20_000 });
   expect(errors).toEqual([]);
@@ -200,19 +185,15 @@ test("on a phone the preview is a screen of its own, and what it opens comes fro
   await expect(page.getByRole("radiogroup", { name: "Preview size" })).toHaveCount(0);
   expect(await feed(page).evaluate((node) => Math.round(node.getBoundingClientRect().width))).toBe(390);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  const menu = page.getByRole("dialog", { name: "Feed app" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Reload", "Versions"]);
+  await chip(page, "Running").click();
+  const about = page.getByRole("dialog", { name: "About Feed app" });
   // A sheet: the screen's width, at its foot.
   await expect
     .poll(() =>
-      menu.evaluate((node) => {
+      about.evaluate((node) => {
         const at = node.getBoundingClientRect();
         return { left: Math.round(at.left), width: Math.round(at.width), bottom: Math.round(at.bottom) };
       }),
     )
     .toEqual({ left: 0, width: 390, bottom: 844 });
-  await menu.getByRole("menuitem", { name: "Versions" }).click();
-  const versions = page.getByRole("dialog", { name: "Versions of Feed app" });
-  await expect(versions.getByRole("listitem")).toHaveText([/Version 1.*As it was before App Builder.*Now/]);
 });

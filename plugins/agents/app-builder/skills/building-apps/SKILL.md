@@ -7,7 +7,7 @@ description: Build or change a PiSpark app in place. Use for any request to make
 
 An app is an agent with a home view: the person opens it, they do not talk to it. It is one Pi extension (`extensions/app/`) that offers its pages as views, keeps its data as files, and does its work in code, with a model only for the steps that need one.
 
-You build in the app's own folder, which is your working folder: what you change is the app the person uses, beside the conversation and on Home. PiSpark loads your change when you call `app_check` and when your turn ends, not at every file you write. A turn that ends with the app changed and loading is kept as a version the person can go back from.
+You build in the app's own folder, which is your working folder: what you change is the app the person uses, beside the conversation and on Home. PiSpark loads your change when you call `app_check` and when your turn ends, not at every file you write. When your turn ends, the person can undo what it changed in one click: only the newest turn's change.
 
 ## The shape of an app
 
@@ -99,7 +99,7 @@ export default function app(pi: ExtensionAPI) {
 - **What the person told you is not code.** A name, a city, a folder or anything else from this conversation goes in a setting the app shows or learns, never written into its code.
 - **Stop everything at `session_shutdown`:** timers, polling loops, watchers, requests under way. A reload or a change closes the old copy's session, and after that its `pi` must not be used: an `emit` from a loop that ends after shutdown fails. Pass `host.signal` to every `fetch` and long poll (it aborts when the copy closes), set a `closed` flag at shutdown, and check it before anything that runs after an `await` or on a timer calls `show()`.
 - **Say what background work did, in the app's log:** `host.log("info", "Fetched 12 stories")`, `host.log("error", "The feed did not answer", { status })`. It shows in App info, and `app_status` reads it. Never a key or a token.
-- **Give the data a `version`,** and when you change its shape, read the old shape too (`migrate` above). The data stays when the person goes back a version, so an older version may read a newer shape: keep what you do not know.
+- **Give the data a `version`,** and when you change its shape, read the old shape too (`migrate` above). The data stays when the person undoes a change, so older code may read a newer shape: keep what you do not know.
 - **Try things on the real data, then put it back.** Anything you add to try a page or a call, take out again before you finish.
 
 ## Pages
@@ -201,7 +201,6 @@ An app that keeps a connection open (a chat bot's long poll, a watcher, a socket
 1. `app_check` after every change. Fix what it reports before anything else.
 2. Open the app in the browser at `/#/app/<app id>` on PiSpark's own address, at phone size and at desktop size. Click through every page and every button you added. Read the problems the page reported.
 3. Try the empty state: what a person sees before there is any data.
-4. Call `app_check` with `changes`: what is different for the person, one to five short lines.
-5. Tell the person what to try, and what you could not check (a clock, a real sign-in, a service you did not call).
+4. Tell the person what to try, and what you could not check (a clock, a real sign-in, a service you did not call).
 
 The app's sign-ins and data are real while you build. Ask before a step that sends, posts, pays or deletes somewhere outside PiSpark.

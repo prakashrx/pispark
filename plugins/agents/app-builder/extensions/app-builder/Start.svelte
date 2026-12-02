@@ -7,8 +7,8 @@
   <h2>{made ? `What should change in ${name}?` : `What should ${name} do?`}</h2>
   {#if made}
     <p>
-      Say it in your own words. App Builder changes {name} itself, and you see it running in the Preview. Every change is kept, so you can go
-      back.
+      Say it in your own words. App Builder changes {name} itself, and you see it running in the Preview. If you don't like a change, undo it
+      in one click.
     </p>
   {:else}
     <p>

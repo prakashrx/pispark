@@ -1,16 +1,17 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type FSWatcher, mkdirSync, watch } from "node:fs";
 import { Type } from "typebox";
-import { begin, describe, keep, look, places, rollBack, routine, unpublished, type Places } from "./app.js";
+import { look, places, routine, unpublished, type Places } from "./app.js";
+import { remember, settle, undo, undoable } from "./undo.js";
 
 /**
  * App Builder's own part: the app it builds, shown beside the conversation, and what a person does
- * with it there (go back to an earlier version, run a routine once, ask for a fix).
+ * with it there (undo the newest change, run a routine once, ask for a fix).
  *
  * The session works in the app's own folder (made empty by PiSpark for "New app"), so what it
  * changes is the app. PiSpark loads a change once, when the turn ends or when `app_check` asks how
- * the app stands; a turn that changed the app and ends with it loading is kept as a version here
- * (`app.ts`), so every change can be undone.
+ * the app stands. When a turn starts, the app is copied aside, so the turn's change can be undone
+ * (`undo.ts`).
  */
 
 /** What PiSpark hands an extension that asks (`pispark:api`): the part used here. */
@@ -47,10 +48,10 @@ export default function appBuilder(pi: ExtensionAPI) {
   /** The app this session builds; none when it works anywhere else. */
   let at: Places | undefined;
   let watching: FSWatcher[] = [];
-  let settle: ReturnType<typeof setTimeout> | undefined;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
   /** Whether the agent is at rest, so a message to it starts a turn now. */
   let idle = () => true;
-  /** The app's files changed while the agent worked: when it is done, the change is kept and the Preview comes forward. */
+  /** The app's files changed while the agent worked: when it is done, Undo is offered and the Preview comes forward. */
   let touched = false;
   /** The session closed: nothing is shown or kept after that. */
   let closed = false;
@@ -59,7 +60,7 @@ export default function appBuilder(pi: ExtensionAPI) {
     if (!at || closed) return;
     let props: Record<string, unknown>;
     try {
-      props = { ...look(at) };
+      props = { ...look(at), undoable: undoable(at) };
     } catch {
       // Read while a file was half written: the next change shows it.
       return;
@@ -87,8 +88,8 @@ export default function appBuilder(pi: ExtensionAPI) {
   };
   const changed = () => {
     touched = true;
-    clearTimeout(settle);
-    settle = setTimeout(show, QUIET_MS);
+    clearTimeout(quiet);
+    quiet = setTimeout(show, QUIET_MS);
   };
   const watchFolder = () => {
     for (const each of watching) each.close();
@@ -105,27 +106,19 @@ export default function appBuilder(pi: ExtensionAPI) {
     if (!host) throw new Error("Not available here: this session is not hosted by PiSpark.");
     return host.app(at!.app);
   };
-  /**
-   * Over the reply box once a change is kept: the version, and Undo to the version before.
-   * Nothing while the next turn runs.
-   */
-  const offerKept = (version?: { n: number; before?: number }) => {
+  /** Undo over the reply box while there is a change to undo and the agent is at rest. */
+  const offerUndo = (on: boolean) => {
     if (!at || closed) return;
+    const shown = on && undoable(at);
     pi.events.emit("pispark:view", {
       point: "session.input.above",
-      key: "kept",
-      ...(version ? { component: new URL("./Kept.svelte", import.meta.url), props: { n: version.n, before: version.before }, calls } : {}),
+      key: "undo",
+      ...(shown ? { component: new URL("./Undo.svelte", import.meta.url), props: { name: look(at).name }, calls } : {}),
     });
   };
-  /** A change that loads is kept as a version, so it can be undone. With `attention`, the Preview comes forward. */
-  const keepIfLoads = async (attention: boolean) => {
-    if (!at || !look(at).home) return;
-    const stands = await standing();
-    if (stands.ok && !closed) {
-      const before = look(at).runs;
-      const version = keep(at);
-      if (version) offerKept({ n: version.n, ...(before !== undefined ? { before } : {}) });
-    }
+  /** The app loaded with its files as they are now, then shown; with `attention`, the Preview comes forward. */
+  const load = async (attention: boolean) => {
+    if (at && look(at).home) await standing().catch(() => {});
     show(attention);
   };
   /** One run of a routine, now: a session of the app's agent, in the app's data, as its clock would start it. */
@@ -148,12 +141,14 @@ export default function appBuilder(pi: ExtensionAPI) {
   };
 
   const calls = {
-    rollBack: (request: { n?: unknown }) => {
-      if (!at || typeof request?.n !== "number") throw new Error("Name the version to go back to.");
-      rollBack(at, request.n);
-      offerKept();
-      show();
-      return { n: request.n };
+    /** The app goes back to what it was before the newest change, and is loaded so. */
+    undo: async () => {
+      if (!at) throw new Error("This session does not build an app.");
+      if (!idle()) throw new Error("App Builder is at work: undo once it is done.");
+      undo(at);
+      offerUndo(false);
+      await load(false);
+      return {};
     },
     /** Loads the app again, whatever state it is in. */
     reload: async () => {
@@ -180,34 +175,42 @@ export default function appBuilder(pi: ExtensionAPI) {
     at = places(ctx.cwd);
     idle = () => ctx.isIdle();
     if (!at) return;
-    try {
-      begin(at);
-    } catch (error) {
-      ctx.ui.notify(`The app's first version could not be kept: ${(error as Error).message}`, "error");
-    }
     watchFolder();
     // PiSpark's New app and Change open the Preview beside the conversation where there is room; on a phone the
     // conversation comes first. Either way the Preview comes forward when work on the app is done (agent_end).
     show();
     greet(!ctx.sessionManager.getBranch().some((entry) => entry.type === "message"));
+    offerUndo(true);
   });
+  // A turn starts with the app copied aside: what Undo goes back to, if the turn changes it.
   pi.on("agent_start", () => {
     touched = false;
-    offerKept();
+    offerUndo(false);
+    if (!at) return;
+    try {
+      remember(at);
+    } catch {
+      /* Not copied: this turn's change cannot be undone, and the last one stays undoable. */
+    }
   });
-  // A turn ends with the app's change kept, when it loads: this turn's, or one made by hand since the last version.
-  // Work that changed the app brings the Preview to the front, even where the agent looked at the app in the
-  // Browser view meanwhile: what the person wants to see when it is done is the app.
+  // A turn that changed the app ends with Undo offered, and brings the Preview to the front, even where the agent
+  // looked at the app in the Browser view meanwhile: what the person wants to see when it is done is the app.
   pi.on("agent_end", () => {
     const attention = touched;
     touched = false;
-    clearTimeout(settle);
-    if (!at || (!attention && !look(at).changed)) return;
-    void keepIfLoads(attention).catch(() => show(attention));
+    clearTimeout(quiet);
+    if (!at) return;
+    try {
+      settle(at, attention);
+    } catch {
+      /* Left as it was: the last change stays undoable. */
+    }
+    offerUndo(true);
+    if (attention) void load(true);
   });
   pi.on("session_shutdown", () => {
     closed = true;
-    clearTimeout(settle);
+    clearTimeout(quiet);
     for (const each of watching) each.close();
     watching = [];
   });
@@ -216,30 +219,17 @@ export default function appBuilder(pi: ExtensionAPI) {
     name: "app_check",
     label: "Check the app",
     description:
-      "Load the app with its files as they are now and say how it stands: that it loaded and which pages it offers, or why it did not load (the file and the error), and what its code reported as errors. The app the person uses is this one: PiSpark loads your change now, and again when your turn ends. Call it after every change, before you look at the app in the browser or tell the person it is ready. With `changes`, also record what this change does for the person, which is kept with it as a version they can go back from.",
-    promptSnippet: "Load the app with your change and say whether it runs; record what changed for the person.",
+      "Load the app with its files as they are now and say how it stands: that it loaded and which pages it offers, or why it did not load (the file and the error), and what its code reported as errors. The app the person uses is this one: PiSpark loads your change now, and again when your turn ends. Call it after every change, before you look at the app in the browser or tell the person it is ready.",
+    promptSnippet: "Load the app with your change and say whether it runs.",
     promptGuidelines: [
       "After changing the app's files, call app_check and fix what it reports before anything else. Never end your turn with an app that does not load: the person's app is down until it does.",
-      "When the change is ready to try, pass app_check `changes`: one to five short plain lines on what is different for the person.",
     ],
-    parameters: Type.Object(
-      {
-        changes: Type.Optional(
-          Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
-            maxItems: 8,
-            description:
-              'What this change does for the person, in plain words, newest wording replaces the last: ["Each story shows its source"].',
-          }),
-        ),
-      },
-      { additionalProperties: false },
-    ),
-    async execute(_id, { changes }) {
+    parameters: Type.Object({}, { additionalProperties: false }),
+    async execute() {
       if (!at)
         return said(
           "This session does not build an app: there is nothing to check. An app is built from Home, with New app, or Change on an app.",
         );
-      if (changes) describe(at, changes);
       const seen = look(at);
       if (!seen.home)
         return said(
@@ -310,7 +300,7 @@ export default function appBuilder(pi: ExtensionAPI) {
       ? [
           "## The app",
           `You are building the app "${look(at).name}" (id ${at.app}). Your working folder (${at.folder}) is the app itself: what you change is what the person uses. There is no draft and nothing to publish.`,
-          "PiSpark loads your change when you call app_check, and once more when your turn ends; not at every file you write. A turn that changed the app and ends with it loading is kept as a version, which the person can go back from in the Preview.",
+          "PiSpark loads your change when you call app_check, and once more when your turn ends; not at every file you write. When your turn ends, the person can undo what it changed in one click; only the newest turn's change can be undone.",
           `The app's data is ${at.data}: its real data. The app's code finds it as its working folder (ctx.cwd). Anything you add there to try something, take out again before you finish.`,
           "The person sees the app running in the Preview view (beside this conversation, or a screen of its own on a phone), at phone and desktop size, and on Home. It comes forward by itself when you finish work that changed the app: no need to tell them to open it.",
           `To look at the app yourself, open ${address(at.app)} in the browser, at phone size and at desktop size.`,
