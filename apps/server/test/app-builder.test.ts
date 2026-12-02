@@ -9,17 +9,8 @@ import { listAgents, resolveSetup } from "../src/core/agents/resolve.js";
 import { loadProblem, RuntimeError } from "../src/core/runtime/errors.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { validCommand } from "../src/http/commands.js";
-import {
-  begin,
-  describe,
-  digestOf,
-  keep,
-  look,
-  places,
-  rollBack,
-  unpublished,
-  when,
-} from "../../../plugins/agents/app-builder/extensions/app-builder/app.js";
+import { look, places, unpublished, when } from "../../../plugins/agents/app-builder/extensions/app-builder/app.js";
+import { remember, settle, undo, undoable } from "../../../plugins/agents/app-builder/extensions/app-builder/undo.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { testHome } from "./fixtures/home.js";
 
@@ -110,109 +101,63 @@ test("an app's places are read from its own folder", async (t) => {
   ]);
 });
 
-test("every change is kept as a version; the person's switches are no part of one", async (t) => {
-  const { home, put, json } = await folders(t);
-  await put("agents/list/agent.json", { name: "Reading list", resources: {} });
-  const at = places(join(home, "agents", "list"))!;
-  begin(at);
-  assert.deepEqual((({ home, changed, runs, versions }) => ({ home, changed, runs, versions }))(look(at)), {
-    home: false,
-    changed: true,
-    runs: undefined,
-    versions: [],
-  });
-
-  // App Builder builds: a home view, a routine, code, and its own history.
-  await put("agents/list/agent.json", {
-    name: "Reading list",
-    home: "home",
-    resources: { extensions: ["local:app"] },
-    routines: [MORNING],
-    on: ["tool:bash"],
-  });
-  await put("agents/list/extensions/app/index.ts", "export default () => {}; // 1\n");
+test("a turn's change can be undone once; the person's switches, the data and the app's own history stay", async (t) => {
+  const { home, put, read, json } = await folders(t);
+  await put("agents/list/agent.json", { name: "List", home: "home", resources: {}, routines: [MORNING] });
+  await put("agents/list/code.ts", "1");
   await put("agents/list/.git/HEAD", "ref");
-  describe(at, ["Two pages", " "]);
-  assert.equal(keep(at)!.n, 1);
-  assert.equal(existsSync(join(home, "app-builder", "list", "versions", "1", ".git")), false, "the app's own history is not copied");
-  let seen = look(at);
-  assert.deepEqual(
-    { changed: seen.changed, runs: seen.runs, what: seen.versions[0]?.what, routines: seen.routines },
-    {
-      changed: false,
-      runs: 1,
-      what: ["Two pages"],
-      routines: [{ id: "morning", name: "Morning fetch", when: "every day at 7:00", on: false }],
-    },
-  );
-  assert.equal(keep(at), undefined, "nothing changed: no new version");
+  const at = places(join(home, "agents", "list"))!;
+  assert.deepEqual(look(at), {
+    app: "list",
+    name: "List",
+    home: true,
+    routines: [{ id: "morning", name: "Morning fetch", when: "every day at 7:00", on: false }],
+  });
+  assert.equal(undoable(at), false);
 
-  // The person switches the routine on: no change to keep.
-  await put("agents/list/agent.json", { ...(await json("agents/list/agent.json")), on: ["tool:bash", "routine:morning"] });
-  seen = look(at);
-  assert.equal(seen.changed, false);
-  assert.equal(seen.routines[0]!.on, true);
+  // A turn changes the app.
+  remember(at);
+  await put("agents/list/code.ts", "2");
+  await put("agents/list/new.ts", "2");
+  settle(at, true);
+  assert.equal(undoable(at), true);
+  assert.equal(existsSync(join(home, "app-builder", "list", "before", ".git")), false, "the app's own history is not copied");
 
-  // A change: kept as the next version, without the person's switches.
-  await put("agents/list/extensions/app/index.ts", "export default () => {}; // 2\n");
-  assert.equal(look(at).changed, true);
-  const second = keep(at)!;
-  assert.deepEqual({ n: second.n, what: second.what }, { n: 2, what: ["A change"] });
-  assert.deepEqual((await json("app-builder/list/versions/2/agent.json")).on, ["tool:bash"]);
+  // The person switches something on, and the app writes data, after the turn.
+  await put("agents/list/agent.json", { ...(await json("agents/list/agent.json")), on: ["hold:app"] });
+  await put("apps/list/items.json", "new");
+
+  undo(at);
+  assert.equal(await read("agents/list/code.ts"), "1");
+  assert.equal(existsSync(join(home, "agents", "list", "new.ts")), false, "a file the turn added is gone");
+  assert.deepEqual((await json("agents/list/agent.json")).on, ["hold:app"]);
+  assert.equal(await read("apps/list/items.json"), "new");
+  assert.equal(await read("agents/list/.git/HEAD"), "ref");
+  assert.equal(undoable(at), false, "once");
+  assert.throws(() => undo(at), /no change to undo/);
 });
 
-test("going back keeps what the app is now first, keeps the person's switches, and leaves the data alone", async (t) => {
-  const { home, put, read, json } = await folders(t);
+test("a turn that changes nothing leaves the last change undoable", async (t) => {
+  const { home, put, read } = await folders(t);
   await put("agents/list/agent.json", { name: "List", home: "home", resources: {} });
   await put("agents/list/code.ts", "1");
   const at = places(join(home, "agents", "list"))!;
-  keep(at);
+  remember(at);
   await put("agents/list/code.ts", "2");
-  await put("agents/list/new.ts", "2");
-  keep(at);
-  await put("apps/list/items.json", "new");
-  await put("agents/list/agent.json", { ...(await json("agents/list/agent.json")), on: ["hold:app"] });
-  await put("agents/list/code.ts", "3 (not kept yet)");
-
-  assert.throws(() => rollBack(at, 7), /not kept/);
-  rollBack(at, 1);
+  settle(at, true);
+  // A turn that only talks.
+  remember(at);
+  settle(at, false);
+  assert.equal(existsSync(join(home, "app-builder", "list", "next")), false);
+  undo(at);
   assert.equal(await read("agents/list/code.ts"), "1");
-  assert.equal(existsSync(join(home, "agents", "list", "new.ts")), false, "a file the later version added is gone");
-  assert.deepEqual((await json("agents/list/agent.json")).on, ["hold:app"]);
-  assert.equal(await read("apps/list/items.json"), "new");
-  let seen = look(at);
-  assert.deepEqual(
-    { runs: seen.runs, changed: seen.changed, versions: seen.versions.map(({ n, what }) => [n, what[0]]) },
-    {
-      runs: 1,
-      changed: false,
-      versions: [
-        [3, "Before going back to version 1"],
-        [2, "A change"],
-        [1, "First version"],
-      ],
-    },
-  );
-  // And forward again, to what was not kept before going back.
-  rollBack(at, 3);
-  assert.equal(await read("agents/list/code.ts"), "3 (not kept yet)");
-  seen = look(at);
-  assert.deepEqual({ runs: seen.runs, versions: seen.versions.length }, { runs: 3, versions: 3 });
 });
 
-test("an app from before App Builder gets a first version, once; a draft put away with changes is found", async (t) => {
+test("a draft put away with changes is found", async (t) => {
   const { home, put } = await folders(t);
   await put("agents/feed/agent.json", { name: "Feed", home: "home", resources: {} });
   await put("agents/feed/code.ts", "on Home");
   const at = places(join(home, "agents", "feed"))!;
-  begin(at);
-  begin(at);
-  assert.deepEqual(
-    look(at).versions.map(({ n, what }) => [n, what]),
-    [[1, ["As it was before App Builder"]]],
-  );
-  assert.deepEqual(digestOf(at.folder), look(at).versions[0]!.digest);
-
   // Drafts from before apps changed in place: one with changes, one the same as the app, one of another app.
   await put("backups/drafts/feed-draft-2026-01-02/agent/agent.json", { name: "Feed", home: "home", resources: {}, draft: "feed" });
   await put("backups/drafts/feed-draft-2026-01-02/agent/code.ts", "never published");
@@ -371,19 +316,20 @@ test("App Builder ships built on Agent Builder, with a shell, the browser and it
   }
 });
 
-test("App Builder shows the app beside the conversation; a turn that changed it is kept once it loads, and going back undoes it", async () => {
+test("App Builder shows the app beside the conversation; a turn that changed it can be undone in one click", async () => {
   const f = await fixture();
   try {
     const id = await f.runtime.buildSession({ builder: "app-builder", name: "Trial" });
     const view = () => f.runtime.session(id).extensions.views.find((each) => each.key === "preview");
-    const props = () => view()?.props as { app: string; home: boolean; changed: boolean; runs?: number; versions: { n: number }[] };
+    const props = () => view()?.props as { app: string; home: boolean; undoable: boolean };
     const call = (name: string, data?: unknown) => f.runtime.call(id, "session.view", "preview", name, data as never);
+    const offered = () => f.runtime.session(id).extensions.views.find((each) => each.key === "undo");
     await eventually(() => !!view());
     assert.deepEqual(
       { title: view()?.title, wide: view()?.wide, ...props() },
-      { title: "Preview", wide: true, ...props(), app: "trial", home: false, changed: true },
+      { title: "Preview", wide: true, ...props(), app: "trial", home: false, undoable: false },
     );
-    assert.equal(props().runs, undefined);
+    assert.equal(offered(), undefined, "nothing to undo yet");
 
     /** One turn of the builder, with `work` done while it is under way, as its tools would. */
     const turn = async (work: () => Promise<void>) => {
@@ -406,43 +352,29 @@ test("App Builder shows the app beside the conversation; a turn that changed it 
       }
     };
 
-    // The app is built in its own folder: the turn ends, it loads, and it is kept as version 1.
+    // The app is built in its own folder: the turn ends, it loads, and Undo is offered over the reply box.
     await turn(async () => {
       for (const [file, content] of Object.entries(files(1))) await f.put(`agents/trial/${file}`, content);
       await f.put("agents/trial/agent.json", JSON.stringify(APP));
     });
-    await eventually(() => props().home && props().runs === 1 && !props().changed, 20_000);
+    await eventually(() => props().home && props().undoable, 20_000);
     assert.ok(listAgents(f.runtime.agents).some((agent) => agent.id === "trial" && agent.home === "home"));
     await eventually(() => running() === 1, 20_000);
+    await eventually(() => !!offered());
+    assert.deepEqual(offered()!.props, { name: "Trial" });
 
-    // A turn that leaves it not loading keeps nothing.
+    // A turn that leaves it not loading: Undo puts back the app as it was before that turn, and it loads again.
     await turn(() => f.put("agents/trial/extensions/trial/index.ts", page(2, "items.push(1);")));
-    await eventually(() => props().changed);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    assert.equal(props().runs, 1);
     assert.equal((await f.runtime.appStanding("trial")).ok, false);
-
-    // Fixed: version 2.
-    await turn(() => f.put("agents/trial/extensions/trial/index.ts", page(2)));
-    await eventually(() => props().runs === 2 && !props().changed, 20_000);
-    await eventually(() => running() === 2, 20_000);
-    // Over the reply box: the version kept, and Undo to the one before.
-    const kept = () => f.runtime.session(id).extensions.views.find((each) => each.key === "kept");
-    await eventually(() => !!kept());
-    assert.deepEqual(kept()!.props, { n: 2, before: 1 });
-
-    // Going back: the app loads version 1 again by itself, and version 2 is still there to come back to.
-    assert.deepEqual(await call("rollBack", { n: 1 }), { n: 1 });
-    await eventually(() => !kept());
-    await eventually(() => props().runs === 1 && !props().changed);
+    await eventually(() => !!offered());
+    assert.deepEqual(await call("undo"), {});
+    await eventually(() => !offered());
     await eventually(() => running() === 1, 20_000);
-    assert.deepEqual(
-      props().versions.map((version) => version.n),
-      [2, 1],
-    );
+    assert.equal(props().undoable, false);
+
     /** A call the extension refuses rejects with its own words. */
     const refused = (pattern: RegExp) => (error: unknown) => pattern.test((error as { detail?: string }).detail ?? "");
-    await assert.rejects(call("rollBack", { n: 9 }), refused(/not kept/));
+    await assert.rejects(call("undo"), refused(/no change to undo/));
   } finally {
     await f.cleanup();
   }

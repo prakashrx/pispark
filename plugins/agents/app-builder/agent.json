@@ -1,6 +1,6 @@
 {
   "name": "App Builder",
-  "description": "Builds an app with you: describe it and watch it take shape beside the conversation. Every change is kept, so you can go back.",
+  "description": "Builds an app with you: describe it and watch it take shape beside the conversation. Each change can be undone in one click.",
   "base": [
     "agent-builder"
   ],

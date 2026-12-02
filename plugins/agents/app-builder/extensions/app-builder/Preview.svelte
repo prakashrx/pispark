@@ -1,16 +1,15 @@
 <script lang="ts">
   /**
    * The app being built, beside the conversation it is built in: the app itself, really running, at
-   * phone or desktop size. One bar, then the app. The version is a chip at the start of the bar and
-   * Open app the one link at its end; what they and "more" open hangs from them, over the app (a
-   * sheet from the bottom on a phone). Nothing sits between the bar and the app, and nothing moves it.
+   * phone or desktop size. One bar, then the app. How the app stands is a chip at the start of the bar,
+   * and Reload and Open app are at its end; what the chip opens hangs from it, over the app (a sheet
+   * from the bottom on a phone). Nothing sits between the bar and the app, and nothing moves it.
    *
    * PiSpark draws the app (`host.App`); this draws what is around it.
    */
   import type { Component } from "svelte";
 
   type Stage = "open" | "none" | "failed" | "opening";
-  type Version = { n: number; at: string; what: string[] };
   type Routine = { id: string; name: string; when: string; on: boolean };
   type Host = {
     call: (name: string, data?: unknown) => Promise<unknown>;
@@ -23,18 +22,14 @@
     app = "",
     name = "",
     home = false,
-    changed = true,
-    runs,
-    versions = [],
+    undoable = false,
     routines = [],
     host,
   }: {
     app?: string;
     name?: string;
     home?: boolean;
-    changed?: boolean;
-    runs?: number;
-    versions?: Version[];
+    undoable?: boolean;
     routines?: Routine[];
     host: Host;
   } = $props();
@@ -52,24 +47,17 @@
   let error = $state("");
   /** What was just done, said once. */
   let said = $state("");
-  let view = $state<"menu" | "versions" | "rollback">("menu");
-  let rolling = $state<number>();
   /** A small screen: what opens is a sheet from the bottom. */
   let sheet = $state(false);
   let boxWidth = $state(0);
   let boxHeight = $state(0);
   let chip = $state<HTMLElement>();
-  let more = $state<HTMLElement>();
   let aboutPop = $state<HTMLElement>();
-  let morePop = $state<HTMLElement>();
 
-  /** The files are a kept version: nothing under way. */
-  const kept = $derived(runs !== undefined && !changed);
   /** A screen of its own, as on a phone: the app fills it, and there is no size to choose. */
   const narrow = $derived(boxWidth > 0 && boxWidth < 480);
   const scaled = $derived(!narrow && size === "desktop" && boxWidth > 0 && boxWidth < DESKTOP);
   const scale = $derived(scaled ? boxWidth / DESKTOP : 1);
-  const heading = $derived(view === "versions" ? `Versions of ${name}` : view === "rollback" ? `Go back to version ${rolling}` : name);
 
   $effect(() => {
     if (!said) return;
@@ -97,23 +85,17 @@
     else if (shown === which) shown = "";
     return open;
   };
-  // The menu is narrow; what it steps in to is not.
-  $effect(() => {
-    const width = view === "menu" ? 224 : 352;
-    if (morePop?.matches(":popover-open")) hang(morePop, more, "end", width);
-  });
   /** Escape closes what is open here and goes no further: the panel around this view steps back on Escape too. */
   function escape(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
-    const open = [aboutPop, morePop].find((pop) => pop?.matches(":popover-open"));
-    if (!open) return;
+    if (!aboutPop?.matches(":popover-open")) return;
     event.preventDefault();
     event.stopPropagation();
-    open.hidePopover();
-    (open === aboutPop ? chip : more)?.focus();
+    aboutPop.hidePopover();
+    chip?.focus();
   }
   const close = () => {
-    for (const pop of [aboutPop, morePop]) if (pop?.matches(":popover-open")) pop.hidePopover();
+    if (aboutPop?.matches(":popover-open")) aboutPop.hidePopover();
   };
   async function act(what: string, work: () => Promise<unknown>, done: (result: unknown) => string) {
     if (busy) return;
@@ -128,12 +110,6 @@
       busy = "";
     }
   }
-  const rollBack = () =>
-    act(
-      "rollback",
-      () => host.call("rollBack", { n: rolling }),
-      () => `${name} is back at version ${rolling}.`,
-    );
   const reload = () =>
     act(
       "reload",
@@ -152,20 +128,9 @@
       () => host.call("fix", { problem }),
       () => "",
     );
-
-  /** A time as a person says it: today's by the clock, an earlier one with its day. */
-  function time(iso: string | undefined): string {
-    const then = iso ? new Date(iso) : undefined;
-    if (!then || Number.isNaN(then.getTime())) return "";
-    const clock = then.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
-    if (days === 0) return `today, ${clock}`;
-    if (days === 1) return `yesterday, ${clock}`;
-    return `${then.toLocaleDateString([], days < 7 ? { weekday: "short" } : { day: "numeric", month: "short" })}, ${clock}`;
-  }
 </script>
 
-{#snippet icon(name: "down" | "more" | "back" | "next" | "check" | "reload" | "clock")}
+{#snippet icon(name: "down" | "check" | "reload")}
   <svg
     viewBox="0 0 24 24"
     fill="none"
@@ -176,12 +141,8 @@
     aria-hidden="true"
   >
     {#if name === "down"}<path d="m6 9 6 6 6-6" />
-    {:else if name === "more"}<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3" />
-    {:else if name === "back"}<path d="m15 6-6 6 6 6" />
-    {:else if name === "next"}<path d="m9 6 6 6-6 6" />
     {:else if name === "check"}<path d="m5 12.5 4.5 4.5L19 7.5" stroke-width="2.4" />
-    {:else if name === "reload"}<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />
-    {:else}<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />{/if}
+    {:else}<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />{/if}
   </svg>
 {/snippet}
 
@@ -197,9 +158,11 @@
       aria-haspopup="dialog"
       aria-expanded={shown === "about"}
     >
-      {#if kept}{@render icon("check")}Version {runs}{:else}<span class="dot" aria-hidden="true"></span>{runs === undefined
+      {#if home && stage === "open"}{@render icon("check")}Running{:else}<span class="dot" aria-hidden="true"></span>{!home
           ? "New"
-          : "Changed"}{/if}
+          : stage === "failed"
+            ? "Did not load"
+            : "Loading"}{/if}
       {@render icon("down")}
     </button>
     {#if !narrow}
@@ -212,17 +175,8 @@
       </div>
     {/if}
     <span class="grow"></span>
-    <button
-      type="button"
-      class="tap"
-      bind:this={more}
-      popovertarget={`${uid}-more`}
-      aria-label="More"
-      title="More"
-      aria-haspopup="menu"
-      aria-expanded={shown === "more"}
-    >
-      {@render icon("more")}
+    <button type="button" class="tap" aria-label="Reload" title="Reload" disabled={!home || !!busy} onclick={reload}>
+      {@render icon("reload")}
     </button>
     {#if home}<a class="button" href={`#/app/${app}`}>Open app</a>{/if}
   </div>
@@ -250,7 +204,10 @@
         <div class="note" role="alert">
           <p class="note-title">{name} did not load</p>
           {#if problem}<p class="why">{problem}</p>{/if}
-          <p>It shows the same on Home until it loads again. Go back to an earlier version under More, or ask App Builder to fix it.</p>
+          <p>
+            It shows the same on Home until it loads again. Ask App Builder to fix it{#if undoable}, or undo its last change over the reply
+              box{/if}.
+          </p>
           <button type="button" class="button" disabled={!!busy} onclick={fix}>Ask App Builder to fix it</button>
         </div>
       {:else if scaled}
@@ -274,9 +231,7 @@
     <div class="body">
       <h3>{name}</h3>
       <p class="quiet">
-        {#if runs === undefined}Nothing is kept yet. When App Builder finishes a change and {name} loads, it is kept as version 1.
-        {:else if changed}Changed since version {runs}. When App Builder finishes and {name} loads, the change is kept as a version.
-        {:else}At version {runs}. Every change App Builder makes is kept, so you can go back under More.{/if}
+        App Builder changes {name} itself. When it finishes a change, you can undo it over the reply box.
       </p>
       <dl class="facts">
         <div>
@@ -302,74 +257,6 @@
       </dl>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </div>
-  </div>
-
-  <div
-    id={`${uid}-more`}
-    class="pop"
-    class:sheet
-    onkeydown={escape}
-    popover="auto"
-    role="dialog"
-    aria-label={heading}
-    bind:this={morePop}
-    ontoggle={(event) => opened(event, "more") && ((view = "menu"), (error = ""), hang(morePop, more, "end", 224))}
-  >
-    {#if view === "menu"}
-      <ul class="menu" role="menu">
-        <li>
-          <button type="button" role="menuitem" class="row" disabled={!home || !!busy} onclick={reload}>
-            {@render icon("reload")}Reload
-          </button>
-        </li>
-        {#if versions.length}
-          <li>
-            <button type="button" role="menuitem" class="row" onclick={() => (view = "versions")}>
-              {@render icon("clock")}<span class="grow">Versions</span>{@render icon("next")}
-            </button>
-          </li>
-        {/if}
-      </ul>
-    {:else}
-      <div class="body">
-        <header class="head">
-          <button
-            type="button"
-            class="tap"
-            aria-label="Back"
-            onclick={() => ((error = ""), (view = view === "rollback" ? "versions" : "menu"))}
-          >
-            {@render icon("back")}
-          </button>
-          <h3>{heading}</h3>
-        </header>
-        {#if view === "versions"}
-          <ul class="versions">
-            {#each versions as version (version.n)}
-              <li>
-                <span class="n">Version {version.n}</span>
-                <span class="at">{time(version.at)}</span>
-                <span class="what">{version.what.join("; ")}</span>
-                {#if version.n === runs && !changed}
-                  <span class="now">{@render icon("check")}Now</span>
-                {:else}
-                  <button type="button" class="button" onclick={() => ((rolling = version.n), (error = ""), (view = "rollback"))}>
-                    Go back
-                  </button>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-          <p class="foot">The last twenty versions are kept.</p>
-        {:else if view === "rollback"}
-          <p class="quiet">
-            Its files become {name}'s again. The data stays as it is now, and {name} as it is now is kept as a version, so you can come back.
-          </p>
-          {#if error}<p class="error" role="alert">{error}</p>{/if}
-          <button type="button" class="button primary wide" disabled={!!busy} onclick={rollBack}>Go back to version {rolling}</button>
-        {/if}
-      </div>
-    {/if}
   </div>
 </div>
 
@@ -436,7 +323,7 @@
     outline: 2px solid var(--ring);
     outline-offset: 1px;
   }
-  /* The state of the draft: a shape and a word, and the way to what it runs on. */
+  /* How the app stands: a shape and a word, and the way to what it runs on. */
   .chip {
     display: inline-flex;
     align-items: center;
@@ -532,19 +419,6 @@
   }
   .button:hover:not(:disabled) {
     background: var(--accent);
-  }
-  .button.primary {
-    border-color: transparent;
-    background: var(--primary);
-    color: var(--primary-foreground);
-    font-weight: 600;
-  }
-  .button.primary:hover:not(:disabled) {
-    background: var(--interactive-hover, var(--primary));
-  }
-  .button.wide {
-    width: 100%;
-    min-height: 2.25rem;
   }
 
   /* The box the app is shown in: the whole area, or a phone's width. */
@@ -684,16 +558,6 @@
     font-size: var(--text-md);
     font-weight: 600;
   }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    margin: -0.25rem 0 -0.25rem -0.5rem;
-  }
-  .head .tap svg {
-    width: 1rem;
-    height: 1rem;
-  }
   .quiet {
     color: var(--muted-foreground);
   }
@@ -731,69 +595,5 @@
     display: block;
     color: var(--muted-foreground);
     font-weight: 400;
-  }
-  .menu {
-    padding: 0.375rem;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
-    width: 100%;
-    min-height: 2.25rem;
-    padding: 0.375rem 0.75rem;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    text-align: left;
-  }
-  .row:hover:not(:disabled) {
-    background: var(--accent);
-  }
-  .row svg {
-    color: var(--muted-foreground);
-  }
-  .versions li {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: baseline;
-    gap: 0.125rem 0.625rem;
-    padding: 0.5rem 0;
-    border-top: 1px solid var(--border);
-  }
-  .versions li:first-child {
-    border-top: 0;
-    padding-top: 0;
-  }
-  .n {
-    font-weight: 600;
-  }
-  .at {
-    color: var(--muted-foreground);
-  }
-  .what {
-    grid-column: 1 / 3;
-    grid-row: 2;
-  }
-  .versions .button,
-  .now {
-    grid-column: 3;
-    grid-row: 1 / 3;
-    align-self: center;
-  }
-  .now {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-size: var(--text-xs);
-    font-weight: 600;
-  }
-  .now svg {
-    width: 0.875rem;
-    height: 0.875rem;
-  }
-  .foot {
-    font-size: var(--text-xs);
-    color: var(--muted-foreground);
   }
 </style>

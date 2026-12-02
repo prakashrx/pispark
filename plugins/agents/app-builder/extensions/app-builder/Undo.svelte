@@ -1,22 +1,17 @@
 <script lang="ts">
   /**
-   * Over the reply box, once a turn that changed the app ends with it loading and kept: which
-   * version it is now, and Undo, which goes back to the version before. Gone when the next
-   * message is sent. Open app is in the Preview's bar.
+   * Over the reply box once App Builder's turn changed the app: Undo, which puts the app back as it
+   * was before that turn. Gone while the next turn runs, and once used.
    */
-  let {
-    n = 0,
-    before,
-    host,
-  }: { n?: number; before?: number; host: { call: (name: string, data?: unknown) => Promise<unknown> } } = $props();
+  let { name = "", host }: { name?: string; host: { call: (name: string, data?: unknown) => Promise<unknown> } } = $props();
   let busy = $state(false);
   let error = $state("");
   const undo = async () => {
-    if (busy || before === undefined) return;
+    if (busy) return;
     busy = true;
     error = "";
     try {
-      await host.call("rollBack", { n: before });
+      await host.call("undo");
     } catch (failure) {
       error = (failure as Error).message || "That did not work.";
     } finally {
@@ -25,16 +20,14 @@
   };
 </script>
 
-<div class="kept" role="status">
-  <span class="what"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>Kept as version {n}</span>
-  {#if before !== undefined}
-    <button type="button" class="button" disabled={busy} onclick={undo}>{busy ? "Undoing…" : "Undo this change"}</button>
-  {/if}
+<div class="undo" role="status">
+  <span class="what"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>{name || "The app"} changed</span>
+  <button type="button" class="button" disabled={busy} onclick={undo}>{busy ? "Undoing…" : "Undo this change"}</button>
   {#if error}<span class="error" role="alert">{error}</span>{/if}
 </div>
 
 <style>
-  .kept {
+  .undo {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -68,7 +61,6 @@
     background: var(--background);
     color: var(--foreground);
     font: inherit;
-    text-decoration: none;
     cursor: pointer;
   }
   .button:hover:not(:disabled) {
