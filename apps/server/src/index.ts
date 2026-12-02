@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createAppServer } from "./http/server.js";
 import { hostConfiguration } from "./http/host-configuration.js";
 import { lockHome, prepareHome } from "./core/home.js";
+import { catchStrayErrors } from "./core/stray-errors.js";
 import { SessionRuntime } from "./core/runtime/session-runtime.js";
 import { SessionHttp } from "./http/session-http.js";
 import { ProviderSettings } from "./core/runtime/provider-settings.js";
@@ -29,6 +30,8 @@ process.on("exit", releaseHome);
 const developmentOrigin = process.env.PISPARK_DEV_ORIGIN ?? (process.argv.includes("--dev") ? "http://127.0.0.1:5173" : undefined);
 // A development run also logs what a failure said; an installed build never does.
 const logger = new SafeLogger({ directory: paths.logs, details: developmentOrigin !== undefined });
+// An extension's error that nothing caught is logged, and every other session and app keeps running.
+catchStrayErrors({ app: fileURLToPath(new URL("../../../", import.meta.url)), data: paths.root }, logger);
 if (developmentOrigin && !/^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(developmentOrigin))
   throw new Error("PISPARK_DEV_ORIGIN must be an explicit loopback HTTP origin.");
 const providers = await ProviderSettings.create(configuration);
