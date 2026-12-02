@@ -3,9 +3,10 @@
    * What an app shows (see AppFrame): its page, which it draws whole, or the state where there is
    * no app to draw (it is opening, or it did not open), and at its foot, while one is open, what
    * only PiSpark can show because the app's session is not on screen: a question the app's code
-   * asks, and something it raised.
+   * asks, its request to stay awake, and something it raised.
    */
   import { href } from "../../routes";
+  import HoldAsk from "../workspace/HoldAsk.svelte";
   import SessionQuestions from "../workspace/SessionQuestions.svelte";
   import SessionView from "../workspace/SessionView.svelte";
   import type { Session } from "../workspace/session.svelte";
@@ -52,9 +53,10 @@
 {:else}
   <div class="note" role="status"><p>Opening {name}…</p></div>
 {/if}
-{#if session && frame.stage !== "failed" && (session.doc?.extensions.dialogs.length || frame.raised)}
+{#if session && frame.stage !== "failed" && (session.doc?.extensions.dialogs.length || session.doc?.holdAsked || frame.raised)}
   <div class="asks">
     <SessionQuestions />
+    {#if session.doc?.holdAsked}<div class="hold"><HoldAsk app /></div>{/if}
     {#if frame.raised}
       <p class="raised" role="status">
         <span><strong>{name} needs you:</strong> {frame.raised}</span>
@@ -113,6 +115,14 @@
   }
   .asks:empty {
     display: none;
+  }
+  .hold {
+    margin-bottom: 0.5rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card);
+    font-size: var(--text-sm);
   }
   .raised {
     display: flex;

@@ -42,7 +42,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 
 export default function app(pi: ExtensionAPI) {
-  let host: any; // PiSpark's verbs, keys and app check; undefined in terminal Pi
+  let host: any; // PiSpark's verbs, keys, log and signal; undefined in terminal Pi
   pi.events.emit("pispark:api", (api: unknown) => (host = api));
   let folder = "";
   let data = { version: 1, items: [] as { id: string; title: string; saved: boolean }[] };
@@ -97,7 +97,8 @@ export default function app(pi: ExtensionAPI) {
 - **A token a service replaces:** read the keys again before each request and write the new pair at once. Never keep a token in a variable across requests: a routine's run and the app are two running copies of the same sign-in.
 - **Memory: nothing that matters.** Every change you apply reloads the app and clears memory, and so does every restart. Anything that must survive is in a file.
 - **What the person told you is not code.** A name, a city, a folder or anything else from this conversation goes in a setting the app shows or learns, never written into its code.
-- **Stop everything at `session_shutdown`:** timers, polling loops, watchers, requests under way. A reload or a change closes the old copy's session, and after that its `pi` must not be used: an `emit` from a loop that ends after shutdown fails. Set a `closed` flag there and check it before anything that runs after an `await` or on a timer calls `show()`.
+- **Stop everything at `session_shutdown`:** timers, polling loops, watchers, requests under way. A reload or a change closes the old copy's session, and after that its `pi` must not be used: an `emit` from a loop that ends after shutdown fails. Pass `host.signal` to every `fetch` and long poll (it aborts when the copy closes), set a `closed` flag at shutdown, and check it before anything that runs after an `await` or on a timer calls `show()`.
+- **Say what background work did, in the app's log:** `host.log("info", "Fetched 12 stories")`, `host.log("error", "The feed did not answer", { status })`. It shows in App info, and `app_status` reads it. Never a key or a token.
 - **Give the data a `version`,** and when you change its shape, read the old shape too (`migrate` above). The data stays when the person goes back a version, so an older version may read a newer shape: keep what you do not know.
 - **Try things on the real data, then put it back.** Anything you add to try a page or a call, take out again before you finish.
 
@@ -189,10 +190,11 @@ Most of an app is plain code: fetching, parsing, saving, counting. Write that as
 
 An app that keeps a connection open (a chat bot's long poll, a watcher, a socket) works while its session is loaded.
 
-- **Ask to stay awake** when the connection must outlive the person looking: `pi.events.emit("pispark:hold", { extension: "app", hold: true, reason, reply })`, where `extension` is the extension's folder name. PiSpark asks the person once; until they allow it, the app unloads a while after nobody looks at it. Say so on its page.
+- **Ask to stay awake** when the connection must outlive the person looking: `pi.events.emit("pispark:hold", { extension: "app", hold: true, reason, reply })`, where `extension` is the extension's folder name. PiSpark asks the person once, at the app's foot; until they allow it, the app unloads a while after nobody looks at it. `reply` is called at once (`asked`, or `held` when already allowed) and again with their answer (`held` or `denied`): show what it last said, never ask again in a loop.
 - **One connection.** Start it once, and claim the slot before the first `await`, so a second start finds it taken.
 - **Retry, never give up for good.** A failed connection waits and tries again, and says on the page what is wrong in words.
-- **Stop it at `session_shutdown`,** with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
+- **Stop it with the copy:** pass `host.signal` to the poll, and stop at `session_shutdown` with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
+- **When something is wrong, look first:** `app_status` says whether the app loads, what keeps it awake, and the newest lines of its log.
 
 
 

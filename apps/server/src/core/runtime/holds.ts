@@ -24,11 +24,14 @@ export class Holds {
    * An extension asks to keep its session loaded (or lets go). Allowed by the agent, it is held at
    * once; otherwise the person is asked in the session (`holdAsked`) and the extension told so.
    */
-  request(session: Session, request: { extension: string; hold: boolean; reason: string }) {
+  request(session: Session, request: { extension: string; hold: boolean; reason: string; reply?: Session["holdReply"] }) {
     const { storage } = this.sessions;
     const metadata = session.metadata;
     if (!request.hold) {
-      if (session.holdAsked?.extension === request.extension) session.holdAsked = undefined;
+      if (session.holdAsked?.extension === request.extension) {
+        session.holdAsked = undefined;
+        session.holdReply = undefined;
+      }
       if (metadata.held?.extension === request.extension) {
         delete metadata.held;
         storage.write(metadata);
@@ -42,10 +45,15 @@ export class Holds {
       return { state: "refused" as const, text: `"${metadata.held.extension}" already keeps this session loaded.` };
     if (!this.allowed(metadata, request.extension)) {
       session.holdAsked = { extension: request.extension, reason: request.reason };
+      session.holdReply = request.reply;
       session.changed();
-      return { state: "asked" as const, text: "The person is asked to allow it; until then the session unloads when idle." };
+      return {
+        state: "asked" as const,
+        text: "The person is asked to allow it; until then the session unloads when idle. Your reply is called again with their answer.",
+      };
     }
     session.holdAsked = undefined;
+    session.holdReply = undefined;
     metadata.held = { extension: request.extension, reason: request.reason };
     storage.write(metadata);
     session.changed();
@@ -55,19 +63,31 @@ export class Holds {
   /**
    * The person answers a hold request: allowing it switches `hold:<extension>` on in the agent
    * (so its other sessions may hold too) and holds this session; "Not now" forgets the request.
+   * The extension that asked is told either way.
    */
   answer(id: string, allow: unknown): void {
     if (typeof allow !== "boolean") throw new RuntimeError("invalid-input");
     const session = this.sessions.get(id);
     const asked = session.holdAsked;
     if (!asked) throw new RuntimeError("not-found");
+    const reply = session.holdReply;
     session.holdAsked = undefined;
+    session.holdReply = undefined;
     if (allow) {
       this.sessions.agents.setSwitch(session.metadata.agent, switchName("hold", asked.extension), true);
       session.metadata.held = { ...asked };
       this.sessions.storage.write(session.metadata);
     }
     session.changed();
+    try {
+      reply?.(
+        allow
+          ? { state: "held", text: "Allowed: the session stays loaded while no one watches, and is loaded again after a restart." }
+          : { state: "denied", text: "The person said not now: the session unloads when idle." },
+      );
+    } catch {
+      /* The extension's own reply failed: the answer stands. */
+    }
   }
 
   /** The person lets go of a hold: the session unloads when idle. The agent still allows it. */

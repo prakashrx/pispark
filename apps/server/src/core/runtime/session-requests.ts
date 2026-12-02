@@ -3,6 +3,7 @@ import type { EventBus } from "@earendil-works/pi-coding-agent";
 import { HOLD_CHANNEL, type HoldRequest } from "../../contract/protocol.js";
 import { APP_CHANNEL, app, type AppMessage } from "../../contract/app.js";
 import { KEYS_CHANNEL, keys, type KeysMessage } from "../../contract/keys.js";
+import { LOG_CHANNEL, LOG_LEVELS, log, type LogMessage } from "../../contract/log.js";
 import {
   API_CHANNEL,
   RESULT_CHANNEL,
@@ -52,10 +53,18 @@ export class SessionRequests {
 
   /** Listens on the bus; `development` adds the extension tool's channel. Returns how to stop. */
   bind(bus: EventBus, development: boolean): () => void {
+    // Aborted when this copy closes, for what an extension started to stop with it.
+    const closing = new AbortController();
     const off = [
       bus.on(VERB_CHANNEL, (message) => this.verb(message)),
       // An extension asks for the verbs and its agent's keys as functions: the same messages, sent for it.
-      bus.on(API_CHANNEL, (take) => typeof take === "function" && take({ ...verbs(bus), keys: keys(bus), app: app(bus) } satisfies Api)),
+      bus.on(
+        API_CHANNEL,
+        (take) =>
+          typeof take === "function" &&
+          take({ ...verbs(bus), keys: keys(bus), app: app(bus), log: log(bus), signal: closing.signal } satisfies Api),
+      ),
+      bus.on(LOG_CHANNEL, (message) => this.log(message)),
       bus.on(KEYS_CHANNEL, (message) => this.keys(message)),
       bus.on(APP_CHANNEL, (message) => this.app(message)),
       ...(development ? [bus.on(EXTENSION_CHANNEL, (message) => void this.extension(message))] : []),
@@ -65,7 +74,17 @@ export class SessionRequests {
         if (validResultData(data)) this.session.resultData = structuredClone(data);
       }),
     ];
-    return () => off.forEach((each) => each());
+    return () => {
+      off.forEach((each) => each());
+      closing.abort();
+    };
+  }
+
+  /** An extension writes a line to its agent's log (`LOG_CHANNEL`). */
+  private log(value: unknown): void {
+    const message = value as LogMessage | undefined;
+    if (!message || typeof message !== "object" || !LOG_LEVELS.includes(message.level) || typeof message.text !== "string") return;
+    this.host.log?.(this.session, { level: message.level, text: message.text, data: message.data, from: "app" });
   }
 
   /** An extension reads or writes its agent's keys (`KEYS_CHANNEL`). */
@@ -104,6 +123,7 @@ export class SessionRequests {
       extension: message.extension,
       hold: message.hold,
       reason: message.reason?.trim() ?? "",
+      reply,
     }) ?? {
       state: "refused" as const,
       text: "Holding is not available here.",

@@ -24,6 +24,7 @@
   import { requestJson } from "../workspace/transport";
   import type { AppData } from "../../../../server/src/contract/protocol";
   import type { ScheduleSummary } from "../../../../server/src/contract/schedule-protocol";
+  import AppHealth from "./AppHealth.svelte";
   import AppRemove from "./AppRemove.svelte";
   import { build, canBuild } from "./app-builder";
   import { appStanding } from "./app-standing";
@@ -83,6 +84,8 @@
         {/if}
         <a class="ui-button" data-variant="primary" href={href({ name: "app", id })}>Open</a>
       </header>
+
+      <Card title="Health"><AppHealth {id} {own} /></Card>
 
       <Card title="Runs on its own">
         {#if routines.length}

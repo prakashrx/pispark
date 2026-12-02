@@ -8,6 +8,8 @@
  * builds an app and wants to know that what it just wrote runs; any app may be asked about.
  * Nothing is claimed as a boundary: an extension runs as the person.
  */
+import type { LogEntry } from "./log.js";
+
 export const APP_CHANNEL = "pispark:app";
 
 export interface AppRequest {
@@ -27,6 +29,12 @@ export interface AppAnswer {
   problem?: string;
   /** What its code reported as errors since it loaded: the last five, oldest first. */
   errors?: string[];
+  /** Kept loaded while no one watches, by one of its extensions, and why. */
+  held?: { extension: string; reason: string };
+  /** One of its extensions asked to be kept loaded, and the person has not answered yet. */
+  holdAsked?: { extension: string; reason: string };
+  /** The newest lines of its log (`contract/log.ts`), newest first: at most ten. */
+  log?: LogEntry[];
 }
 export interface AppMessage {
   request: AppRequest;

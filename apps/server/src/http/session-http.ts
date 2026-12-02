@@ -214,6 +214,8 @@ export class SessionHttp {
     }
     const appData = /^\/api\/apps\/([a-z0-9-]+)\/data$/.exec(path);
     if (appData && method === "GET" && plain) return sendJson(response, 200, await this.runtime.appData(appData[1]!));
+    const appLog = /^\/api\/apps\/([a-z0-9-]+)\/log$/.exec(path);
+    if (appLog && method === "GET" && plain) return sendJson(response, 200, this.runtime.appLog(appLog[1]!));
     if (method === "GET" && path === "/api/catalog" && plain)
       return sendJson(response, 200, { home: homedir(), recentFolders: this.runtime.recentFolders() } satisfies Catalog);
     if (method === "GET" && path === "/api/sessions" && (plain || url.search === "?archived")) {

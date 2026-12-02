@@ -126,7 +126,11 @@ export interface HoldRequest {
   hold: boolean;
   /** What it does while held, in a few words: "listening for Telegram messages". */
   reason?: string;
-  reply?: (answer: { state: "held" | "asked" | "released" | "refused"; text: string }) => void;
+  /**
+   * Told how it stands, at once. When the person is asked (`asked`), told again when they answer:
+   * `held` when they allow it, `denied` when they say not now.
+   */
+  reply?: (answer: { state: "held" | "asked" | "released" | "refused" | "denied"; text: string }) => void;
 }
 /**
  * A notice PiSpark showed in an open session (an extension's message or failure, an answered question),
