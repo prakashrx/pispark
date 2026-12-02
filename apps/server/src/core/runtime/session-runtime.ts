@@ -13,9 +13,10 @@ import type { SessionAgent, AgentSummary, AgentTarget } from "../../contract/age
 import type { AppAnswer } from "../../contract/app.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { silentLogger, type SafeLogger } from "../logger.js";
-import { homePaths } from "../home.js";
+import { homePaths, type HomePaths } from "../home.js";
 import { isInside } from "../files.js";
 import { AgentStore } from "../agents/store.js";
+import { foldDrafts, type Fold } from "../agents/fold-drafts.js";
 import { bindingOf, listAgents, resolveSetup, type Setup } from "../agents/resolve.js";
 import { DEFAULT_AGENT, validAgentId } from "../agents/format.js";
 import type { Json } from "../../contract/stream-ops.js";
@@ -113,6 +114,7 @@ export class SessionRuntime {
     return () => this.touchedListeners.delete(listener);
   }
   private readonly appsDir: string;
+  private readonly agentsDir: string;
   private readonly keyStore: KeyStore;
   private readonly layered = new Map<string, boolean>();
   /** Delivery of every wake (whatever asks a session to work besides the person), and Pause all. */
@@ -149,12 +151,14 @@ export class SessionRuntime {
     this.idleUnload = configuration.idleUnloadMs ?? 15 * 60_000;
     this.settingsPath = paths.settings;
     this.appsDir = paths.apps;
+    this.agentsDir = paths.agents;
     const stored = readSettings(this.settingsPath);
     this.slots = new RunSlots(configuration.maxRunning ?? stored.maxRunning);
     this.unattendedPaused = stored.unattendedPaused;
     this.timeout = configuration.operationTimeoutMs ?? 10_000;
     if (![this.maxLive, this.timeout].every((value) => Number.isSafeInteger(value) && value > 0)) throw new RuntimeError("configuration");
     this.storage = new SessionStorage(paths.sessions);
+    this.foldSessions(foldDrafts(paths), paths);
     this.agents = new AgentStore(
       paths.agents,
       paths.sessions,
@@ -171,11 +175,8 @@ export class SessionRuntime {
         // Whoever lists the agents hears of it.
         for (const listener of this.touchedListeners) listener();
       }),
-      // A removed agent's keys go with it. A draft has none of its own: its app's stay, unless the app never came to be.
-      this.agents.onRemove((id, draft) => {
-        this.keyStore.remove(id);
-        if (draft && !this.agents.exists({ agent: draft })) this.keyStore.remove(draft);
-      }),
+      // A removed agent's keys go with it.
+      this.agents.onRemove((id) => this.keyStore.remove(id)),
     ];
     this.unwatchAgents = () => unwatch.forEach((each) => each());
     const access: SessionAccess = {
@@ -251,11 +252,7 @@ export class SessionRuntime {
         return true;
       },
       pendingSetup: (id) => this.setup.view(id),
-      // A draft uses the keys of the app it is a draft of.
-      keys: (session, request) => {
-        const agent = session.metadata.agent;
-        return this.keyStore.answer(this.agentsKnown().get(agent)?.draft ?? agent, request);
-      },
+      keys: (session, request) => this.keyStore.answer(session.metadata.agent, request),
       app: (agent) => this.appStanding(agent),
       freed: (session) => this.freedSession(session),
       touched: () => {
@@ -405,8 +402,35 @@ export class SessionRuntime {
     return this.storage.unreadable;
   }
   /**
+   * Sessions follow the drafts folded into their apps at start (`foldDrafts`): a conversation that
+   * built in a draft's folder builds in the app's; the draft's own sessions (its app session, its
+   * helpers and runs) go to the app when the draft became it, and are archived when the app was kept.
+   */
+  private foldSessions(folds: Fold[], paths: HomePaths): void {
+    if (!folds.length) return;
+    const same = (a: string, b: string) => sameFolder(a)(b);
+    for (const metadata of this.storage.list())
+      for (const fold of folds) {
+        const draftFolder = join(paths.agents, fold.draft);
+        const draftData = join(paths.apps, fold.draft);
+        if (metadata.cwd && same(draftFolder, metadata.cwd)) {
+          this.storage.write({ ...metadata, cwd: join(paths.agents, fold.app) });
+          break;
+        }
+        if (metadata.agent !== fold.draft) continue;
+        if (fold.became)
+          this.storage.write({
+            ...metadata,
+            agent: fold.app,
+            ...(metadata.cwd && same(draftData, metadata.cwd) ? { cwd: join(paths.apps, fold.app) } : {}),
+          });
+        else if (!metadata.archived) this.storage.write({ ...metadata, archived: true });
+        break;
+      }
+  }
+  /**
    * Recent distinct working folders, newest first, for the New session folder picker. An app's own
-   * folder is its own, and a draft's folder is where it is built, not a place to start other work.
+   * folder is its own, and an agent's folder is where it is built, not a place to start other work.
    */
   recentFolders(limit = 8): string[] {
     const folders: string[] = [];
@@ -416,11 +440,14 @@ export class SessionRuntime {
     } catch {
       /* No app has a folder yet. */
     }
-    const drafts = [...this.agentsKnown().values()]
-      .filter((agent) => agent.draft)
-      .map((agent) => sameFolder(this.agents.dir({ agent: agent.id })));
+    let agents = this.agentsDir;
+    try {
+      agents = realpathSync.native(agents);
+    } catch {
+      /* No agent has a folder yet. */
+    }
     for (const session of this.storage.list().sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
-      if (session.cwd && !folders.includes(session.cwd) && !isInside(apps, session.cwd) && !drafts.some((same) => same(session.cwd))) {
+      if (session.cwd && !folders.includes(session.cwd) && !isInside(apps, session.cwd) && !isInside(agents, session.cwd)) {
         folders.push(session.cwd);
         if (folders.length >= limit) break;
       }
@@ -435,7 +462,6 @@ export class SessionRuntime {
       name: known?.name ?? metadata.agent,
       layered,
       ...(known?.home ? { home: known.home } : {}),
-      ...(known?.draft ? { draft: true as const } : {}),
     };
     const lastActivity = this.storage.lastActivity(metadata);
     const processes = this.processes?.runningIn(metadata.id);
@@ -487,9 +513,10 @@ export class SessionRuntime {
   /**
    * After any agent edit, flag open sessions whose resolved setup no longer matches. An app's own
    * session has no conversation where a person would be offered the reload, so it reloads itself,
-   * once it is at rest: an app shows its new version, and a draft what was just changed. A change
-   * that does not load leaves it unloaded, so it is opened again at the next change, which may be
-   * the one that does.
+   * once it is at rest. While a session works in the app's own folder (its builder, mid-turn), the
+   * app waits: the builder's change loads once, when its turn ends or when it asks how the app
+   * stands (`appStanding`), not at every file it writes. A change that does not load leaves it
+   * unloaded, so it is opened again at the next change, which may be the one that does.
    */
   private checkSetups(): void {
     for (const session of this.live.values()) {
@@ -502,6 +529,7 @@ export class SessionRuntime {
       session.checkSetup(fingerprint);
       if (!session.metadata.app || session.stopping) continue;
       if (fingerprint === session.metadata.setup) this.selfReloaded.delete(session.id);
+      else if (this.beingBuilt(session.metadata.agent)) continue;
       else if (fingerprint && this.host.requestSetup?.(session, { reload: true })) this.selfReloaded.add(session.id);
     }
     for (const id of this.selfReloaded)
@@ -510,6 +538,13 @@ export class SessionRuntime {
           // Put away or gone meanwhile: nothing to bring back. Anything else is tried again at the next change.
           if (runtimeError(error, "execution").code === "not-found") this.selfReloaded.delete(id);
         });
+  }
+  /** Whether a session works in the agent's own folder and is not at rest: the app's builder, mid-turn. */
+  private beingBuilt(agent: string): boolean {
+    const same = sameFolder(this.agents.dir({ agent }));
+    for (const session of this.live.values())
+      if (!session.metadata.app && session.metadata.cwd && !session.settled && same(session.metadata.cwd)) return true;
+    return false;
   }
   /** Apps' own sessions that reloaded themselves for a change (see `checkSetups`). */
   private readonly selfReloaded = new Set<string>();
@@ -774,13 +809,13 @@ export class SessionRuntime {
     }
     return { ok: false, session: id, text: "It is still busy. Ask again in a moment." };
   }
-  /** Builds are answered one at a time, so a draft is made once however many ask at once. */
+  /** Builds are answered one at a time, so a new app is made once however many ask at once. */
   private building: Promise<unknown> = Promise.resolve();
   /**
    * The conversation an app is built in (the `build` command): a session of `builder` working in
-   * the folder of the app's draft. The draft is found by its mark, or made empty: of the app
-   * named, or of a new app with the name given. The newest such session a person started is the
-   * one; with none, a new one, with no first message.
+   * the app's own folder, so what it changes is the app. The app named, or a new one, made empty,
+   * with the name given. The newest such session a person started is the one; with none, a new
+   * one, with no first message.
    */
   buildSession(request: { builder: string; app?: string; name?: string }): Promise<string> {
     const found = this.building.then(() => this.findBuildSession(request));
@@ -791,32 +826,30 @@ export class SessionRuntime {
     this.admit();
     if (!validAgentId(builder) || (app === undefined) === (name === undefined)) throw new RuntimeError("invalid-input");
     if (!this.agents.exists({ agent: builder })) throw new RuntimeError("agent");
-    const agents = listAgents(this.agents);
-    let draft: { id: string; name: string } | undefined;
+    let built: { id: string; name: string };
     try {
       if (app !== undefined) {
         if (!validAgentId(app)) throw new RuntimeError("invalid-input");
         // Only an app of the person's own: one with a home view, not one that ships with PiSpark.
-        const published = agents.find((agent) => agent.id === app && !agent.draft && !!agent.home && !agent.bundled && !agent.builtIn);
-        draft = agents.find((agent) => agent.draft === app);
-        if (!draft && !published) throw new RuntimeError("not-found");
-        draft ??= { id: this.agents.createDraft({ name: published!.name, app }).id, name: published!.name };
+        const found = listAgents(this.agents).find((agent) => agent.id === app && !!agent.home && !agent.bundled && !agent.builtIn);
+        if (!found) throw new RuntimeError("not-found");
+        built = { id: found.id, name: found.name };
       } else {
         const title = name!.trim();
         if (!title) throw new RuntimeError("invalid-input");
-        draft = { id: this.agents.createDraft({ name: title }).id, name: title };
+        built = { id: this.agents.createApp(title), name: title };
       }
     } catch (error) {
       throw runtimeError(error, "invalid-input");
     }
-    const folder = this.agents.dir({ agent: draft.id });
+    const folder = this.agents.dir({ agent: built.id });
     const same = sameFolder(folder);
     const earlier = this.storage
       .list()
       .filter((metadata) => metadata.agent === builder && !metadata.archived && !metadata.parent && !metadata.forkOf && !metadata.schedule)
       .filter((metadata) => same(metadata.cwd))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    return earlier?.id ?? (await this.createSession({ agent: builder, folder }, { title: draft.name })).id;
+    return earlier?.id ?? (await this.createSession({ agent: builder, folder }, { title: built.name })).id;
   }
   /** Where an app keeps its data and, for its own folder under the data root, how much is in it. */
   async appData(agent: string): Promise<AppData> {
@@ -940,6 +973,8 @@ export class SessionRuntime {
   /** A session became free: what waited for it is applied, then waiting wakes may go. */
   private freedSession(session: Session): void {
     if (!this.accepting) return;
+    // A session at work in an agent's folder is done: an app it changed loads its change now.
+    if (!session.metadata.app && session.metadata.cwd && isInside(this.agentsDir, session.metadata.cwd)) this.checkSetups();
     void this.applySetup(session)
       .catch(() => undefined)
       .finally(() => void this.wakes.drain());

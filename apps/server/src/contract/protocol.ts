@@ -392,10 +392,9 @@ export type Command = { commandId: string } & (
   | { type: "app"; agent: string }
   /**
    * The conversation an app is built in: a session of the agent `builder` that works in the
-   * folder of the app's draft (an agent with `draft` in its agent.json). The receipt names it.
-   * `app`: the app to change; its draft is made, empty, when there is none. `name` instead: a
-   * new app of that name, which begins as a draft. The newest such session is the one, or a new
-   * one with no first message. What goes in a draft is the builder's own work.
+   * app's own folder, so what it changes is the app. The receipt names it. `app`: the app to
+   * change. `name` instead: a new app of that name, made empty. The newest such session is the
+   * one, or a new one with no first message. What goes in the app is the builder's own work.
    */
   | { type: "build"; builder: string; app?: string; name?: string }
   | { type: "open" | "cancel" | "stop" | "archive" | "restore" | "delete" | "compact"; sessionId: string }

@@ -11,21 +11,19 @@ import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { validCommand } from "../src/http/commands.js";
 import {
   begin,
-  copyData,
   describe,
   digestOf,
-  discard,
+  keep,
   look,
   places,
-  publish,
   rollBack,
+  unpublished,
   when,
-} from "../../../plugins/agents/app-builder/extensions/app-builder/draft.js";
+} from "../../../plugins/agents/app-builder/extensions/app-builder/app.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { testHome } from "./fixtures/home.js";
 
 const MORNING = { id: "morning", name: "Morning fetch", cron: "0 7 * * *", prompt: "fetch" };
-const WEEKLY = { id: "weekly", name: "Weekly digest", cron: "0 8 * * 1", prompt: "digest" };
 
 /** A trial app with one page; `version` is what its page shows, so a test can see which code runs. */
 const page = (version: number, more = "") => `
@@ -72,9 +70,9 @@ async function fixture() {
   };
 }
 
-/** A data folder with the folders a draft's work touches, without PiSpark around it. */
+/** A data folder with the folders App Builder's work touches, without PiSpark around it. */
 async function folders(t: TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "pispark-draft-"));
+  const home = await mkdtemp(join(tmpdir(), "pispark-app-"));
   t.after(() => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const put = async (file: string, content: string | object) => {
     await mkdir(dirname(join(home, file)), { recursive: true });
@@ -85,25 +83,22 @@ async function folders(t: TestContext) {
   return { home, put, read, json };
 }
 
-test("a draft's places are read from its folder, and only a draft's folder has them", async (t) => {
+test("an app's places are read from its own folder", async (t) => {
   const { home, put } = await folders(t);
-  await put("agents/feed-draft/agent.json", { name: "Feed", draft: "feed" });
-  await put("agents/plain/agent.json", { name: "Plain" });
-  await put("agents/self/agent.json", { name: "Self", draft: "self" });
-  const at = places(join(home, "agents", "feed-draft"))!;
+  await put("agents/feed/agent.json", { name: "Feed" });
+  await mkdir(join(home, "agents", "empty"), { recursive: true });
+  const at = places(join(home, "agents", "feed"))!;
   assert.deepEqual(
-    { app: at.app, draftId: at.draftId, published: at.published, draftData: at.draftData, appData: at.appData, kept: at.kept },
+    { ...at },
     {
+      home,
       app: "feed",
-      draftId: "feed-draft",
-      published: join(home, "agents", "feed"),
-      draftData: join(home, "apps", "feed-draft"),
-      appData: join(home, "apps", "feed"),
+      folder: join(home, "agents", "feed"),
+      data: join(home, "apps", "feed"),
       kept: join(home, "app-builder", "feed"),
     },
   );
-  assert.equal(places(join(home, "agents", "plain")), undefined);
-  assert.equal(places(join(home, "agents", "self")), undefined);
+  assert.equal(places(join(home, "agents", "empty")), undefined);
   assert.equal(places(home), undefined);
   assert.deepEqual(["0 7 * * *", "30 8 * * 1", "0 9 * * 1-5", "*/15 * * * *", "5 * * * *", "0 7 1 * *"].map(when), [
     "every day at 7:00",
@@ -115,162 +110,116 @@ test("a draft's places are read from its folder, and only a draft's folder has t
   ]);
 });
 
-test("a new app: built in its draft, published as version 1, then updated; a new routine arrives switched off", async (t) => {
-  const { home, put, read, json } = await folders(t);
-  await put("agents/list-draft/agent.json", { name: "Reading list", resources: {}, draft: "list" });
-  const at = places(join(home, "agents", "list-draft"))!;
-  assert.equal(begin(at), false, "there is no app to fill it from");
-  assert.deepEqual((({ home, published, changed, versions }) => ({ home, published, changed, versions }))(look(at)), {
+test("every change is kept as a version; the person's switches are no part of one", async (t) => {
+  const { home, put, json } = await folders(t);
+  await put("agents/list/agent.json", { name: "Reading list", resources: {} });
+  const at = places(join(home, "agents", "list"))!;
+  begin(at);
+  assert.deepEqual((({ home, changed, runs, versions }) => ({ home, changed, runs, versions }))(look(at)), {
     home: false,
-    published: false,
     changed: true,
+    runs: undefined,
     versions: [],
   });
-  assert.throws(() => publish(at), /nothing to publish/);
 
-  // App Builder builds: a home view, a routine it switched on to try, and data.
-  await put("agents/list-draft/agent.json", {
+  // App Builder builds: a home view, a routine, code, and its own history.
+  await put("agents/list/agent.json", {
     name: "Reading list",
     home: "home",
     resources: { extensions: ["local:app"] },
     routines: [MORNING],
-    on: ["routine:morning", "tool:bash"],
-    draft: "list",
+    on: ["tool:bash"],
   });
-  await put("agents/list-draft/extensions/app/index.ts", "export default () => {}; // 1\n");
-  await put("agents/list-draft/.git/HEAD", "ref");
-  await put("apps/list-draft/items.json", "[1]");
+  await put("agents/list/extensions/app/index.ts", "export default () => {}; // 1\n");
+  await put("agents/list/.git/HEAD", "ref");
   describe(at, ["Two pages", " "]);
-  assert.deepEqual(look(at).routines, [{ id: "morning", name: "Morning fetch", when: "every day at 7:00", fresh: true }]);
-
-  assert.equal(publish(at).n, 1);
-  const app = await json("agents/list/agent.json");
-  assert.equal(app.draft, undefined, "the app has no mark");
-  assert.deepEqual(app.on, ["tool:bash"], "a routine arrives switched off, whatever the draft tried");
-  assert.equal(existsSync(join(home, "agents", "list", ".git")), false, "the draft's own history stays with the draft");
-  assert.equal(await read("apps/list/items.json"), "[1]", "a new app's data begins as the draft's");
+  assert.equal(keep(at)!.n, 1);
+  assert.equal(existsSync(join(home, "app-builder", "list", "versions", "1", ".git")), false, "the app's own history is not copied");
   let seen = look(at);
   assert.deepEqual(
-    { published: seen.published, changed: seen.changed, runs: seen.runs, changes: seen.changes, what: seen.versions[0]?.what },
-    { published: true, changed: false, runs: 1, changes: [], what: ["Two pages"] },
+    { changed: seen.changed, runs: seen.runs, what: seen.versions[0]?.what, routines: seen.routines },
+    {
+      changed: false,
+      runs: 1,
+      what: ["Two pages"],
+      routines: [{ id: "morning", name: "Morning fetch", when: "every day at 7:00", on: false }],
+    },
   );
-  assert.equal(seen.routines[0]!.fresh, false);
+  assert.equal(keep(at), undefined, "nothing changed: no new version");
 
-  // The person switches the routine on, on the app. The draft changes and adds another.
-  await put("agents/list/agent.json", { ...app, on: ["tool:bash", "routine:morning"] });
-  assert.equal(look(at).changed, false, "the person's switches are not a change to publish");
-  await put("agents/list-draft/extensions/app/index.ts", "export default () => {}; // 2\n");
-  await put("agents/list-draft/agent.json", { ...(await json("agents/list-draft/agent.json")), routines: [MORNING, WEEKLY] });
-  await put("apps/list/items.json", "[1,2]");
+  // The person switches the routine on: no change to keep.
+  await put("agents/list/agent.json", { ...(await json("agents/list/agent.json")), on: ["tool:bash", "routine:morning"] });
   seen = look(at);
-  assert.equal(seen.changed, true);
-  assert.deepEqual(
-    seen.routines.map(({ id, fresh }) => [id, fresh]),
-    [
-      ["morning", false],
-      ["weekly", true],
-    ],
-  );
-  assert.equal(publish(at).n, 2);
-  const next = await json("agents/list/agent.json");
-  assert.deepEqual(next.on, ["tool:bash", "routine:morning"], "what the person switched on stays on; the new routine has no switch");
-  assert.match(await read("agents/list/extensions/app/index.ts"), /\/\/ 2/);
-  assert.equal(await read("apps/list/items.json"), "[1,2]", "an update leaves the app's data alone");
-  assert.equal(await read("app-builder/list/data/2/items.json"), "[1,2]", "and keeps it from just before");
-  assert.deepEqual(
-    look(at).versions.map(({ n, data }) => [n, data]),
-    [
-      [2, false],
-      [1, true],
-    ],
-  );
+  assert.equal(seen.changed, false);
+  assert.equal(seen.routines[0]!.on, true);
+
+  // A change: kept as the next version, without the person's switches.
+  await put("agents/list/extensions/app/index.ts", "export default () => {}; // 2\n");
+  assert.equal(look(at).changed, true);
+  const second = keep(at)!;
+  assert.deepEqual({ n: second.n, what: second.what }, { n: 2, what: ["A change"] });
+  assert.deepEqual((await json("app-builder/list/versions/2/agent.json")).on, ["tool:bash"]);
 });
 
-test("going back a version leaves the draft alone, keeps the person's switches, and can put the data back", async (t) => {
+test("going back keeps what the app is now first, keeps the person's switches, and leaves the data alone", async (t) => {
   const { home, put, read, json } = await folders(t);
-  await put("agents/list-draft/agent.json", { name: "List", home: "home", resources: {}, draft: "list" });
-  await put("agents/list-draft/code.ts", "1");
-  const at = places(join(home, "agents", "list-draft"))!;
-  publish(at);
-  await put("apps/list/items.json", "old");
-  await put("agents/list-draft/code.ts", "2");
-  await put("agents/list-draft/new.ts", "2");
-  publish(at);
+  await put("agents/list/agent.json", { name: "List", home: "home", resources: {} });
+  await put("agents/list/code.ts", "1");
+  const at = places(join(home, "agents", "list"))!;
+  keep(at);
+  await put("agents/list/code.ts", "2");
+  await put("agents/list/new.ts", "2");
+  keep(at);
   await put("apps/list/items.json", "new");
   await put("agents/list/agent.json", { ...(await json("agents/list/agent.json")), on: ["hold:app"] });
-  await put("agents/list-draft/code.ts", "3 (not published)");
+  await put("agents/list/code.ts", "3 (not kept yet)");
 
-  assert.throws(() => rollBack(at, 7, false), /not kept/);
-  rollBack(at, 1, false);
+  assert.throws(() => rollBack(at, 7), /not kept/);
+  rollBack(at, 1);
   assert.equal(await read("agents/list/code.ts"), "1");
   assert.equal(existsSync(join(home, "agents", "list", "new.ts")), false, "a file the later version added is gone");
   assert.deepEqual((await json("agents/list/agent.json")).on, ["hold:app"]);
   assert.equal(await read("apps/list/items.json"), "new");
-  assert.equal(await read("agents/list-draft/code.ts"), "3 (not published)");
-  let seen = look(at);
-  assert.deepEqual({ runs: seen.runs, changed: seen.changed }, { runs: 1, changed: true });
-  assert.ok(
-    seen.versions.every((version) => !version.data),
-    "nothing older than what runs has data to go back to",
-  );
-
-  // Forward again, then back with the data from when version 1 was replaced.
-  rollBack(at, 2, false);
-  seen = look(at);
-  assert.equal(seen.versions.find((version) => version.n === 1)!.data, true);
-  assert.throws(() => rollBack(at, 2, true), /data from version 2 is not kept/);
-  rollBack(at, 1, true);
-  assert.equal(await read("apps/list/items.json"), "old");
-
-  // The next publish is version 3, whatever runs.
-  assert.equal(publish(at).n, 3);
-  assert.equal(look(at).runs, 3);
-});
-
-test("a draft of an app on Home is filled from it once, on a copy of its data; discarding it starts over", async (t) => {
-  const { home, put, read, json } = await folders(t);
-  await put("agents/feed/agent.json", { name: "Feed", home: "home", resources: {}, on: ["routine:morning"], routines: [MORNING] });
-  await put("agents/feed/extensions/app/index.ts", "published");
-  await put("apps/feed/stories.json", "[1]");
-  await put("agents/feed-draft/agent.json", { name: "Feed", resources: {}, draft: "feed" });
-  const at = places(join(home, "agents", "feed-draft"))!;
-
-  assert.equal(begin(at), true);
-  assert.equal((await json("agents/feed-draft/agent.json")).draft, "feed");
-  assert.equal(await read("agents/feed-draft/extensions/app/index.ts"), "published");
-  assert.equal(await read("apps/feed-draft/stories.json"), "[1]");
   let seen = look(at);
   assert.deepEqual(
-    { published: seen.published, changed: seen.changed, runs: seen.runs, what: seen.versions[0]?.what, copied: typeof seen.copied },
-    { published: true, changed: false, runs: 1, what: ["As it was before App Builder"], copied: "string" },
+    { runs: seen.runs, changed: seen.changed, versions: seen.versions.map(({ n, what }) => [n, what[0]]) },
+    {
+      runs: 1,
+      changed: false,
+      versions: [
+        [3, "Before going back to version 1"],
+        [2, "A change"],
+        [1, "First version"],
+      ],
+    },
   );
-  assert.equal(digestOf(at.draft), digestOf(at.published));
-
-  // Work in the draft is not lost to a second look, and what is tried there stays there.
-  await put("agents/feed-draft/extensions/app/index.ts", "changed");
-  await put("apps/feed-draft/stories.json", "[]");
-  assert.equal(begin(at), false);
-  assert.equal(await read("agents/feed-draft/extensions/app/index.ts"), "changed");
-  assert.equal(await read("apps/feed/stories.json"), "[1]");
-  await put("apps/feed/stories.json", "[1,2]");
-  copyData(at);
-  assert.equal(await read("apps/feed-draft/stories.json"), "[1,2]");
-
-  describe(at, ["Something"]);
-  discard(at);
-  assert.equal(await read("agents/feed-draft/extensions/app/index.ts"), "published");
+  // And forward again, to what was not kept before going back.
+  rollBack(at, 3);
+  assert.equal(await read("agents/list/code.ts"), "3 (not kept yet)");
   seen = look(at);
-  assert.deepEqual({ changed: seen.changed, changes: seen.changes }, { changed: false, changes: [] });
+  assert.deepEqual({ runs: seen.runs, versions: seen.versions.length }, { runs: 3, versions: 3 });
+});
 
-  // A draft of an app that never came to be goes back to empty.
-  await put("agents/new-draft/agent.json", { name: "New", home: "home", resources: {}, draft: "new" });
-  await put("agents/new-draft/code.ts", "x");
-  await put("apps/new-draft/data.json", "x");
-  const fresh = places(join(home, "agents", "new-draft"))!;
-  discard(fresh);
-  assert.deepEqual(await json("agents/new-draft/agent.json"), { name: "New", resources: {}, draft: "new" });
-  assert.equal(existsSync(join(home, "agents", "new-draft", "code.ts")), false);
-  assert.equal(existsSync(join(home, "apps", "new-draft")), false);
+test("an app from before App Builder gets a first version, once; a draft put away with changes is found", async (t) => {
+  const { home, put } = await folders(t);
+  await put("agents/feed/agent.json", { name: "Feed", home: "home", resources: {} });
+  await put("agents/feed/code.ts", "on Home");
+  const at = places(join(home, "agents", "feed"))!;
+  begin(at);
+  begin(at);
+  assert.deepEqual(
+    look(at).versions.map(({ n, what }) => [n, what]),
+    [[1, ["As it was before App Builder"]]],
+  );
+  assert.deepEqual(digestOf(at.folder), look(at).versions[0]!.digest);
+
+  // Drafts from before apps changed in place: one with changes, one the same as the app, one of another app.
+  await put("backups/drafts/feed-draft-2026-01-02/agent/agent.json", { name: "Feed", home: "home", resources: {}, draft: "feed" });
+  await put("backups/drafts/feed-draft-2026-01-02/agent/code.ts", "never published");
+  await put("backups/drafts/feed-draft-2026-01-01/agent/agent.json", { name: "Feed", home: "home", resources: {}, draft: "feed" });
+  await put("backups/drafts/feed-draft-2026-01-01/agent/code.ts", "on Home");
+  await put("backups/drafts/other-draft-2026-01-03/agent/agent.json", { name: "Other", draft: "other" });
+  assert.deepEqual(unpublished(at), [join(home, "backups", "drafts", "feed-draft-2026-01-02", "agent")]);
 });
 
 test("the build command takes an app to change or the name of a new one, never both", () => {
@@ -282,49 +231,50 @@ test("the build command takes an app to change or the name of a new one, never b
   assert.throws(() => validCommand({ commandId, type: "build", builder: "No", name: "X" }), RuntimeError);
 });
 
-test("building makes a draft once and opens the conversation it is built in", async () => {
+test("building opens the conversation in the app's own folder: a new app is made once, empty", async () => {
   const f = await fixture();
   try {
     await f.agent("maker", { name: "Maker" });
     await f.agent("feed", { ...APP, name: "Feed" }, files(1));
 
-    // A new app begins as a draft, named, with the mark and nothing else.
+    // A new app is an agent, named, with nothing else.
     const first = await f.runtime.buildSession({ builder: "maker", name: "Reading list" });
-    assert.deepEqual(f.json("agents/reading-list-draft/agent.json"), { name: "Reading list", resources: {}, draft: "reading-list" });
+    assert.deepEqual(f.json("agents/reading-list/agent.json"), { name: "Reading list", resources: {} });
     const row = f.row(first)!;
     assert.equal(row.agent.id, "maker");
     assert.equal(row.title, "Reading list");
     // The same folder, however it is written (on Windows a temporary folder may come in its short form).
-    assert.equal(realpathSync.native(row.folder), realpathSync.native(f.runtime.agents.dir({ agent: "reading-list-draft" })));
+    assert.equal(realpathSync.native(row.folder), realpathSync.native(f.runtime.agents.dir({ agent: "reading-list" })));
     assert.equal(row.hasHistory, false, "no message was sent");
-    // Where a draft is built is not offered as a place to start other work.
+    // Where an app is built is not offered as a place to start other work.
     assert.deepEqual(f.runtime.recentFolders(), []);
-
-    // Changing it opens the same conversation, however many ask at once, and makes no second draft.
-    const again = await Promise.all([1, 2, 3].map(() => f.runtime.buildSession({ builder: "maker", app: "reading-list" })));
-    assert.deepEqual(again, [first, first, first]);
     // A second new app of the same name is another app.
     const second = await f.runtime.buildSession({ builder: "maker", name: "Reading list" });
     assert.notEqual(second, first);
-    assert.equal(f.json("agents/reading-list-2-draft/agent.json").draft, "reading-list-2");
+    assert.deepEqual(f.json("agents/reading-list-2/agent.json"), { name: "Reading list", resources: {} });
 
-    // An app on Home gets its draft, empty: what goes in it is the builder's work.
+    // An app on Home is built in its own folder; however many ask at once, it is one conversation, and nothing is made.
     const [feed, same] = await Promise.all([
       f.runtime.buildSession({ builder: "maker", app: "feed" }),
       f.runtime.buildSession({ builder: "maker", app: "feed" }),
     ]);
     assert.equal(feed, same);
-    assert.deepEqual(f.json("agents/feed-draft/agent.json"), { name: "Feed", resources: {}, draft: "feed" });
-    assert.equal(listAgents(f.runtime.agents).filter((agent) => agent.draft === "feed").length, 1);
-    // A conversation put away is not the one: the next opening is a new one, in the same draft.
+    assert.equal(realpathSync.native(f.row(feed)!.folder), realpathSync.native(f.runtime.agents.dir({ agent: "feed" })));
+    assert.deepEqual(
+      listAgents(f.runtime.agents)
+        .filter((agent) => !agent.builtIn && !agent.bundled)
+        .map((agent) => agent.id)
+        .sort(),
+      ["feed", "maker", "reading-list", "reading-list-2"],
+    );
+    // A conversation put away is not the one: the next opening is a new one, in the same folder.
     await f.runtime.archive(feed);
     const later = await f.runtime.buildSession({ builder: "maker", app: "feed" });
     assert.notEqual(later, feed);
-    assert.equal(listAgents(f.runtime.agents).filter((agent) => agent.draft === "feed").length, 1);
 
     for (const [request, code] of [
       [{ builder: "maker", app: "nothing" }, "not-found"],
-      // Not an app, or one that ships with PiSpark: there is nothing to change.
+      // Not an app (yet), or one that ships with PiSpark: there is nothing to change.
       [{ builder: "maker", app: "maker" }, "not-found"],
       [{ builder: "maker", app: "agent-builder" }, "not-found"],
       [{ builder: "nobody", name: "X" }, "agent"],
@@ -421,57 +371,73 @@ test("App Builder ships built on Agent Builder, with a shell, the browser and it
   }
 });
 
-test("App Builder shows the draft beside the conversation, and publishing from there puts the app on Home", async () => {
+test("App Builder shows the app beside the conversation; a turn that changed it is kept once it loads, and going back undoes it", async () => {
   const f = await fixture();
   try {
     const id = await f.runtime.buildSession({ builder: "app-builder", name: "Trial" });
     const view = () => f.runtime.session(id).extensions.views.find((each) => each.key === "preview");
-    const props = () => view()?.props as { draft: string; app: string; home: boolean; published: boolean; changed: boolean; runs?: number };
+    const props = () => view()?.props as { app: string; home: boolean; changed: boolean; runs?: number; versions: { n: number }[] };
     const call = (name: string, data?: unknown) => f.runtime.call(id, "session.view", "preview", name, data as never);
     await eventually(() => !!view());
     assert.deepEqual(
       { title: view()?.title, wide: view()?.wide, ...props() },
-      { title: "Preview", wide: true, ...props(), draft: "trial-draft", app: "trial", home: false, published: false, changed: true },
+      { title: "Preview", wide: true, ...props(), app: "trial", home: false, changed: true },
     );
-    /** A call the extension refuses rejects with its own words. */
-    const refused = (pattern: RegExp) => (error: unknown) => pattern.test((error as { detail?: string }).detail ?? "");
-    await assert.rejects(call("publish"), refused(/not an app yet/));
+    assert.equal(props().runs, undefined);
 
-    // The draft is built: the view follows its files.
-    for (const [file, content] of Object.entries(files(1))) await f.put(`agents/trial-draft/${file}`, content);
-    await f.put("agents/trial-draft/agent.json", JSON.stringify({ ...APP, draft: "trial" }));
-    await eventually(() => props().home);
-
-    // A draft that does not load is not published.
-    await f.put("agents/trial-draft/extensions/trial/index.ts", page(1, "items.push(1);"));
-    await assert.rejects(call("publish"), refused(/It did not load\. extensions\/trial\/index\.ts/));
-    assert.equal(existsSync(join(f.home, "agents", "trial")), false);
-
-    await f.put("agents/trial-draft/extensions/trial/index.ts", page(1));
-    assert.deepEqual(await call("publish"), { n: 1 });
-    assert.deepEqual(f.json("agents/trial/agent.json"), APP);
-    assert.ok(listAgents(f.runtime.agents).some((agent) => agent.id === "trial" && agent.home === "home" && !agent.draft));
-    await eventually(() => props().published && !props().changed && props().runs === 1);
-
-    // The published app runs what was published, and a change to the draft does not reach it.
-    const app = await f.runtime.appStanding("trial");
-    assert.equal(app.ok, true);
-    await f.put("agents/trial-draft/extensions/trial/index.ts", page(2));
-    await eventually(() => props().changed);
-    /** The version the app on Home shows; none while it loads again. */
+    /** One turn of the builder, with `work` done while it is under way, as its tools would. */
+    const turn = async (work: () => Promise<void>) => {
+      f.provider.automatic = false;
+      const asked = f.provider.requests.length;
+      const run = f.runtime.start(id, "change it");
+      await eventually(() => f.provider.requests.length > asked);
+      await work();
+      f.provider.automatic = true;
+      f.provider.requests.at(-1)!.release();
+      await run.completion;
+    };
+    /** The version the app's page shows; none while it loads again. */
     const running = () => {
       try {
-        return (f.runtime.session(app.session!).extensions.views[0]?.props as { version?: number } | undefined)?.version;
+        const own = f.runtime.list().find((session) => session.app && session.agent.id === "trial");
+        return (f.runtime.session(own!.id).extensions.views[0]?.props as { version?: number } | undefined)?.version;
       } catch {
         return undefined;
       }
     };
-    assert.deepEqual(await call("publish"), { n: 2 });
-    assert.equal((await f.runtime.appStanding("trial")).ok, true);
-    await eventually(() => running() === 2);
-    assert.deepEqual(await call("rollBack", { n: 1, data: false }), { n: 1 });
-    await eventually(() => props().runs === 1 && props().changed);
-    await eventually(() => running() === 1);
+
+    // The app is built in its own folder: the turn ends, it loads, and it is kept as version 1.
+    await turn(async () => {
+      for (const [file, content] of Object.entries(files(1))) await f.put(`agents/trial/${file}`, content);
+      await f.put("agents/trial/agent.json", JSON.stringify(APP));
+    });
+    await eventually(() => props().home && props().runs === 1 && !props().changed, 20_000);
+    assert.ok(listAgents(f.runtime.agents).some((agent) => agent.id === "trial" && agent.home === "home"));
+    await eventually(() => running() === 1, 20_000);
+
+    // A turn that leaves it not loading keeps nothing.
+    await turn(() => f.put("agents/trial/extensions/trial/index.ts", page(2, "items.push(1);")));
+    await eventually(() => props().changed);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(props().runs, 1);
+    assert.equal((await f.runtime.appStanding("trial")).ok, false);
+
+    // Fixed: version 2.
+    await turn(() => f.put("agents/trial/extensions/trial/index.ts", page(2)));
+    await eventually(() => props().runs === 2 && !props().changed, 20_000);
+    await eventually(() => running() === 2, 20_000);
+
+    // Going back: the app loads version 1 again by itself, and version 2 is still there to come back to.
+    assert.deepEqual(await call("rollBack", { n: 1 }), { n: 1 });
+    await eventually(() => props().runs === 1 && !props().changed);
+    await eventually(() => running() === 1, 20_000);
+    assert.deepEqual(
+      props().versions.map((version) => version.n),
+      [2, 1],
+    );
+    /** A call the extension refuses rejects with its own words. */
+    const refused = (pattern: RegExp) => (error: unknown) => pattern.test((error as { detail?: string }).detail ?? "");
+    await assert.rejects(call("rollBack", { n: 9 }), refused(/not kept/));
   } finally {
     await f.cleanup();
   }

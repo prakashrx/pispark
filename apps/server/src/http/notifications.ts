@@ -136,8 +136,6 @@ export class Notifications {
     for (const session of sessions) {
       const before = previous.get(session.id);
       if (!before) continue;
-      // A draft of an app tells nobody anything, and neither does what it started: it is looked at where it is built.
-      if (session.agent.draft || byId.get(session.parent ?? "")?.agent.draft) continue;
       // A session another one started never notifies on its own: its parent's rows say how it goes.
       // When a question in it reaches the person, that is named after its parent.
       const child = !!session.ask && !session.schedule;

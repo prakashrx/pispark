@@ -3,7 +3,7 @@ import { retryDelay, workspaceEvents } from "./live-stream";
 import { getContext, setContext } from "svelte";
 import type { Catalog, HostSettings, SessionDoc, SessionInfo } from "../../../../server/src/contract/protocol";
 import type { ModelChoice } from "../../../../server/src/contract/provider-protocol";
-import { sessionName, sessionRoute, sessionState, toldAbout, type CommandUncertaintyKind } from "./session-presentation";
+import { sessionName, sessionRoute, sessionState, type CommandUncertaintyKind } from "./session-presentation";
 import { attention } from "../../shell/attention.svelte";
 import { Session } from "./session.svelte";
 import { CommandFailed, CommandGone, CommandUncertainty, Transport } from "./transport";
@@ -543,11 +543,7 @@ export class SessionClient {
   }
   /** A session that starts needing you while you are elsewhere gets a nudge; the first read only notes them. */
   private noticeNeeds(sessions: SessionInfo[]) {
-    const now = new Set(
-      toldAbout(sessions)
-        .filter((session) => sessionState(session) === "needs-you")
-        .map((session) => session.id),
-    );
+    const now = new Set(sessions.filter((session) => sessionState(session) === "needs-you").map((session) => session.id));
     if (this.needing)
       for (const id of now) {
         if (this.needing.has(id) || id === this.current?.id) continue;

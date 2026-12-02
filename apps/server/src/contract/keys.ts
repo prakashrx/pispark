@@ -1,9 +1,8 @@
 /**
  * An agent's keys: a small private place for what its code must keep but never show, such as the
  * token a sign-in gave it. PiSpark keeps them outside the agent's folder and outside its data, so
- * they are in no copy, version or backup of either, and never sends them to a client. A draft of
- * an app (`draft` in agent.json) uses that app's keys: a sign-in belongs to the app, not to a
- * version of it, so a token the service replaces lands where both read it.
+ * they are in no copy, version or backup of either, and never sends them to a client. A sign-in
+ * belongs to the app, not to a version of it: going back to an earlier version keeps it.
  *
  * It is a place and a rule, not a vault: code that runs as the person can read the file.
  *

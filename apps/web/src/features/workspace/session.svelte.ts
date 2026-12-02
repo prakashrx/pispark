@@ -456,7 +456,11 @@ export class Session {
     this.opening = !this.live.doc;
     if (this.connection === "Unloaded") this.connection = "Connected";
     try {
-      if (this.row?.status === "unloaded") await this.transport.run({ type: "open", sessionId: this.id });
+      if (this.row?.status === "unloaded")
+        await this.transport.run({ type: "open", sessionId: this.id }).catch((error: unknown) => {
+          // "owned": it was loaded meanwhile (its app opened it, say), which is what was asked.
+          if (!(error instanceof CommandFailed && error.code === "owned")) throw error;
+        });
       if (showing !== this.showing || this.transport.closed) return;
       this.observe();
     } catch (error) {

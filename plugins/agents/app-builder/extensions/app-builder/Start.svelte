@@ -1,18 +1,19 @@
 <script lang="ts">
   /** The first thing in a conversation an app is built in, until something has been said. */
-  let { name = "", published = false }: { name?: string; published?: boolean } = $props();
+  let { name = "", made = false }: { name?: string; made?: boolean } = $props();
 </script>
 
 <section class="start">
-  <h2>{published ? `What should change in ${name}?` : `What should ${name} do?`}</h2>
-  {#if published}
+  <h2>{made ? `What should change in ${name}?` : `What should ${name} do?`}</h2>
+  {#if made}
     <p>
-      Say it in your own words. App Builder changes a draft, which you see running in the Preview. {name} on Home stays as it is until you publish.
+      Say it in your own words. App Builder changes {name} itself, and you see it running in the Preview. Every change is kept, so you can go
+      back.
     </p>
   {:else}
     <p>
       Say it in your own words: what you want to see, what it should keep, and what it should do without you. App Builder plans it with you,
-      builds it in a draft, and shows it to you running in the Preview.
+      builds it, and shows it to you running in the Preview.
     </p>
   {/if}
 </section>

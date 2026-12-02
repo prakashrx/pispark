@@ -92,6 +92,47 @@ test("a session the server unloads is followed on when a reply sent meanwhile al
   }
 });
 
+test("a session listed as unloaded that something else loaded meanwhile is followed, not reported as one that could not be opened", async () => {
+  let opened = 0;
+  let follows = 0;
+  const server = liveServer(
+    (url, init) => {
+      if (url.startsWith("/api/sessions/s/items")) return items();
+      if (url === "/api/commands") {
+        const { commandId, type } = JSON.parse(String(init?.body));
+        expect(type).toBe("open");
+        opened++;
+        return new Response(JSON.stringify({ commandId, state: "settled", sessionId: "s", outcome: "failed", error: "owned" }));
+      }
+      throw new Error(`unexpected ${url}`);
+    },
+    (page, added) => {
+      if (!added.includes("s")) return;
+      follows++;
+      page.send(snapshot);
+    },
+  );
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
+  const transport = new Transport();
+  const session = new Session("s", transport, {
+    changed: () => {},
+    refresh: async () => {},
+    roomForDraft: () => true,
+    notice: () => {},
+    ...noViews,
+  });
+  session.listed({ id: "s", status: "unloaded" } as never);
+  try {
+    await session.show();
+    await waitFor(() => expect(follows).toBe(1));
+    expect(opened).toBe(1);
+    expect(session.connection).not.toBe("Unloaded");
+  } finally {
+    session.hide();
+    transport.close();
+  }
+});
+
 /** A host for a session whose views the test does not look at. */
 const noViews = { shownView: () => undefined, showView: () => {}, started: () => [], open: () => undefined };
 

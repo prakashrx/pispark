@@ -6,7 +6,6 @@ import { test } from "node:test";
 import type { AgentDefinition } from "../src/contract/agent-protocol.js";
 import { AgentError, validateDefinition } from "../src/core/agents/format.js";
 import { listAgents } from "../src/core/agents/resolve.js";
-import { RuntimeError } from "../src/core/runtime/errors.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { testHome } from "./fixtures/home.js";
@@ -54,7 +53,7 @@ const files = (version: number, more?: string) => ({
 const APP: AgentDefinition = { name: "Trial", home: "home" };
 
 async function fixture() {
-  const h = await testHome("pispark-drafts-");
+  const h = await testHome("pispark-app-changes-");
   h.provider.automatic = true;
   const runtime = new SessionRuntime({ ...h.configuration, wakeTickMs: 0 });
   return {
@@ -78,73 +77,95 @@ async function fixture() {
   };
 }
 
-test("the draft mark names the app an agent is a draft of, and is the agent's own", () => {
-  assert.equal(validateDefinition({ name: "X", draft: "feed" }).draft, "feed");
-  for (const draft of ["", "Feed", "default", 1, true, "a/b"]) assert.throws(() => validateDefinition({ name: "X", draft }), AgentError);
-  // Not for Default, nor for a session's own layer.
-  assert.throws(() => validateDefinition({ name: "X", draft: "feed" }, { binds: false }), AgentError);
-  assert.throws(() => validateDefinition({ draft: "feed" }, { sessionLayer: true }), AgentError);
+test("agent.json has no draft mark any more: an app changes in place", () => {
+  assert.throws(() => validateDefinition({ name: "X", draft: "feed" }), AgentError);
 });
 
-test("a draft is listed as one, runs nothing on its own, and an agent built on it is no draft", async () => {
-  const f = await fixture();
+test("a draft from before is folded into its app at start: put away when the app is there, the app when it never came to be", async () => {
+  const h = await testHome("pispark-fold-");
   try {
-    await f.agent("feed", { ...APP, name: "Feed", routines: [MORNING], on: ["routine:morning"] }, files(1));
-    await f.agent("feed-next", { ...APP, name: "Feed", draft: "feed", routines: [MORNING], on: ["routine:morning"] }, files(2));
-    await f.agent("on-draft", { name: "On a draft", base: ["feed-next"] });
-    const agents = new Map(listAgents(f.runtime.agents).map((agent) => [agent.id, agent]));
-    assert.equal(agents.get("feed")!.draft, undefined);
-    assert.equal(agents.get("feed-next")!.draft, "feed");
-    assert.equal(agents.get("feed-next")!.home, "home");
-    assert.equal(agents.get("on-draft")!.draft, undefined);
-    // Switched on in its file or not, a draft's routine is no routine: not listed, never due, not run by hand.
-    assert.deepEqual(
-      f.runtime.listRoutines().routines.map((routine) => routine.agent.id),
-      // An agent built on a draft is an agent like any other, with the routines it inherits.
-      ["feed", "on-draft"],
-    );
-    await assert.rejects(
-      f.runtime.runRoutine("feed-next", "morning"),
-      (error) => error instanceof RuntimeError && error.code === "not-found",
-    );
-    // A draft of itself is refused when it is saved.
-    const { revision, definition } = f.runtime.agents.read({ agent: "feed" });
-    assert.throws(() => f.runtime.agents.save({ agent: "feed" }, revision, { ...definition, draft: "feed" }), AgentError);
-    // Its sessions say so, so a client keeps them out of its lists and tells nobody about them.
-    const own = await f.runtime.appSession("feed-next");
-    const row = f.runtime.list().find((session) => session.id === own)!;
-    assert.equal(row.agent.draft, true);
-    assert.equal(row.app, true);
-    assert.equal(f.runtime.list().find((session) => session.id === own)!.agent.home, "home");
-    const published = await f.runtime.appSession("feed");
-    assert.equal(f.runtime.list().find((session) => session.id === published)!.agent.draft, undefined);
+    // An app with a draft of it, and a draft of an app never published.
+    await h.agent("feed", { ...APP, name: "Feed", routines: [MORNING] }, files(1));
+    await h.agent("feed-draft", { ...APP, name: "Feed", draft: "feed" } as AgentDefinition, files(2));
+    await h.agent("fresh-draft", { ...APP, name: "Fresh", draft: "fresh" } as AgentDefinition, files(3));
+    await mkdir(join(h.home, "apps", "feed-draft"), { recursive: true });
+    await writeFile(join(h.home, "apps", "feed-draft", "data.json"), "draft data");
+    await mkdir(join(h.home, "apps", "fresh-draft"), { recursive: true });
+    await writeFile(join(h.home, "apps", "fresh-draft", "data.json"), "fresh data");
+    // Their sessions: the conversations they were built in, and each draft's own app session.
+    const session = async (id: string, metadata: object) => {
+      await mkdir(join(h.home, "sessions", id), { recursive: true });
+      await writeFile(
+        join(h.home, "sessions", id, "session.json"),
+        JSON.stringify({ version: 2, createdAt: new Date().toISOString(), active: false, interrupted: false, ...metadata }),
+      );
+    };
+    const ids = {
+      builtFeed: "00000000-0000-4000-8000-000000000001",
+      feedDraftApp: "00000000-0000-4000-8000-000000000002",
+      builtFresh: "00000000-0000-4000-8000-000000000003",
+      freshDraftApp: "00000000-0000-4000-8000-000000000004",
+    };
+    await session(ids.builtFeed, { cwd: join(h.home, "agents", "feed-draft"), agent: "app-builder" });
+    await session(ids.feedDraftApp, { cwd: join(h.home, "apps", "feed-draft"), agent: "feed-draft", app: true });
+    await session(ids.builtFresh, { cwd: join(h.home, "agents", "fresh-draft"), agent: "app-builder" });
+    await session(ids.freshDraftApp, { cwd: join(h.home, "apps", "fresh-draft"), agent: "fresh-draft", app: true });
+
+    const runtime = new SessionRuntime({ ...h.configuration, wakeTickMs: 0 });
+    try {
+      const agents = new Map(listAgents(runtime.agents).map((agent) => [agent.id, agent]));
+      assert.deepEqual(
+        [...agents.values()]
+          .filter((agent) => !agent.builtIn && !agent.bundled)
+          .map((agent) => agent.id)
+          .sort(),
+        ["feed", "fresh"],
+      );
+      // The app on Home stays as it was; the draft and its data are put away, not lost.
+      assert.match(readFileSync(join(h.home, "agents", "feed", "extensions", "trial", "index.ts"), "utf8"), /version: 1/);
+      const [kept] = await readdir(join(h.home, "backups", "drafts"));
+      assert.match(kept!, /^feed-draft-/);
+      assert.equal(readFileSync(join(h.home, "backups", "drafts", kept!, "data", "data.json"), "utf8"), "draft data");
+      assert.equal(existsSync(join(h.home, "backups", "drafts", kept!, "agent", "agent.json")), true);
+      // A draft of an app that never came to be is that app now, without the mark, with its data.
+      assert.equal(JSON.parse(readFileSync(join(h.home, "agents", "fresh", "agent.json"), "utf8")).draft, undefined);
+      assert.equal(readFileSync(join(h.home, "apps", "fresh", "data.json"), "utf8"), "fresh data");
+      // The conversations go on in the apps' own folders; the put-away draft's own session is archived; the other is the app's.
+      const read = (id: string) => JSON.parse(readFileSync(join(h.home, "sessions", id, "session.json"), "utf8"));
+      assert.equal(read(ids.builtFeed).cwd, join(h.home, "agents", "feed"));
+      assert.equal(read(ids.builtFresh).cwd, join(h.home, "agents", "fresh"));
+      assert.equal(read(ids.feedDraftApp).archived, true);
+      assert.equal(read(ids.freshDraftApp).agent, "fresh");
+      assert.equal(read(ids.freshDraftApp).cwd, join(h.home, "apps", "fresh"));
+      assert.equal(await runtime.appSession("fresh"), ids.freshDraftApp);
+    } finally {
+      await runtime.shutdown();
+    }
+    // Once folded, there is nothing to fold at the next start.
+    const again = new SessionRuntime({ ...h.configuration, wakeTickMs: 0 });
+    await again.shutdown();
+    assert.equal((await readdir(join(h.home, "backups", "drafts"))).length, 1);
   } finally {
-    await f.cleanup();
+    await h.remove();
   }
 });
 
-test("an app keeps its sign-in in its keys, which its draft shares and nothing else holds", async () => {
+test("an app keeps its sign-in in its keys, which nothing else holds", async () => {
   const f = await fixture();
   try {
     await f.agent("trial", APP, files(1));
-    await f.agent("trial-next", { ...APP, draft: "trial" }, files(2));
     await f.agent("other", { ...APP, name: "Other" }, files(1));
     const app = await f.runtime.appSession("trial");
-    const draft = await f.runtime.appSession("trial-next");
     const other = await f.runtime.appSession("other");
     assert.equal(await f.call(app, "token"), null);
     assert.equal(await f.call(app, "signIn", "first-token"), "signed in");
-    // The draft is signed in too: it reads the app's keys, not a copy.
-    assert.equal(await f.call(draft, "token"), "first-token");
-    assert.deepEqual(await f.call(draft, "names"), ["token"]);
-    // The service replaces the token while the draft is used: the app has the new one, so neither is signed out.
-    assert.equal(await f.call(draft, "signIn", "second-token"), "signed in");
+    assert.equal(await f.call(app, "signIn", "second-token"), "signed in");
     assert.equal(await f.call(app, "token"), "second-token");
     // Another agent has its own, and sees none of these.
     assert.equal(await f.call(other, "token"), null);
     assert.deepEqual(await f.call(other, "names"), []);
 
-    // One private file for the app, outside its folder and its data; the draft has none.
+    // One private file for the app, outside its folder and its data.
     const file = join(f.home, "keys", "trial.json");
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { token: "second-token" });
     if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -154,7 +175,7 @@ test("an app keeps its sign-in in its keys, which its draft shares and nothing e
         if (entry.isFile())
           assert.ok(!readFileSync(join(entry.parentPath, entry.name), "utf8").includes("second-token"), `${entry.name} holds the token`);
     // Nothing a client reads has it.
-    assert.ok(!JSON.stringify([f.runtime.session(app), f.runtime.session(draft), f.runtime.list()]).includes("second-token"));
+    assert.ok(!JSON.stringify([f.runtime.session(app), f.runtime.list()]).includes("second-token"));
 
     // A name or a value that is not one is refused in words.
     assert.match(String(await f.call(app, "set", { name: "../escape", value: "x" })), /^refused: A key's name/);
@@ -162,37 +183,9 @@ test("an app keeps its sign-in in its keys, which its draft shares and nothing e
     assert.equal(await f.call(app, "set", { name: "constructor", value: "plain" }), "set");
     assert.deepEqual(await f.call(app, "names"), ["constructor", "token"]);
 
-    // Removing the draft leaves the app signed in; removing the app takes its keys with it.
-    await f.runtime.archive(draft);
-    f.runtime.agents.remove("trial-next");
-    assert.equal(await f.call(app, "token"), "second-token");
+    // Removing the app takes its keys with it.
     await f.runtime.archive(app);
     f.runtime.agents.remove("trial");
-    assert.equal(existsSync(file), false);
-  } finally {
-    await f.cleanup();
-  }
-});
-
-test("a new app's keys begin with its draft, and go with the draft when the app never came to be", async () => {
-  const f = await fixture();
-  try {
-    // No "fresh" yet: the draft is of an app that will be made when it is first published.
-    await f.agent("fresh-next", { ...APP, draft: "fresh" }, files(1));
-    const draft = await f.runtime.appSession("fresh-next");
-    assert.equal(await f.call(draft, "signIn", "early-token"), "signed in");
-    const file = join(f.home, "keys", "fresh.json");
-    assert.equal(existsSync(file), true);
-    // Published: the app is there and is signed in already.
-    await f.agent("fresh", APP, files(1));
-    await eventually(() => listAgents(f.runtime.agents).some((agent) => agent.id === "fresh"));
-    assert.equal(await f.call(await f.runtime.appSession("fresh"), "token"), "early-token");
-    f.runtime.agents.remove("fresh");
-    assert.equal(existsSync(file), false);
-    // Signed in again as a draft only, then thrown away: nothing is left behind.
-    assert.equal(await f.call(draft, "signIn", "again"), "signed in");
-    await f.runtime.archive(draft);
-    f.runtime.agents.remove("fresh-next");
     assert.equal(existsSync(file), false);
   } finally {
     await f.cleanup();
@@ -221,6 +214,37 @@ test("an app's own session reloads itself when its files change; any other sessi
     await writeFile(join(dir, "extensions", "trial", "index.ts"), trial(3));
     await eventually(() => f.version(app) === 3, 20_000);
     assert.equal(f.runtime.session(app).status, "idle");
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("while a session works in the app's folder, the app loads its change once: when that session is done, or when asked", async () => {
+  const f = await fixture();
+  try {
+    const dir = await f.agent("trial", APP, files(1));
+    const app = await f.runtime.appSession("trial");
+    await eventually(() => f.version(app) === 1);
+    // Its builder works in the app's own folder; its turn is under way until the provider answers.
+    const builder = await f.runtime.create({ folder: dir });
+    f.provider.automatic = false;
+    const turn = f.runtime.start(builder.id, "change it");
+    await eventually(() => f.provider.requests.length === 1);
+    // Files written mid-turn do not reload the app, one by one.
+    await writeFile(join(dir, "extensions", "trial", "index.ts"), trial(2));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(f.version(app), 1);
+    // Asked how it stands, it loads what is there now.
+    const stands = await f.runtime.appStanding("trial");
+    assert.equal(stands.ok, true);
+    assert.equal(f.version(app), 2);
+    // More written, still mid-turn: it waits again, and loads once the turn is done.
+    await writeFile(join(dir, "extensions", "trial", "index.ts"), trial(3));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(f.version(app), 2);
+    f.provider.requests[0]!.release();
+    await turn.completion;
+    await eventually(() => f.version(app) === 3, 20_000);
   } finally {
     await f.cleanup();
   }
