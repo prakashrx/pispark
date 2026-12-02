@@ -5,8 +5,8 @@ import { validAgentId } from "../agents/format.js";
 
 /**
  * Each agent's keys (`contract/keys.ts`): one small file per agent in `<home>/keys/`, readable by
- * the person only. Read from disk every time, so two sessions of an agent, or an app and its
- * draft, always see what the other last wrote.
+ * the person only. Read from disk every time, so two sessions of an agent always see what the
+ * other last wrote.
  */
 export class KeyStore {
   constructor(private readonly dir: string) {}

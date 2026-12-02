@@ -98,7 +98,7 @@ export function validateDefinition(
     "mcpServers",
     "resources",
     "settings",
-    ...(binds ? ["folder", "home", "routines", "draft"] : []),
+    ...(binds ? ["folder", "home", "routines"] : []),
   ];
   const unknown = Object.keys(value).find((key) => !allowed.includes(key));
   if (unknown) fail("invalid-definition", 400, unknown);
@@ -107,7 +107,6 @@ export function validateDefinition(
   text(value.folder, 4096);
   if (value.folder !== undefined && !isAbsolute(value.folder as string)) fail("invalid-definition", 400, "folder");
   if (value.home !== undefined && (typeof value.home !== "string" || !VIEW_KEY.test(value.home))) fail("invalid-definition", 400, "home");
-  if (value.draft !== undefined && (!validAgentId(value.draft) || value.draft === DEFAULT_AGENT)) fail("invalid-definition", 400, "draft");
   if (value.base !== undefined) {
     if (
       !Array.isArray(value.base) ||

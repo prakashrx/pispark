@@ -1,13 +1,13 @@
 ---
 name: building-apps
-description: Build or change a PiSpark app in its draft. Use for any request to make an app, add a page to one, make it keep data, run on a schedule, sign in to a service, show a conversation or start helper sessions, and before saying an app is ready.
+description: Build or change a PiSpark app in place. Use for any request to make an app, add a page to one, make it keep data, run on a schedule, sign in to a service, show a conversation or start helper sessions, and before saying an app is ready.
 ---
 
 # Building apps
 
 An app is an agent with a home view: the person opens it, they do not talk to it. It is one Pi extension (`extensions/app/`) that offers its pages as views, keeps its data as files, and does its work in code, with a model only for the steps that need one.
 
-You build in the draft, which is your working folder. PiSpark reloads the draft whenever its files change and shows it beside the conversation.
+You build in the app's own folder, which is your working folder: what you change is the app the person uses, beside the conversation and on Home. PiSpark loads your change when you call `app_check` and when your turn ends, not at every file you write. A turn that ends with the app changed and loading is kept as a version the person can go back from.
 
 ## The shape of an app
 
@@ -24,16 +24,15 @@ instructions/<name>.md     only when a step needs a model: what its agent is for
   "name": "Reading list",
   "description": "Collects new articles from the sites you follow.",
   "home": "list",
-  "draft": "reading-list",
   "resources": { "extensions": ["local:app"] },
   "routines": [{ "id": "fetch", "name": "Fetch sources", "cron": "0 7 * * *", "prompt": "/fetch" }]
 }
 ```
 
-- **Leave `"draft"` as it is.** It marks this folder as a draft. Publishing takes it off.
 - **`"home"`** is the `key` of the view the app opens on. Until it is set and a view with that key is offered, there is no app to show.
 - **Write code as `.ts`** (or `.js`). A `.mjs` file is only read again when PiSpark restarts, so a change to one never shows.
 - **A package:** put a `package.json` in `extensions/app/` and run `npm install` there. The folder travels with the app.
+- **Small files, one job each.** Keep `index.ts` to wiring: loading and saving in one module, each outside service in its own, each page its own component. Change files with the edit tool, not with scripts that patch them.
 
 ## The code
 
@@ -93,12 +92,14 @@ export default function app(pi: ExtensionAPI) {
 ## Where an app keeps things
 
 - **Data: files in the app's folder,** which is `ctx.cwd`. Not the session's history (`pi.appendEntry`) and not the session's folder: an app's session can be replaced, and then that is gone.
-- **Sign-ins and API keys: the app's keys,** never a file, a prop or a note: `await host.keys.set("github", token)`, `await host.keys.get("github")`. A draft shares its app's keys, so a sign-in made in the draft is the app's.
-- **Signing out in the draft signs the app out too,** for the same reason. If you try a sign-out, sign in again afterwards when you can, and tell the person either way.
-- **A token a service replaces:** read the keys again before each request and write the new pair at once. Never keep a token in a variable across requests: the app and its draft are two running copies of the same sign-in.
-- **Memory: nothing that matters.** Every change to the draft reloads it and clears memory, and so does every restart. Anything that must survive is in a file.
-- **Stop everything at `session_shutdown`:** timers, polling loops, watchers, requests under way. A reload or a publish closes the old copy's session, and after that its `pi` must not be used: an `emit` from a loop that ends after shutdown fails. Set a `closed` flag there and check it before anything that runs after an `await` or on a timer calls `show()`.
-- **Give the data a `version`,** and when you change its shape, read the old shape too (`migrate` above). The app on Home has data in the old shape when the person publishes, and they may go back a version.
+- **Sign-ins and API keys: the app's keys,** never a file, a prop or a note: `await host.keys.set("github", token)`, `await host.keys.get("github")`. They are real while you build: trying a sign-out signs the person out. Sign in again afterwards when you can, and tell them either way.
+- **A secret pasted into the conversation is not used.** Give the app a sign-in field of its own that writes the key, send the person there, and tell them to replace the secret they pasted (revoke it with the service), since it is now in the conversation's history.
+- **A token a service replaces:** read the keys again before each request and write the new pair at once. Never keep a token in a variable across requests: a routine's run and the app are two running copies of the same sign-in.
+- **Memory: nothing that matters.** Every change you apply reloads the app and clears memory, and so does every restart. Anything that must survive is in a file.
+- **What the person told you is not code.** A name, a city, a folder or anything else from this conversation goes in a setting the app shows or learns, never written into its code.
+- **Stop everything at `session_shutdown`:** timers, polling loops, watchers, requests under way. A reload or a change closes the old copy's session, and after that its `pi` must not be used: an `emit` from a loop that ends after shutdown fails. Set a `closed` flag there and check it before anything that runs after an `await` or on a timer calls `show()`.
+- **Give the data a `version`,** and when you change its shape, read the old shape too (`migrate` above). The data stays when the person goes back a version, so an older version may read a newer shape: keep what you do not know.
+- **Try things on the real data, then put it back.** Anything you add to try a page or a call, take out again before you finish.
 
 ## Pages
 
@@ -166,7 +167,7 @@ There is no house style. Choose a look that suits what the app is, and commit to
 
 ## Work that takes a model, and work that does not
 
-Most of an app is plain code: fetching, parsing, saving, counting. Write that as code. Use a model only for a step that needs judgement or language, and say which steps those are in your plan.
+Most of an app is plain code: fetching, parsing, saving, counting. Write that as code. Use a model only for a step that needs judgement or language, and say which steps those are in your plan. Understanding what a person wrote in their own words is such a step: never a pattern that guesses dates or commands from free text.
 
 - **A model step is a session the code starts:** `const run = await host.startSession({ brief, title, agent, collect: true })`, then `await host.wait({ ids: [run.data.id] })` for its answer. `collect: true` means the code takes the answer; without it the answer would go to the app's own agent.
 - **Several at once:** start them all, then one `wait`. The page lists them live from `session.started`, and shows one's conversation with `<host.Conversation session={session.open(id)} />`.
@@ -182,14 +183,23 @@ Most of an app is plain code: fetching, parsing, saving, counting. Write that as
 - **Plain code on a clock:** register a command in the extension (`pi.registerCommand("fetch", { description, handler })`) and make the routine's prompt `/fetch`. The command runs and no model is used.
 - **A model on a clock:** a prompt in words, and an instruction that says what the app's agent does with it.
 - **A run is a session of its own.** It shares the app's files and nothing else: what it writes, the app's open pages do not see by themselves. Watch the data file in the extension and show again when it changes.
-- **A routine never runs in a draft, and arrives switched off when published.** Try one with `app_run_routine`, and tell the person to switch it on in App info after publishing.
+- **A routine runs on its clock only once the person switches it on,** in App info. Never switch it on yourself. Try one with `app_run_routine` (it runs on the real data), and tell the person to switch it on.
 
-## Check before you say it is ready
+## Apps that stay connected
+
+An app that keeps a connection open (a chat bot's long poll, a watcher, a socket) works while its session is loaded.
+
+- **Ask to stay awake** when the connection must outlive the person looking: `pi.events.emit("pispark:hold", { extension: "app", hold: true, reason, reply })`, where `extension` is the extension's folder name. PiSpark asks the person once; until they allow it, the app unloads a while after nobody looks at it. Say so on its page.
+- **One connection.** Start it once, and claim the slot before the first `await`, so a second start finds it taken.
+- **Retry, never give up for good.** A failed connection waits and tries again, and says on the page what is wrong in words.
+- **Stop it at `session_shutdown`,** with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
+
+
 
 1. `app_check` after every change. Fix what it reports before anything else.
-2. Open the draft in the browser at `/#/app/<draft id>` on PiSpark's own address, at phone size and at desktop size. Click through every page and every button you added. Read the problems the page reported.
+2. Open the app in the browser at `/#/app/<app id>` on PiSpark's own address, at phone size and at desktop size. Click through every page and every button you added. Read the problems the page reported.
 3. Try the empty state: what a person sees before there is any data.
 4. Call `app_check` with `changes`: what is different for the person, one to five short lines.
 5. Tell the person what to try, and what you could not check (a clock, a real sign-in, a service you did not call).
 
-The draft uses the app's real sign-ins. Ask before a step that sends, posts, pays or deletes somewhere outside PiSpark.
+The app's sign-ins and data are real while you build. Ask before a step that sends, posts, pays or deletes somewhere outside PiSpark.

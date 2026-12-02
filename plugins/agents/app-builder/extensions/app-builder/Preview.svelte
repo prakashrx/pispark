@@ -1,17 +1,17 @@
 <script lang="ts">
   /**
-   * The draft, beside the conversation it is built in: the app itself, really running, at phone or
-   * desktop size. One bar, then the app. The state is a chip at the start of the bar and Publish the
-   * one button at its end; what they and "more" open hangs from them, over the app (a sheet from the
-   * bottom on a phone). Nothing sits between the bar and the app, and nothing moves it.
+   * The app being built, beside the conversation it is built in: the app itself, really running, at
+   * phone or desktop size. One bar, then the app. The version is a chip at the start of the bar and
+   * Open app the one link at its end; what they and "more" open hangs from them, over the app (a
+   * sheet from the bottom on a phone). Nothing sits between the bar and the app, and nothing moves it.
    *
    * PiSpark draws the app (`host.App`); this draws what is around it.
    */
   import type { Component } from "svelte";
 
   type Stage = "open" | "none" | "failed" | "opening";
-  type Version = { n: number; at: string; what: string[]; data: boolean };
-  type Routine = { id: string; name: string; when: string; fresh: boolean };
+  type Version = { n: number; at: string; what: string[] };
+  type Routine = { id: string; name: string; when: string; on: boolean };
   type Host = {
     call: (name: string, data?: unknown) => Promise<unknown>;
     /** Puts an element in the bar of the panel or screen this view is shown in. */
@@ -21,28 +21,20 @@
   };
   let {
     app = "",
-    draft = "",
     name = "",
     home = false,
-    published = false,
     changed = true,
     runs,
     versions = [],
-    copied,
-    changes = [],
     routines = [],
     host,
   }: {
     app?: string;
-    draft?: string;
     name?: string;
     home?: boolean;
-    published?: boolean;
     changed?: boolean;
     runs?: number;
     versions?: Version[];
-    copied?: string;
-    changes?: string[];
     routines?: Routine[];
     host: Host;
   } = $props();
@@ -60,37 +52,24 @@
   let error = $state("");
   /** What was just done, said once. */
   let said = $state("");
-  let view = $state<"menu" | "versions" | "rollback" | "discard">("menu");
+  let view = $state<"menu" | "versions" | "rollback">("menu");
   let rolling = $state<number>();
-  let withData = $state(false);
   /** A small screen: what opens is a sheet from the bottom. */
   let sheet = $state(false);
   let boxWidth = $state(0);
   let boxHeight = $state(0);
   let chip = $state<HTMLElement>();
   let more = $state<HTMLElement>();
-  let publishButton = $state<HTMLElement>();
   let aboutPop = $state<HTMLElement>();
-  let publishPop = $state<HTMLElement>();
   let morePop = $state<HTMLElement>();
 
-  /** The draft is what is on Home: nothing to publish. */
-  const upToDate = $derived(published && !changed);
-  const fresh = $derived(routines.filter((routine) => routine.fresh));
-  const rolled = $derived(versions.find((version) => version.n === rolling));
+  /** The files are a kept version: nothing under way. */
+  const kept = $derived(runs !== undefined && !changed);
   /** A screen of its own, as on a phone: the app fills it, and there is no size to choose. */
   const narrow = $derived(boxWidth > 0 && boxWidth < 480);
   const scaled = $derived(!narrow && size === "desktop" && boxWidth > 0 && boxWidth < DESKTOP);
   const scale = $derived(scaled ? boxWidth / DESKTOP : 1);
-  const heading = $derived(
-    view === "versions"
-      ? `Versions of ${name}`
-      : view === "rollback"
-        ? `Roll back to version ${rolling}`
-        : view === "discard"
-          ? "Discard this draft?"
-          : name,
-  );
+  const heading = $derived(view === "versions" ? `Versions of ${name}` : view === "rollback" ? `Go back to version ${rolling}` : name);
 
   $effect(() => {
     if (!said) return;
@@ -126,15 +105,15 @@
   /** Escape closes what is open here and goes no further: the panel around this view steps back on Escape too. */
   function escape(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
-    const open = [aboutPop, publishPop, morePop].find((pop) => pop?.matches(":popover-open"));
+    const open = [aboutPop, morePop].find((pop) => pop?.matches(":popover-open"));
     if (!open) return;
     event.preventDefault();
     event.stopPropagation();
     open.hidePopover();
-    (open === aboutPop ? chip : open === publishPop ? publishButton : more)?.focus();
+    (open === aboutPop ? chip : more)?.focus();
   }
   const close = () => {
-    for (const pop of [aboutPop, publishPop, morePop]) if (pop?.matches(":popover-open")) pop.hidePopover();
+    for (const pop of [aboutPop, morePop]) if (pop?.matches(":popover-open")) pop.hidePopover();
   };
   async function act(what: string, work: () => Promise<unknown>, done: (result: unknown) => string) {
     if (busy) return;
@@ -149,41 +128,23 @@
       busy = "";
     }
   }
-  const publish = () =>
-    act(
-      "publish",
-      () => host.call("publish"),
-      (result) => `${name} is on Home, as version ${(result as { n: number }).n}.`,
-    );
   const rollBack = () =>
     act(
       "rollback",
-      () => host.call("rollBack", { n: rolling, data: withData }),
-      () => `Version ${rolling} runs now${withData ? ", with its data" : ""}. Your draft is as it was.`,
-    );
-  const discard = () =>
-    act(
-      "discard",
-      () => host.call("discard"),
-      () => (published ? `The draft is discarded. ${name} on Home is as it was.` : "The draft is discarded."),
-    );
-  const copy = () =>
-    act(
-      "copy",
-      () => host.call("copy"),
-      () => "The data was copied again.",
+      () => host.call("rollBack", { n: rolling }),
+      () => `${name} is back at version ${rolling}.`,
     );
   const reload = () =>
     act(
       "reload",
       () => host.call("reload"),
-      () => "The draft was loaded again.",
+      () => `${name} was loaded again.`,
     );
   const run = (routine: Routine) =>
     act(
       `run ${routine.id}`,
       () => host.call("run", { id: routine.id }),
-      () => `${routine.name} is running once, in the draft.`,
+      () => `${routine.name} is running once.`,
     );
   const fix = () =>
     act(
@@ -204,7 +165,7 @@
   }
 </script>
 
-{#snippet icon(name: "down" | "more" | "back" | "next" | "check" | "reload" | "clock" | "trash")}
+{#snippet icon(name: "down" | "more" | "back" | "next" | "check" | "reload" | "clock")}
   <svg
     viewBox="0 0 24 24"
     fill="none"
@@ -220,15 +181,14 @@
     {:else if name === "next"}<path d="m9 6 6 6-6 6" />
     {:else if name === "check"}<path d="m5 12.5 4.5 4.5L19 7.5" stroke-width="2.4" />
     {:else if name === "reload"}<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />
-    {:else if name === "clock"}<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />
-    {:else}<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" />{/if}
+    {:else}<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />{/if}
   </svg>
 {/snippet}
 
 <div class="preview">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="bar" use:bar onkeydown={escape}>
-    <!-- The state, as a shape and a word. It opens what the draft runs on. -->
+    <!-- Where the app is, as a shape and a word. It opens what the app runs on. -->
     <button
       type="button"
       class="chip"
@@ -237,7 +197,9 @@
       aria-haspopup="dialog"
       aria-expanded={shown === "about"}
     >
-      {#if upToDate}{@render icon("check")}Published{:else}<span class="dot" aria-hidden="true"></span>Draft{/if}
+      {#if kept}{@render icon("check")}Version {runs}{:else}<span class="dot" aria-hidden="true"></span>{runs === undefined
+          ? "New"
+          : "Changed"}{/if}
       {@render icon("down")}
     </button>
     {#if !narrow}
@@ -262,22 +224,7 @@
     >
       {@render icon("more")}
     </button>
-    {#if upToDate}
-      <a class="button" href={`#/app/${app}`}>Open app</a>
-    {:else}
-      <button
-        type="button"
-        class="button primary"
-        bind:this={publishButton}
-        popovertarget={`${uid}-publish`}
-        aria-haspopup="dialog"
-        aria-expanded={shown === "publish"}
-        disabled={!home || stage !== "open"}
-        title={!home ? "Nothing to publish yet" : stage === "failed" ? "The draft did not load" : undefined}
-      >
-        Publish
-      </button>
-    {/if}
+    {#if home}<a class="button" href={`#/app/${app}`}>Open app</a>{/if}
   </div>
 
   <div class="stage" data-size={narrow ? "fill" : size} bind:clientWidth={boxWidth} bind:clientHeight={boxHeight}>
@@ -297,13 +244,13 @@
         style:height={scaled ? `${boxHeight / scale}px` : undefined}
         style:transform={scaled ? `scale(${scale})` : undefined}
       >
-        <host.App agent={draft} onstage={(next, why) => ((stage = next), (problem = why))} />
+        <host.App agent={app} onstage={(next, why) => ((stage = next), (problem = why))} />
       </div>
       {#if stage === "failed"}
         <div class="note" role="alert">
-          <p class="note-title">The draft did not load</p>
+          <p class="note-title">{name} did not load</p>
           {#if problem}<p class="why">{problem}</p>{/if}
-          <p>{published ? `${name} on Home is not affected.` : "Nothing is published yet."}</p>
+          <p>It shows the same on Home until it loads again. Go back to an earlier version under More, or ask App Builder to fix it.</p>
           <button type="button" class="button" disabled={!!busy} onclick={fix}>Ask App Builder to fix it</button>
         </div>
       {:else if scaled}
@@ -320,80 +267,40 @@
     onkeydown={escape}
     popover="auto"
     role="dialog"
-    aria-label="About this draft"
+    aria-label={`About ${name}`}
     bind:this={aboutPop}
     ontoggle={(event) => opened(event, "about") && ((error = ""), hang(aboutPop, chip, "start", 352))}
   >
     <div class="body">
-      <h3>{upToDate ? "Published" : published ? `Draft of ${name}` : "Draft"}</h3>
-      {#if upToDate}
-        <p class="quiet">Version {runs} is on Home, and this is it. Ask for a change and a new draft starts here.</p>
-      {:else}
-        <p class="quiet">
-          {#if published}Version {runs} runs on Home until you publish.{:else}Not on Home yet. Publish puts it there.{/if}
-        </p>
-        <dl class="facts">
-          <div>
-            <dt>Data</dt>
-            <dd>
-              {#if published}
-                A copy{#if copied}&nbsp;from {time(copied)}{/if}. What you do here stays here.
-                <button type="button" class="button" disabled={!!busy} onclick={copy}>Copy again</button>
-              {:else}Its own. It becomes the app's when you publish.{/if}
-            </dd>
-          </div>
-          <div>
-            <dt>Sign-ins</dt>
-            <dd><strong>Real</strong>, and the app's own. A message this draft sends is sent.</dd>
-          </div>
-          <div>
-            <dt>Routines</dt>
-            <dd>
-              {#if routines.length}Don't run from a draft. Try one:{:else}None.{/if}
-              {#each routines as routine (routine.id)}
-                <span class="routine">
-                  <span>{routine.name}<span class="when">{routine.when}</span></span>
-                  <button type="button" class="button" disabled={!!busy || stage !== "open"} onclick={() => run(routine)}>Run now</button>
-                </span>
-              {/each}
-            </dd>
-          </div>
-        </dl>
-      {/if}
+      <h3>{name}</h3>
+      <p class="quiet">
+        {#if runs === undefined}Nothing is kept yet. When App Builder finishes a change and {name} loads, it is kept as version 1.
+        {:else if changed}Changed since version {runs}. When App Builder finishes and {name} loads, the change is kept as a version.
+        {:else}At version {runs}. Every change App Builder makes is kept, so you can go back under More.{/if}
+      </p>
+      <dl class="facts">
+        <div>
+          <dt>Data</dt>
+          <dd>Its own, and real: what you do here is done.</dd>
+        </div>
+        <div>
+          <dt>Sign-ins</dt>
+          <dd><strong>Real</strong>, and the app's own. A message it sends is sent.</dd>
+        </div>
+        <div>
+          <dt>Routines</dt>
+          <dd>
+            {#if routines.length}Switch them on in App info. Try one now:{:else}None.{/if}
+            {#each routines as routine (routine.id)}
+              <span class="routine">
+                <span>{routine.name}<span class="when">{routine.when} · {routine.on ? "on" : "off"}</span></span>
+                <button type="button" class="button" disabled={!!busy || stage !== "open"} onclick={() => run(routine)}>Run now</button>
+              </span>
+            {/each}
+          </dd>
+        </div>
+      </dl>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-    </div>
-  </div>
-
-  <div
-    id={`${uid}-publish`}
-    class="pop"
-    class:sheet
-    onkeydown={escape}
-    popover="auto"
-    role="dialog"
-    aria-label={published ? `Publish update to ${name}` : `Publish ${name}`}
-    bind:this={publishPop}
-    ontoggle={(event) => opened(event, "publish") && ((error = ""), hang(publishPop, publishButton, "end", 352))}
-  >
-    <div class="body">
-      <h3>{published ? `Publish update to ${name}` : `Publish ${name}`}</h3>
-      {#if published}
-        <p class="quiet">Replaces version {runs}, which is kept. The app keeps its own data.</p>
-        {#if changes.length}<ul class="changes" aria-label="What changed">
-            {#each changes as change}<li>{change}</li>{/each}
-          </ul>{/if}
-      {:else}
-        <p class="quiet">It goes on Home, with the data it has here. Every publish is kept as a version.</p>
-      {/if}
-      {#each fresh as routine (routine.id)}
-        <p class="aside">
-          {@render icon("clock")}<span><strong>{routine.name}</strong> ({routine.when}) arrives switched off. Turn it on in App info.</span>
-        </p>
-      {/each}
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <button type="button" class="button primary wide" disabled={!!busy} onclick={publish}>
-        {busy === "publish" ? "Publishing…" : "Publish"}
-      </button>
     </div>
   </div>
 
@@ -422,13 +329,6 @@
             </button>
           </li>
         {/if}
-        {#if !upToDate}
-          <li class="apart">
-            <button type="button" role="menuitem" class="row" onclick={() => (view = "discard")}>
-              {@render icon("trash")}Discard draft
-            </button>
-          </li>
-        {/if}
       </ul>
     {:else}
       <div class="body">
@@ -450,51 +350,23 @@
                 <span class="n">Version {version.n}</span>
                 <span class="at">{time(version.at)}</span>
                 <span class="what">{version.what.join("; ")}</span>
-                {#if version.n === runs}
-                  <span class="now">{@render icon("check")}Runs now</span>
+                {#if version.n === runs && !changed}
+                  <span class="now">{@render icon("check")}Now</span>
                 {:else}
-                  <button
-                    type="button"
-                    class="button"
-                    onclick={() => ((rolling = version.n), (withData = false), (error = ""), (view = "rollback"))}
-                  >
-                    Roll back
+                  <button type="button" class="button" onclick={() => ((rolling = version.n), (error = ""), (view = "rollback"))}>
+                    Go back
                   </button>
                 {/if}
               </li>
             {/each}
           </ul>
-          <p class="foot">The last ten versions are kept.</p>
-        {:else if view === "rollback" && rolled}
-          <p class="quiet">It runs on Home instead of version {runs}. Your draft is not touched.</p>
-          {#if rolled.data}
-            <div class="choice" role="radiogroup" aria-label="The app's data">
-              <label>
-                <input type="radio" name={`${uid}-data`} checked={!withData} onchange={() => (withData = false)} /><span>
-                  Keep the data as it is now
-                </span>
-              </label>
-              <label>
-                <input type="radio" name={`${uid}-data`} checked={withData} onchange={() => (withData = true)} />
-                <span>
-                  Put the data back too, as it was when version {rolled.n} was replaced<span class="when">
-                    What the app saved since is lost.
-                  </span>
-                </span>
-              </label>
-            </div>
-          {:else}
-            <p class="aside"><span>Its data from then is not kept, so the data stays as it is now.</span></p>
-          {/if}
-          {#if error}<p class="error" role="alert">{error}</p>{/if}
-          <button type="button" class="button primary wide" disabled={!!busy} onclick={rollBack}>Roll back to version {rolling}</button>
-        {:else if view === "discard"}
+          <p class="foot">The last twenty versions are kept.</p>
+        {:else if view === "rollback"}
           <p class="quiet">
-            {#if published}{name} on Home stays as it is. This conversation stays too, and your next change starts a new draft.
-            {:else}{name} was never published, so what was built is gone. This conversation stays.{/if}
+            Its files become {name}'s again. The data stays as it is now, and {name} as it is now is kept as a version, so you can come back.
           </p>
           {#if error}<p class="error" role="alert">{error}</p>{/if}
-          <button type="button" class="button danger wide" disabled={!!busy} onclick={discard}>Discard draft</button>
+          <button type="button" class="button primary wide" disabled={!!busy} onclick={rollBack}>Go back to version {rolling}</button>
         {/if}
       </div>
     {/if}
@@ -670,10 +542,6 @@
   .button.primary:hover:not(:disabled) {
     background: var(--interactive-hover, var(--primary));
   }
-  .button.danger {
-    border-color: var(--destructive);
-    color: var(--destructive);
-  }
   .button.wide {
     width: 100%;
     min-height: 2.25rem;
@@ -829,22 +697,8 @@
   .quiet {
     color: var(--muted-foreground);
   }
-  .aside {
-    display: flex;
-    gap: 0.5rem;
-    padding: 0.5rem 0.625rem;
-    border-radius: var(--radius-sm);
-    background: var(--muted);
-  }
-  .aside svg {
-    margin-top: 0.125rem;
-  }
   .error {
     color: var(--destructive);
-  }
-  .changes {
-    padding-left: 1.125rem;
-    list-style: disc;
   }
   .facts > div {
     display: grid;
@@ -861,10 +715,6 @@
   }
   .facts dd {
     color: var(--muted-foreground);
-  }
-  .facts dd > .button {
-    display: flex;
-    margin-top: 0.375rem;
   }
   .facts strong,
   .routine {
@@ -902,11 +752,6 @@
   }
   .row svg {
     color: var(--muted-foreground);
-  }
-  .apart {
-    margin-top: 0.25rem;
-    padding-top: 0.25rem;
-    border-top: 1px solid var(--border);
   }
   .versions li {
     display: grid;
@@ -950,15 +795,5 @@
   .foot {
     font-size: var(--text-xs);
     color: var(--muted-foreground);
-  }
-  .choice {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-  .choice label {
-    display: flex;
-    gap: 0.5rem;
-    align-items: baseline;
   }
 </style>

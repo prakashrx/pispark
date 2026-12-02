@@ -157,11 +157,11 @@ A component can show an [app](agents.md#app-agents) anywhere in what it draws: t
 - **Its pages change in the box.** A placed app has no address of its own, so the page it is on is kept by the part, and the screen around it stays where it is.
 - **Followed live,** like a session on screen, on the page's one connection. When the app's files change it [reloads by itself](agents.md#app-agents) and the box shows the change.
 - **`onstage={(stage, problem) => …}`** tells the component how the app stands, whenever that changes: `open` (it shows a page), `opening`, `failed` (it did not open; `problem` says why when that can be said, as the file of the extension that did not load and the loader's words) or `none` (it is no app). The box says the same itself; this is for what the component shows around it.
-- **Any app,** a [draft](agents.md#a-draft-of-an-app) included: this is how something that builds an app shows it beside the conversation it is built in. A component runs as the person using PiSpark, who can open any of their apps; nothing is claimed as a boundary.
+- **Any app:** this is how something that builds an app shows it beside the conversation it is built in. A component runs as the person using PiSpark, who can open any of their apps; nothing is claimed as a boundary.
 
 ```svelte
 <div class="preview" style:width={phone ? "390px" : "100%"}>
-  <host.App agent={draft} />
+  <host.App agent={app} />
 </div>
 ```
 
@@ -232,9 +232,9 @@ const names = await host.keys.names(); // the names, never the values
 ```
 
 - **Where they are.** One file per agent, `<data folder>/keys/<agent id>.json`, readable by the person only. It is outside the agent's folder and its data, so it is in no copy, version or backup of either, and PiSpark never sends a value to a browser. Keep them out of props, notes and the transcript yourself.
-- **Whose they are.** The agent's: every session of it reads and writes the same ones, at once. A [draft](agents.md#a-draft-of-an-app) uses the keys of the app it is a draft of, so a token the service replaces while the draft is tried is the app's new token too, and neither is signed out. Sessions of another agent, such as helpers an app starts with a different agent, have their own: pass them what they need.
+- **Whose they are.** The agent's: every session of it reads and writes the same ones, at once, and going back to an earlier version of an app keeps them. Sessions of another agent, such as helpers an app starts with a different agent, have their own: pass them what they need.
 - **Limits.** A name is letters, digits, `.`, `_` and `-`, at most 64 characters; a value is text, at most 64 KiB; an agent keeps at most 64. A refusal throws with the reason in words.
-- **Removed with the agent.** Removing an agent removes its keys. Removing a draft leaves its app's.
+- **Removed with the agent.** Removing an agent removes its keys.
 - **Not a vault.** It is a place and a rule. Code that runs as the person can read the file, as it can read the instance's `.env`.
 - On the bus these are `pispark:keys` messages, `{ request: { action, name?, value? }, reply }` (`contract/keys.ts`). In terminal Pi nobody answers.
 
@@ -243,14 +243,14 @@ const names = await host.keys.names(); // the names, never the values
 Code that works on apps (one that builds an app and wants to know that what it just wrote runs) asks with the same object:
 
 ```ts
-const stands = await host.app("feed-draft");
+const stands = await host.app("feed");
 // { ok, text, session?, pages?, problem?, errors? }
 ```
 
-- **It opens the app as its icon does,** and brings it up to date first: its own session is found or made, loaded, or reloaded once it is at rest if its agent's files changed. The answer comes when it has loaded or has not, within 30 seconds.
+- **It opens the app as its icon does,** and brings it up to date first: its own session is found or made, loaded, or reloaded once it is at rest if its agent's files changed. This is also how a builder working in the app's folder loads its change mid-turn: otherwise the app waits until the turn ends. The answer comes when it has loaded or has not, within 30 seconds.
 - **`ok`** says it is loaded with the files as they are now and offers its home view. `pages` are the views it offers, the home view first; `errors` are the last five errors its code reported; `text` says all of it in words, for an agent to read.
 - **`problem`** says why it did not load, when that can be said: the extension's file, from its `extensions` folder on, and the loader's own words. The same line is `problem` on the session's row and what the app's frame shows.
-- **Any app,** a draft included. An extension runs as the person; nothing is claimed as a boundary. On the bus these are `pispark:app` messages, `{ request: { agent }, reply }` (`contract/app.ts`).
+- **Any app.** An extension runs as the person; nothing is claimed as a boundary. On the bus these are `pispark:app` messages, `{ request: { agent }, reply }` (`contract/app.ts`).
 
 Folder extensions only: a component file must live inside the extension's folder, so a single-file extension that wants a view becomes a folder (`extensions/<name>/index.ts`).
 

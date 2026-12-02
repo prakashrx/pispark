@@ -57,10 +57,8 @@ if (!existsSync(join(home, "agents", "default", "agent.json"))) {
   // An app with two pages, whose own code asks a question.
   await writeAgent(home, "feed-app", { name: "Feed app", description: "An app with two pages", home: "today" });
   await addAppExtension(home, "feed-app");
-  // A draft of that app, being worked on, and an agent whose view shows the draft beside its conversation.
-  await writeAgent(home, "feed-draft", { name: "Feed app", description: "The next Feed app", home: "today", draft: "feed-app" });
-  await addAppExtension(home, "feed-draft");
-  await writeAgent(home, "bench", { name: "Preview bench", description: "Shows a draft of an app beside the conversation" });
+  // An agent whose view shows that app beside its conversation, as App Builder does.
+  await writeAgent(home, "bench", { name: "Preview bench", description: "Shows an app beside the conversation" });
   await addBenchExtension(home, "bench");
 }
 const settingsFixture = await localProviderSettings(join(home, "providers"));

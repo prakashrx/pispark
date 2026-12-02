@@ -5,8 +5,8 @@
  * Asking opens the app as its icon does: its own session is found or made, and brought up to date
  * with the agent's files as they are now (it is loaded, or reloaded once it is at rest). The
  * answer comes when it has loaded or has not. It is for code that works on apps, such as one that
- * builds an app and wants to know that what it just wrote runs; any app may be asked about, a
- * draft included. Nothing is claimed as a boundary: an extension runs as the person.
+ * builds an app and wants to know that what it just wrote runs; any app may be asked about.
+ * Nothing is claimed as a boundary: an extension runs as the person.
  */
 export const APP_CHANNEL = "pispark:app";
 

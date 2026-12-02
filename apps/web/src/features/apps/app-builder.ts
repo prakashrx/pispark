@@ -5,9 +5,9 @@ import type { SessionClient } from "../workspace/session-client.svelte";
 /**
  * The two doors to App Builder: "New app" on Home, and "Change" on an app. Each only opens the
  * conversation the app is built in, with the agent that comes with PiSpark for it, with the view
- * that agent's extension shows the draft in beside it. On a phone a view is a screen of its own,
+ * that agent's extension shows the app in beside it. On a phone a view is a screen of its own,
  * without the reply box, so there the conversation opens: the person says what to build or change
- * first, and the view comes forward when the work is done. Everything about drafts is that agent's own.
+ * first, and the view comes forward when the work is done. Versions are that agent's own.
  */
 export const APP_BUILDER = "app-builder";
 const PREVIEW = "preview";

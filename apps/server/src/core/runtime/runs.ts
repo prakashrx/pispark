@@ -51,13 +51,12 @@ export class Runs {
   }
 
   /**
-   * Every agent that offers routines, with which are switched on. One that cannot be read offers
-   * none, and neither does a draft: a draft never runs on its own.
+   * Every agent that offers routines, with which are switched on. One that cannot be read offers none.
    */
   routineAgents() {
     const { agents } = this.sessions;
     return listAgents(agents).flatMap((agent) => {
-      if (!agent.valid || agent.draft) return [];
+      if (!agent.valid) return [];
       try {
         const { routines } = unattendedOf(agents, { agent: agent.id });
         return routines.length ? [{ id: agent.id, name: agent.name, ...(agent.home ? { home: agent.home } : {}), routines }] : [];
