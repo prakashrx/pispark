@@ -14,11 +14,25 @@
   import DetailHead from "./DetailHead.svelte";
   import Pane from "./Pane.svelte";
   import BackButton from "./BackButton.svelte";
-  import ExtensionSettings from "./ExtensionSettings.svelte";
+  import SettingLines from "../extensions/SettingLines.svelte";
+  import type { ExtensionSettingValue } from "../../../../server/src/contract/agent-protocol";
   import { useSessions } from "../workspace/session-client.svelte";
   import { isFresh, keyOf, type AgentPage } from "./agent-page.svelte";
 
   let { page }: { page: AgentPage } = $props();
+  /** This agent's own value for one setting (or, with undefined, none: Settings or a lower layer's stands). */
+  function setValue(extension: string, name: string, value: ExtensionSettingValue | undefined) {
+    void page.client.updateDefinition((definition) => {
+      const all = { ...definition.extensionSettings };
+      const own = { ...all[extension] };
+      if (value === undefined) delete own[name];
+      else own[name] = value;
+      if (Object.keys(own).length) all[extension] = own;
+      else delete all[extension];
+      const { extensionSettings: _old, ...rest } = definition;
+      return Object.keys(all).length ? { ...rest, extensionSettings: all } : rest;
+    });
+  }
 
   const BUILT_IN = "extensions/built-in";
   const exts = $derived(page.rows("extensions").filter((row): row is ResolvedItem => !isFresh(row)));
@@ -111,7 +125,16 @@
       />{from(item)}
     </p>
     {#if item.settings?.length}
-      <Pane title="Settings"><ExtensionSettings {page} {item} /></Pane>
+      <Pane title="Settings">
+        <SettingLines
+          settings={item.settings ?? []}
+          here={page.agent}
+          extension={item.name}
+          disabled={page.readOnly || page.client.busy}
+          readOnly={page.readOnly}
+          onset={(name, value) => setValue(item.name, name, value)}
+        />
+      </Pane>
     {/if}
     {#if mine.length}
       <Pane title="Tools it gives the agent" count={summary(mine)}>{@render toolList(mine)}</Pane>

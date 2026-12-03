@@ -1,4 +1,5 @@
 import { type FSWatcher, cpSync, watch, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { ExtensionValues } from "./extension-values.js";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAtomic } from "../files.js";
@@ -14,6 +15,7 @@ import type {
   AgentSummary,
   AgentTarget,
   ItemTarget,
+  ExtensionSettingValue,
 } from "../../contract/agent-protocol.js";
 import { UUID } from "../../contract/ids.js";
 import { silentLogger, type SafeLogger } from "../logger.js";
@@ -72,6 +74,8 @@ export class AgentStore {
     this.sharedDir = join(dirname(agentsDir), "resources");
     mkdirSync(this.sharedDir, { recursive: true, mode: 0o700 });
     this.ensureDefault();
+    this.extensionValues = new ExtensionValues(join(dirname(agentsDir), "extension-settings.json"));
+    this.moveDefaultExtensionValues();
     this.watch(agentsDir, (path) => path.split(/[\\/]/)[0]);
     this.watch(this.sharedDir, () => DEFAULT_AGENT);
   }
@@ -114,6 +118,32 @@ export class AgentStore {
   onRemove(listener: (id: string) => void): () => void {
     this.removals.add(listener);
     return () => this.removals.delete(listener);
+  }
+
+  /** The values extension settings start from, set in Settings for every agent. */
+  readonly extensionValues: ExtensionValues;
+  /** Sets (or clears) one starting value; every agent's setup reads it again. */
+  setExtensionValue(extension: string, name: string, value: ExtensionSettingValue | undefined): void {
+    this.extensionValues.set(extension, name, value);
+    this.changed({ agent: DEFAULT_AGENT });
+  }
+  /**
+   * Once, when the Settings file doesn't exist yet: values set on Default (which reached every
+   * agent) become the starting values in Settings, and Default stops setting them.
+   */
+  private moveDefaultExtensionValues(): void {
+    if (this.extensionValues.started) return;
+    const target = { agent: DEFAULT_AGENT };
+    try {
+      const { definition, revision } = this.read(target);
+      this.extensionValues.write(definition.extensionSettings ?? {});
+      if (definition.extensionSettings) {
+        const { extensionSettings: _moved, ...rest } = definition;
+        this.save(target, revision, rest);
+      }
+    } catch (error) {
+      this.logger.event("agent.save", { outcome: "failed", code: error instanceof Error ? error.message : "failed" }, "error");
+    }
   }
 
   /** First start: a Default agent with Pi's built-in tools, so a new session has full access. */
@@ -414,6 +444,11 @@ export class AgentStore {
         ...(used ? { usedBy: used.get(`${type}:${name}`) ?? 0 } : {}),
       }));
     });
+  }
+
+  /** What the libraries hold (PiSpark's own, then the shared one), whether or not an agent uses it. */
+  libraryItems(type: ItemType): LayerItem[] {
+    return [...inventory(this.bundledDir, type), ...inventory(this.sharedDir, type)];
   }
 
   /** A resolved skill's other files, relative to its folder, wherever it lives. */

@@ -2,35 +2,36 @@
   /**
    * An extension's declared settings (`pispark.settings` in its package.json), as quiet lines: the
    * label on the left, the value on the right. A secret is a pill; yes/no a switch; a choice a
-   * select; text and numbers read as text until clicked. "from <layer>" when inherited, "reset"
-   * once set here.
+   * select; text and numbers read as text until clicked. "from <layer>" when the value comes from
+   * further down (Settings, Default, a parent), "reset" once set here. Used by Settings › Extensions
+   * & MCP (the values every agent starts from) and an agent's Extensions tab (its overrides).
    */
   import Toggle from "../../lib/ui/Toggle.svelte";
-  import type { ExtensionSettingValue, ResolvedItem, ResolvedSetting } from "../../../../server/src/contract/agent-protocol";
+  import type { ExtensionSettingValue, ResolvedSetting } from "../../../../server/src/contract/agent-protocol";
   import SecretField from "../secrets/SecretField.svelte";
   import { secretName } from "../secrets/recognise";
-  import type { AgentPage } from "./agent-page.svelte";
 
-  let { page, item }: { page: AgentPage; item: ResolvedItem } = $props();
-  const settings = $derived(item.settings ?? []);
-  const disabled = $derived(page.readOnly || page.client.busy);
+  let {
+    settings,
+    here,
+    extension,
+    disabled = false,
+    readOnly = false,
+    onset,
+  }: {
+    settings: ResolvedSetting[];
+    /** The layer whose values these lines set ("settings", or an agent's ID). */
+    here: string;
+    extension: string;
+    disabled?: boolean;
+    readOnly?: boolean;
+    /** Sets (or, with undefined, clears) this layer's value; values from further down stay where they are. */
+    onset: (name: string, value: ExtensionSettingValue | undefined) => void;
+  } = $props();
 
   const labelOf = (s: ResolvedSetting) => s.label ?? s.name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
-  const here = (s: ResolvedSetting) => s.setBy?.id === page.agent;
-
-  /** Sets (or, with undefined, clears) this layer's value; inherited and default values stay where they are. */
-  function set(name: string, value: ExtensionSettingValue | undefined) {
-    void page.client.updateDefinition((definition) => {
-      const all = { ...definition.extensionSettings };
-      const own = { ...all[item.name] };
-      if (value === undefined) delete own[name];
-      else own[name] = value;
-      if (Object.keys(own).length) all[item.name] = own;
-      else delete all[item.name];
-      const { extensionSettings: _old, ...rest } = definition;
-      return Object.keys(all).length ? { ...rest, extensionSettings: all } : rest;
-    });
-  }
+  const own = (s: ResolvedSetting) => s.setBy?.id === here;
+  const set = (name: string, value: ExtensionSettingValue | undefined) => onset(name, value);
   function typed(s: ResolvedSetting, text: string) {
     const trimmed = text.trim();
     if (!trimmed) return set(s.name, undefined);
@@ -46,7 +47,7 @@
 {#if settings.length}
   <ul class="lines">
     {#each settings as s (s.name)}
-      {@const id = `setting-${item.name}-${s.name}`}
+      {@const id = `setting-${extension}-${s.name}`}
       <li class="line">
         <span class="text">
           <span class="label" {id}>
@@ -93,8 +94,8 @@
               onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
           {/if}
-          {#if s.setBy && !here(s)}<span class="from">from {s.setBy.name}</span>
-          {:else if here(s) && !page.readOnly}<button
+          {#if s.setBy && !own(s)}<span class="from">from {s.setBy.name}</span>
+          {:else if own(s) && !readOnly}<button
               type="button"
               class="from reset"
               aria-label={`Reset ${labelOf(s)}`}
@@ -179,6 +180,22 @@
   }
   .inline::placeholder {
     color: var(--subtle-foreground);
+  }
+  /* On a phone the value goes under its label, so neither is squeezed. */
+  @media (max-width: 640px) {
+    .line {
+      flex-wrap: wrap;
+      gap: 0.25rem 1rem;
+    }
+    .value {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .inline {
+      flex: 1;
+      text-align: left;
+      padding-left: 0;
+    }
   }
   .from {
     font-size: var(--text-xs);

@@ -11,6 +11,7 @@
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import ProvidersPage from "./providers/ProvidersPage.svelte";
   import SecretsPage from "../secrets/SecretsPage.svelte";
+  import ExtensionsPage from "../extensions/ExtensionsPage.svelte";
   import RemoteAccessPage from "../remote/RemoteAccessPage.svelte";
   import NotificationsPage from "../notifications/NotificationsPage.svelte";
   import AboutPage from "../about/AboutPage.svelte";
@@ -25,6 +26,7 @@
     appearance: "general",
     providers: "providers",
     secrets: "key",
+    extensions: "extensions",
     notifications: "bell",
     remote: "globe",
     about: "info",
@@ -34,6 +36,7 @@
 {#snippet page(which: SettingsSection)}
   {#if which === "providers"}<ProvidersPage />
   {:else if which === "secrets"}<SecretsPage />
+  {:else if which === "extensions"}<ExtensionsPage />
   {:else if which === "notifications"}<NotificationsPage />
   {:else if which === "remote"}<RemoteAccessPage />
   {:else if which === "about"}<AboutPage />

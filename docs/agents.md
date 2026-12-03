@@ -33,7 +33,7 @@
 - **Customizing** an inherited item means adding one with the same name; the later layer wins.
 - `agent.json` is strict: unknown keys, malformed switches and `"default"` in `base` are refused, so typos never silently do nothing.
 - `"folder"` makes it a [project agent](#project-agents); `"home"` makes it an [app agent](#app-agents).
-- `"extensionSettings"` fills in the settings an extension declares (its Pi flags, see [extensions](extensions.md#settings-keys-and-options-an-extension-needs)); a secret setting holds a secret's name, never its value.
+- `"extensionSettings"` changes, for this agent, the settings an extension declares (its Pi flags, see [extensions](extensions.md#settings-keys-and-options-an-extension-needs)); the values every agent starts from are set in Settings › Extensions. A secret setting holds a secret's name, never its value.
 - `"env"` gives the agent's shell commands environment variables, the same for every shell tool it has on (Pi's `bash` and `powershell`, through the spawn hook each takes). Plain values only: a value that points to a secret (`${NAME}`) is refused, since commands never see secrets.
 - **MCP servers** are part of the format and resolution, but are **not connected to sessions yet**; the editor says so.
 
@@ -77,7 +77,7 @@ Default → parents (flattened) → this agent → the session's own layer, if a
 ```
 
 1. **Flatten:** walk `base` in order, ancestors before each agent; every agent appears once, even when two parents share it.
-2. **Apply in order:** each layer adds its items (a same-name item replaces the earlier one), applies its `on`/`off` switches and merges `settings`, `extensionSettings` (per setting) and `env` (per variable) key by key. Later layers win.
+2. **Apply in order:** extension settings start from Settings › Extensions; then each layer adds its items (a same-name item replaces the earlier one), applies its `on`/`off` switches and merges `settings`, `extensionSettings` (per setting) and `env` (per variable) key by key. Later layers win.
 
 Cycles and a missing parent are reported (`cycle`, `missing-parent`); at most 16 layers.
 

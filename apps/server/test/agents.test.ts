@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AgentStore } from "../src/core/agents/store.js";
-import { bindingOf, checkCycles, listAgents, resolveSetup, viewAgent } from "../src/core/agents/resolve.js";
+import {
+  bindingOf,
+  checkCycles,
+  extensionCatalog,
+  listAgents,
+  resolveSetup,
+  setExtensionValue,
+  viewAgent,
+} from "../src/core/agents/resolve.js";
 import { DEFAULT_TOOLS, frontmatter, AgentError, slug, validateDefinition } from "../src/core/agents/format.js";
 import { testHome } from "./fixtures/home.js";
 
@@ -379,4 +387,64 @@ test("extension settings: declared in package.json, set per agent, nearest layer
 
   assert.throws(() => validateDefinition({ name: "X", extensionSettings: { search: { "Bad Name": 1 } } }), code("invalid-definition"));
   assert.throws(() => validateDefinition({ name: "X", extensionSettings: { search: { key: { nested: 1 } } } }), code("invalid-definition"));
+});
+
+test("extension settings start from Settings: below Default, listed with their values, checked against the declaration", async (t) => {
+  const { store: s, agent, remove } = await store();
+  t.after(remove);
+  const manifest = JSON.stringify({
+    name: "search",
+    pi: { extensions: ["./index.ts"] },
+    pispark: { settings: { "api-key": { type: "secret" }, results: { type: "number", default: 5 }, region: { type: "text" } } },
+  });
+  await agent(
+    "default",
+    { name: "Default", on: ["tool:read"], extensionSettings: { search: { results: 8 } } },
+    { "extensions/search/index.ts": "export default () => {}", "extensions/search/package.json": manifest },
+  );
+  await agent("dev", { name: "Dev", extensionSettings: { search: { region: "eu" } } });
+  setExtensionValue(s, "search", "api-key", "SEARCH_KEY");
+  setExtensionValue(s, "search", "results", 20);
+  setExtensionValue(s, "search", "region", "us");
+  // Settings, then Default, then the agent: the nearest value wins, setting by setting.
+  assert.deepEqual(
+    resolveSetup(s, { agent: "dev" })
+      .items.find((i) => i.name === "search")!
+      .settings!.map((x) => [x.name, x.value, x.setBy?.id]),
+    [
+      ["api-key", "SEARCH_KEY", "settings"],
+      ["results", 8, "default"],
+      ["region", "eu", "dev"],
+    ],
+  );
+  // Listed for Settings with the values every agent starts from (PiSpark's own extensions too).
+  const search = () => extensionCatalog(s).find((e) => e.name === "search")!;
+  assert.deepEqual(
+    search().settings.map((x) => x.value),
+    ["SEARCH_KEY", 20, "us"],
+  );
+  assert.ok(extensionCatalog(s).some((e) => e.name === "browser"));
+  // Cleared, a setting falls back to the extension's own default.
+  setExtensionValue(s, "search", "results", null);
+  assert.equal(search().settings[1]!.value, 5);
+  assert.throws(() => setExtensionValue(s, "search", "results", "many"), code("invalid-input"));
+  assert.throws(() => setExtensionValue(s, "search", "nothing", 1), code("not-found"));
+});
+
+test("on first start with Settings, values set on Default move there once and Default stops setting them", async (t) => {
+  const h = await testHome("pispark-agents-");
+  const dir = join(h.home, "agents", "default");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "agent.json"), JSON.stringify({ name: "Default", extensionSettings: { search: { results: 8 } } }));
+  const s = new AgentStore(join(h.home, "agents"), join(h.home, "sessions"), () => "dev");
+  t.after(async () => {
+    await s.shutdown();
+    await h.remove();
+  });
+  assert.deepEqual(s.extensionValues.all(), { search: { results: 8 } });
+  assert.equal(s.read({ agent: "default" }).definition.extensionSettings, undefined);
+  assert.deepEqual(JSON.parse(readFileSync(join(h.home, "extension-settings.json"), "utf8")), {
+    version: 1,
+    values: { search: { results: 8 } },
+  });
 });
