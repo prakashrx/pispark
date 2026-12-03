@@ -13,6 +13,14 @@ export interface AvailableResource {
   description?: string;
   /** For a shared resource: how many agents select it. */
   usedBy?: number;
+  /** For an extension: the settings it declares, each with the value it has here and where that comes from. */
+  settings?: ResolvedSetting[];
+}
+
+export interface ResolvedSetting extends ExtensionSetting {
+  value?: ExtensionSettingValue;
+  /** The layer that set the value; absent when it is the declared default or unset. */
+  setBy?: LayerRef;
 }
 /** How hard a model may think, least to most. */
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -48,6 +56,27 @@ export interface RoutineDefinition {
   prompt: string;
 }
 
+/**
+ * A setting an extension declares in its `package.json`, under `pispark.settings`, keyed by the name
+ * of the Pi flag it registers (`pi.registerFlag`). PiSpark draws it and fills in the flag's value per
+ * agent; the extension reads it with `pi.getFlag()`. Optional: an extension without the section
+ * still works, and still works in terminal Pi.
+ */
+export interface ExtensionSetting {
+  /** The Pi flag's name. */
+  name: string;
+  /** `secret` holds a secret's name; PiSpark gives the extension its value. Numbers and choices reach Pi as text. */
+  type: "secret" | "text" | "number" | "boolean" | "choice";
+  label?: string;
+  help?: string;
+  default?: string | number | boolean;
+  /** The extension can't do its work without it. */
+  required?: true;
+  /** For `choice`. */
+  options?: string[];
+}
+export type ExtensionSettingValue = string | number | boolean;
+
 /** Contents of agent.json. Files in the agent folder add instructions, skills, prompts and extensions. */
 export interface AgentDefinition {
   name?: string;
@@ -63,6 +92,11 @@ export interface AgentDefinition {
   /** What this layer selects, by type. Nothing is selected without it. */
   resources?: AgentResources;
   settings?: { model?: string; thinking?: ThinkingLevel };
+  /**
+   * Values for extensions' declared settings, by extension name, then setting name. Inherited per
+   * setting: the nearest layer that sets one wins. A secret setting holds the secret's name.
+   */
+  extensionSettings?: Record<string, Record<string, ExtensionSettingValue>>;
   /**
    * The folder on the backend host this agent always works in, which makes it a project agent.
    * Inherited like the settings: the nearest layer that names one wins.
@@ -130,6 +164,14 @@ export interface ResolvedItem {
   files?: string[];
   /** For a shared resource: how many agents select it. */
   usedBy?: number;
+  /** For an extension: the settings it declares, each with the value it has here and where that comes from. */
+  settings?: ResolvedSetting[];
+}
+
+export interface ResolvedSetting extends ExtensionSetting {
+  value?: ExtensionSettingValue;
+  /** The layer that set the value; absent when it is the declared default or unset. */
+  setBy?: LayerRef;
 }
 
 /**

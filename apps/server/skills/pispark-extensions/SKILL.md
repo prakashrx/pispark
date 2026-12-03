@@ -12,20 +12,20 @@ Use an ordinary Pi extension for executable behavior. Register tools with Pi for
 This covers most extensions. Don't read Pi's whole extension guide first.
 
 ```ts
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { Type } from 'typebox';
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
-    name: 'board_move',
-    label: 'Move',
-    description: 'Play a move on the board',
+    name: "board_move",
+    label: "Move",
+    description: "Play a move on the board",
     parameters: Type.Object({ cell: Type.Integer({ minimum: 0, maximum: 8 }) }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      return { content: [{ type: 'text', text: `Played ${params.cell}` }], details: { cell: params.cell } };
+      return { content: [{ type: "text", text: `Played ${params.cell}` }], details: { cell: params.cell } };
     },
   });
-  pi.on('session_start', async (_event, ctx) => {
+  pi.on("session_start", async (_event, ctx) => {
     // Restore state from ctx.sessionManager.getBranch(); offer views (below).
   });
 }
@@ -49,6 +49,10 @@ export default function (pi: ExtensionAPI) {
 2. **Read the session's state in the tool's `ctx` or in `session_start`.** Use the same backend functions for a tool and a panel action that do the same job. The component calls only the functions its contribution offers via `host.call(name, data)`; it should not edit state files or call unrelated workspace APIs. Calls carry JSON up to 64 KiB and time out after 30 s. Bound I/O and surface loading and errors. Do not expose secrets or raw logs in props, call results, or `host.file`. For bytes from the browser (a photo, a recording, a document), offer the placement's `files` folder with `writable: true`: the component writes one file with `await host.put(path, blob)` (at most 100 MB, inside that folder) and then tells the extension with `host.call`. To show the sessions this session started, a component reads `session.started` (rows with `title` and `ask.state`) and `session.open(id)` (that session's own `doc`, `items`, `send`, `stop`, `answer`); an opened session is followed live while it works and the component draws it (three at a time), with nothing to close.
 3. **Store mutable session data with the session.** Use namespaced `pi.appendEntry` entries for small state that should follow the conversation branch, and restore them from `ctx.sessionManager.getBranch()`. Use files under `ctx.sessionManager.getSessionDir()/extensions/<name>/` for file-backed state (for example, an explicitly selected preview target). Have the extension create and manage those files through its tools; don't ship mutable state in the agent definition or ask the model to hand-edit it. If tools write files, see Pi's `withFileMutationQueue` guidance. No state should leak to another session just because it uses the same agent.
 
+## Keys and options
+
+An API key or option the extension needs is a Pi flag (`pi.registerFlag`), read with `pi.getFlag()` when a tool runs, never `process.env` alone. Declare it in the extension's `package.json` under `pispark.settings` (types `secret`, `text`, `number`, `boolean`, `choice`; `label`, `help`, `default`, `required`) so the person fills it in on the agent's page; a `secret` is picked from their Secrets and its value never enters the conversation. Never ask for a key with `ctx.ui.input`. See `docs/extensions.md` (Settings).
+
 ## Start and follow work from code
 
 An extension can say what the session's agent can, without a model turn, and hears what reaches the session first. Ask for the verbs when the extension loads: `pi.events.emit('pispark:api', (api) => (host = api))`. `host` then has `startSession`, `startProcess`, `schedule`, `send`, `wait`, `look`, `stop`, `raise`, `note` and `self`, each taking the tool's fields and resolving with `{ ok, text, data? }`. Listen with `pi.events.on('pispark:heard', (heard) => …)` and reply `{ action: 'skip' }` or `{ action: 'send', text }`, or not at all. Pass `data` where an agent would pass words, and start with `collect: true` when your code takes the answer itself. A child is put away once it is done unless you start it with `keep: true`. In terminal Pi nothing calls back, so keep `host` optional. Read `docs/extensions.md` (Sessions and processes from code) before building a pipeline.
@@ -56,15 +60,15 @@ An extension can say what the session's agent can, without a model turn, and hea
 ## Offer a panel
 
 ```ts
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
-  pi.on('session_start', (_event, ctx) => {
-    pi.events.emit('pispark:view', {
-      point: 'session.details',
-      key: 'project-location',
-      title: 'Project location',
-      component: new URL('./Location.svelte', import.meta.url),
+  pi.on("session_start", (_event, ctx) => {
+    pi.events.emit("pispark:view", {
+      point: "session.details",
+      key: "project-location",
+      title: "Project location",
+      component: new URL("./Location.svelte", import.meta.url),
       props: { folder: ctx.cwd },
     });
   });
@@ -75,6 +79,7 @@ export default function (pi: ExtensionAPI) {
 <script>
   let { folder } = $props();
 </script>
+
 <p>{folder}</p>
 ```
 

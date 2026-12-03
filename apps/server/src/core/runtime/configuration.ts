@@ -150,6 +150,8 @@ export async function createSessionServices(options: {
     views: { bind: (bus: EventBus) => () => void };
     /** What the session's tools and extensions ask of PiSpark, on the same bus. */
     requests?: { bind: (bus: EventBus) => () => void };
+    /** A secret's value, on the server, for a setting that points to it. */
+    secret?: (name: string) => string | undefined;
   };
 }) {
   const { setup, cwd, agentDir, managed, fixed, admission, host } = options;
@@ -251,6 +253,14 @@ export async function createSessionServices(options: {
     unbindViews();
     unbindRequests?.();
     throw error;
+  }
+  // The agent's settings for its extensions, as the Pi flags they declared. A secret setting gets
+  // the secret's value, read now; one that isn't there leaves the flag unset (its default applies).
+  const registered = new Set(loadedExtensions.extensions.flatMap((extension) => [...extension.flags.keys()]));
+  for (const flag of setup.flags ?? []) {
+    if (!registered.has(flag.name)) continue;
+    const value = flag.secret ? host.secret?.(String(flag.value)) : flag.value;
+    if (value !== undefined) loadedExtensions.runtime.flagValues.set(flag.name, value);
   }
   // Last input handler: queued input from a run that already settled must not be appended.
   const path = "<inline:pispark-input-admission>";

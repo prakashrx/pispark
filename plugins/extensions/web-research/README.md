@@ -6,7 +6,7 @@ An optional Pi package with Tavily search, focused page reading, and a skill tha
 
 In PiSpark, open an agent's **Extensions** section and add **web-research** from Bundled. The agent records `bundled:web-research`. The extension and its companion skill load together at session start or reload.
 
-Set `TAVILY_API_KEY` in the server environment or in the instance's private `.env` file, then restart the server.
+Add a Tavily API key in the agent's Extensions › web-research settings: paste it, and PiSpark keeps it with your secrets. The extension reads it through its `tavily-api-key` flag, declared in `package.json` under `pispark.settings`. A `TAVILY_API_KEY` in the server's environment still works when no key is set. Without either, the tools say a key is needed.
 
 ## Tools
 

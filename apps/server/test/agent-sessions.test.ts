@@ -732,3 +732,31 @@ test("after a failed reply, the next message goes: the session starts again from
     await f.cleanup();
   }
 });
+
+test("an extension's declared settings reach it as Pi flags; a secret setting gets the secret's value, never its name", async () => {
+  const f = await fixture();
+  try {
+    const extension = `export default pi => {
+      pi.registerFlag('api-key', { type: 'string' });
+      pi.registerFlag('results', { type: 'string' });
+      pi.registerTool({name:'show_flags',label:'Flags',description:'Show flags',parameters:{type:'object',properties:{}},
+        execute:async()=>({content:[{type:'text',text:'FLAGS '+pi.getFlag('api-key')+' '+pi.getFlag('results')}],details:undefined})});
+    };`;
+    const manifest = JSON.stringify({
+      name: "search",
+      pi: { extensions: ["./index.ts"] },
+      pispark: { settings: { "api-key": { type: "secret", required: true }, results: { type: "number", default: 5 } } },
+    });
+    await f.agent(
+      "dev",
+      { name: "Dev", extensionSettings: { search: { "api-key": "SEARCH_KEY" } } },
+      { "extensions/search/index.ts": extension, "extensions/search/package.json": manifest },
+    );
+    f.runtime.secrets.write("SEARCH_KEY", { fields: { value: "sk-real-value" } });
+    const session = await f.runtime.create({ folder: f.folder, agent: "dev" });
+    await f.runtime.start(session.id, "tool:show_flags:{}").completion;
+    assert.match(sessionText(f.runtime, session.id), /FLAGS sk-real-value 5/);
+  } finally {
+    await f.cleanup();
+  }
+});

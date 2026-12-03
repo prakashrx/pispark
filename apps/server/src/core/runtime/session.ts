@@ -154,6 +154,8 @@ export interface SessionHost {
   holds(session: Session): boolean;
   /** The session's agent, resolved now. */
   setup(metadata: SessionMetadata): Setup;
+  /** A secret's value, for an extension setting that points to it. */
+  secret?(name: string): string | undefined;
   /** The model the session runs: a provider's (chosen as Ask, agent and defaults say) or the tests' fixed one. */
   model(metadata: SessionMetadata, setup: Setup): Promise<{ managed?: ModelSelection; fixed?: { provider: Provider; id: string } }>;
   /** The session as the list shows it. */
@@ -709,6 +711,7 @@ export class Session {
         },
       },
       host: {
+        secret: (name) => host.secret?.(name),
         modelSelected: () => {
           const model = this.pi?.model;
           if (!model || this.configuringModel) return;

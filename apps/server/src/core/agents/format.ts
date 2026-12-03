@@ -1,3 +1,4 @@
+import { validExtensionSettings } from "./extension-settings.js";
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { DEFAULT_AGENT, ITEM_TYPES, SWITCH_PREFIX, THINKING_LEVELS } from "../../contract/agent-protocol.js";
@@ -98,6 +99,7 @@ export function validateDefinition(
     "mcpServers",
     "resources",
     "settings",
+    "extensionSettings",
     ...(binds ? ["folder", "home", "routines"] : []),
   ];
   const unknown = Object.keys(value).find((key) => !allowed.includes(key));
@@ -155,6 +157,12 @@ export function validateDefinition(
     )
       fail("invalid-definition", 400, "settings");
   }
+  if (
+    value.extensionSettings !== undefined &&
+    (!validExtensionSettings(value.extensionSettings) ||
+      Object.keys(value.extensionSettings as object).some((name) => !validItemName(name)))
+  )
+    fail("invalid-definition", 400, "extensionSettings");
   if (value.routines !== undefined) {
     const routines = value.routines;
     if (!Array.isArray(routines) || routines.length > 20) fail("invalid-definition", 400, "routines");

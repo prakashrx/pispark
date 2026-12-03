@@ -1,3 +1,4 @@
+import { declaredSettings, fits, flagValue } from "./extension-settings.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type {
@@ -5,6 +6,7 @@ import type {
   ItemType,
   LayerRef,
   AgentDefinition,
+  ExtensionSettingValue,
   AgentSummary,
   AgentTarget,
   AgentView,
@@ -48,6 +50,8 @@ export interface Setup {
     filePath: string;
   }[];
   extensionPaths: string[];
+  /** Pi flag values from the extensions' declared settings; a secret's holds the secret's name, resolved at session start. */
+  flags?: { name: string; value: string | boolean; secret?: true }[];
   mcpServers: Record<string, Record<string, unknown>>;
   /** Built-in tools to enable, and any tool names switched off. */
   toolsOn: string[];
@@ -133,7 +137,14 @@ function fold(store: AgentStore, layers: Layer[]) {
   const entries = new Map<string, Entry>();
   const tools = new Map<string, ResolvedTool>();
   let settings: Setup["settings"] = {};
+  /** Extension → setting → the value and the layer that set it; nearest layer wins per setting. */
+  const extensionValues = new Map<string, Map<string, { value: ExtensionSettingValue; layer: LayerRef }>>();
   for (const layer of layers) {
+    for (const [extension, values] of Object.entries(layer.definition.extensionSettings ?? {})) {
+      const map = extensionValues.get(extension) ?? new Map();
+      for (const [name, value] of Object.entries(values)) map.set(name, { value, layer: layer.ref });
+      extensionValues.set(extension, map);
+    }
     for (const item of store.items(layer.target, layer.definition)) {
       const key = switchKey(item.type, item.name);
       const earlier = entries.get(key);
@@ -179,6 +190,18 @@ function fold(store: AgentStore, layers: Layer[]) {
     settings = { ...settings, ...layer.definition.settings };
   }
   for (const name of BUILTIN_TOOLS) if (!tools.has(name)) tools.set(name, { name, on: false, builtIn: true });
+  // Each extension's declared settings, with the value it has here.
+  for (const { item, resolved } of entries.values()) {
+    if (item.type !== "extensions" || item.unavailable || !item.location) continue;
+    const declared = declaredSettings(item.location);
+    if (!declared.length) continue;
+    const values = extensionValues.get(item.name);
+    resolved.settings = declared.map((setting) => {
+      const set = values?.get(setting.name);
+      if (set && fits(setting, set.value)) return { ...setting, value: set.value, setBy: set.layer };
+      return setting.default === undefined ? { ...setting } : { ...setting, value: setting.default };
+    });
+  }
   return { entries, tools, settings };
 }
 
@@ -258,6 +281,11 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
   });
   const skillDirs = [...of("skills").map((e) => e.item.location!), ...of("extensions").flatMap((e) => e.item.companions ?? [])];
   const extensionPaths = of("extensions").map((e) => e.item.location!);
+  const flags = of("extensions").flatMap((e) =>
+    (e.resolved.settings ?? [])
+      .filter((s) => s.value !== undefined)
+      .map((s) => ({ name: s.name, value: flagValue(s.value!), ...(s.type === "secret" ? { secret: true as const } : {}) })),
+  );
   const mcpServers = Object.fromEntries(of("mcp").map((e) => [e.item.name, e.item.config!]));
   // Built-in tools in Pi's order, then extension tools by name.
   const order = (name: string) => {
@@ -278,6 +306,7 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
       toolsOn,
       toolsOff,
       settings,
+      flags,
       // A project agent's sessions read their folder's context files (AGENTS.md).
       ...(folder ? { project: true } : {}),
     }),
@@ -293,6 +322,7 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
     skillDirs,
     prompts,
     extensionPaths,
+    flags,
     mcpServers,
     toolsOn,
     toolsOff,

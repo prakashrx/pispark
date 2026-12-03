@@ -231,6 +231,7 @@ export class SessionRuntime {
       accepting: () => this.accepting,
       holds: (session) => this.live.get(session.id) === session,
       setup: (metadata) => resolveSetup(this.agents, this.target(metadata)),
+      secret: (name) => this.secrets.field(name),
       model: (metadata, setup) => this.model(metadata, setup),
       summary: (session) => this.summary(session.metadata, session),
       released: (session) => {

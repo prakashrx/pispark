@@ -326,3 +326,54 @@ test("a home view: a view key, inherited from the nearest layer, not for Default
   const base = s.read({ agent: "default" });
   assert.throws(() => s.save({ agent: "default" }, base.revision, { ...base.definition, home: "desk" }), code("invalid-definition"));
 });
+
+test("extension settings: declared in package.json, set per agent, nearest layer wins, and become Pi flag values", async (t) => {
+  const { store: s, agent, remove } = await store();
+  t.after(remove);
+  const manifest = JSON.stringify({
+    name: "search",
+    pi: { extensions: ["./index.ts"] },
+    pispark: {
+      settings: {
+        "api-key": { type: "secret", label: "API key", required: true },
+        results: { type: "number", default: 5 },
+        depth: { type: "choice", options: ["basic", "advanced"], default: "basic" },
+        "safe-search": { type: "boolean", default: true },
+        "Bad Name": { type: "text" },
+        mystery: { type: "colour" },
+      },
+    },
+  });
+  await agent(
+    "default",
+    { name: "Default", on: ["tool:read"], extensionSettings: { search: { "api-key": "SEARCH_KEY", results: 8 } } },
+    { "extensions/search/index.ts": "export default () => {}", "extensions/search/package.json": manifest },
+  );
+  await agent("dev", { name: "Dev", extensionSettings: { search: { results: 3, depth: "nonsense" } } });
+
+  const setup = resolveSetup(s, { agent: "dev" });
+  const settings = setup.items.find((i) => i.name === "search")!.settings!;
+  assert.deepEqual(
+    settings.map((x) => [x.name, x.value, x.setBy?.id]),
+    [
+      ["api-key", "SEARCH_KEY", "default"],
+      ["results", 3, "dev"],
+      // A value that doesn't suit its type is ignored: the default stands.
+      ["depth", "basic", undefined],
+      ["safe-search", true, undefined],
+    ],
+  );
+  assert.equal(settings[0]!.required, true);
+  assert.deepEqual(setup.flags, [
+    { name: "api-key", value: "SEARCH_KEY", secret: true },
+    { name: "results", value: "3" },
+    { name: "depth", value: "basic" },
+    { name: "safe-search", value: true },
+  ]);
+  const before = setup.fingerprint;
+  await agent("dev", { name: "Dev", extensionSettings: { search: { results: 4 } } });
+  assert.notEqual(resolveSetup(s, { agent: "dev" }).fingerprint, before, "a changed value restarts sessions");
+
+  assert.throws(() => validateDefinition({ name: "X", extensionSettings: { search: { "Bad Name": 1 } } }), code("invalid-definition"));
+  assert.throws(() => validateDefinition({ name: "X", extensionSettings: { search: { key: { nested: 1 } } } }), code("invalid-definition"));
+});
