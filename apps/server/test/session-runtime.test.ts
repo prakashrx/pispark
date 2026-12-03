@@ -1,4 +1,13 @@
-import { compactionOverrides, contextBudget, keepRecentTokens } from "../src/core/runtime/compaction.js";
+import {
+  compactionOverrides,
+  contextBudget,
+  keepingLess,
+  keepRecentTokens,
+  SUMMARY_FOCUS,
+  summaryFocus,
+} from "../src/core/runtime/compaction.js";
+import { SettingsManager } from "@earendil-works/pi-coding-agent";
+import { validCommand } from "../src/http/commands.js";
 import { providerUsageLimited } from "../src/core/runtime/errors.js";
 import { SafeLogger } from "../src/core/logger.js";
 import assert from "node:assert/strict";
@@ -1029,6 +1038,69 @@ test("SessionRuntime: manual compaction uses Pi and refuses concurrent work", as
     f.provider.requests.at(-1)!.release();
     await compacted;
     assert.ok((await f.history(a.id)).some((entry) => entry.type === "compaction"));
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("SessionRuntime: a person's words on what to keep go to Pi's summary, and keeping less still compacts", async () => {
+  const f = await fixture();
+  try {
+    const a = await f.create("a");
+    f.provider.automatic = true;
+    for (let i = 0; i < 3; i++) await f.runtime.start(a.id, "The old conversation has useful context. ".repeat(1200)).completion;
+    const requests = f.provider.requests.length;
+    await f.runtime.compact(a.id, { keep: "less", focus: "the port number we chose" });
+    const summary = f.provider.requests.slice(requests).map((request) => JSON.stringify(request.context.messages));
+    assert.ok(summary.some((text) => text.includes("The user asked that the summary keep: the port number we chose")));
+    assert.ok((await f.history(a.id)).some((entry) => entry.type === "compaction"));
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("compact and clear commands: a keep choice and a bounded focus; clear takes nothing more", () => {
+  const ids = { commandId: "00000000-0000-4000-8000-000000000001", sessionId: "00000000-0000-4000-8000-000000000002" };
+  assert.ok(validCommand({ ...ids, type: "compact" }));
+  assert.ok(validCommand({ ...ids, type: "compact", keep: "less", focus: "the port" }));
+  assert.ok(validCommand({ ...ids, type: "clear" }));
+  assert.throws(() => validCommand({ ...ids, type: "compact", keep: "none" }), RuntimeError);
+  assert.throws(() => validCommand({ ...ids, type: "compact", focus: "x".repeat(2001) }), RuntimeError);
+  assert.throws(() => validCommand({ ...ids, type: "clear", focus: "x" }), RuntimeError);
+});
+
+test("keepingLess: one compaction keeps only Pi's default, and the session's own amount comes back", () => {
+  const model = { provider: "openai-codex", id: "gpt-5.6-luna" };
+  const settings = SettingsManager.inMemory({
+    compaction: { modelOverrides: { "openai-codex/gpt-5.6-luna": { keepRecentTokens: 54_400 } } },
+  });
+  const putBack = keepingLess(settings, model);
+  assert.equal(settings.getCompactionSettings(model).keepRecentTokens, 20_000);
+  putBack();
+  assert.equal(settings.getCompactionSettings(model).keepRecentTokens, 54_400);
+  assert.equal(summaryFocus("  "), SUMMARY_FOCUS);
+  assert.ok(summaryFocus("the API decisions").endsWith("The user asked that the summary keep: the API decisions"));
+});
+
+test("SessionRuntime: clearing starts a new session with the same folder, agent, model and thinking; the old one stays", async () => {
+  const f = await fixture();
+  try {
+    const a = await f.create("a");
+    f.provider.automatic = true;
+    await f.runtime.start(a.id, "remember this").completion;
+    const fresh = await f.runtime.clear(a.id);
+    assert.notEqual(fresh, a.id);
+    const was = f.runtime.session(a.id);
+    const now = f.runtime.session(fresh);
+    assert.equal(now.folder, was.folder);
+    assert.equal(now.agent.id, "a");
+    assert.deepEqual(now.model, was.model);
+    assert.equal(now.thinking?.level, was.thinking?.level);
+    assert.ok(!now.hasHistory, "no conversation");
+    assert.ok(
+      (await f.history(a.id)).some((entry) => entry.type === "message"),
+      "the old one keeps its conversation",
+    );
   } finally {
     await f.cleanup();
   }

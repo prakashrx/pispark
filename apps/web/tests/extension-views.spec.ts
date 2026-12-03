@@ -110,6 +110,7 @@ test("an extension offers whole views of the session: the person switches, the c
     "Details",
     "Commands…",
     "Fork session",
+    "Clear conversation",
     "Reload session",
     "Copy link",
     "Archive",

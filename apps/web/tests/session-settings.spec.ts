@@ -91,3 +91,54 @@ hostedTest("an overloaded provider is retried by Pi while the reply says so, and
   await expect(page.getByText("local:provider-overloaded-once", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+hostedTest("compact keeps recent work or summarizes more, and /clear starts a fresh session with the same setup", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await ask(page, "first reply");
+  await expect(page.getByText("local:first reply", { exact: true })).toBeVisible();
+  const send = page.getByRole("button", { name: "Send message" });
+  await expect(send).not.toHaveAttribute("aria-disabled", "true");
+
+  // Two kinds of compaction; either one answers in words.
+  await expect(details(page).getByRole("button", { name: "Compact", exact: true })).toBeVisible();
+  await details(page).getByRole("button", { name: "Summarize more" }).click();
+  await expect(
+    details(page)
+      .getByRole("status")
+      .filter({ hasText: /Context compacted|no earlier messages/ }),
+  ).toBeVisible();
+
+  // Another model, so the fresh session shows it kept the setup.
+  await details(page)
+    .getByRole("button", { name: /^Model/ })
+    .click();
+  await page.getByRole("option", { name: /^Second local model/ }).click();
+  await expect(page.locator(".status-line")).toContainText("Second local model");
+
+  // /compact with words never goes to the agent; its outcome is said in passing, not as a failure.
+  const reply = page.getByRole("textbox", { name: "Reply to session" });
+  await reply.fill("/compact keep the port number");
+  await reply.press("Enter");
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: /^(Context compacted|There are no earlier messages)/ })
+      .last(),
+  ).toBeVisible();
+  await expect(page.getByText(/local:\/compact/)).toHaveCount(0);
+  await expect(page.getByText("Something went wrong")).toHaveCount(0);
+
+  // PiSpark's own commands are in the slash list; /clear opens a new session and leaves this one be.
+  const first = page.url();
+  await reply.fill("/cl");
+  await expect(page.getByRole("option", { name: /\/clear/ })).toBeVisible();
+  await reply.press("Enter");
+  await expect(reply).toHaveText("/clear");
+  await reply.press("Enter");
+  await expect(page).not.toHaveURL(first);
+  await expect(page.getByText("local:first reply", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".status-line")).toContainText("Second local model");
+  await page.goto(first);
+  await expect(page.getByText("local:first reply", { exact: true })).toBeVisible();
+});

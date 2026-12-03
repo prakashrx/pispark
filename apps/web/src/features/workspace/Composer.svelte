@@ -9,6 +9,8 @@
   import Icon from "../../lib/ui/Icon.svelte";
   import type { Session } from "./session.svelte";
   import { useSession, useSessions } from "./session-client.svelte";
+  import { OWN_COMMANDS, ownCommand } from "./own-commands";
+  import { attention } from "../../shell/attention.svelte";
   const sessions = useSessions();
   // The reply box belongs to a session; a new session's box has none yet.
   const session: Session | undefined = useSession();
@@ -94,9 +96,12 @@
     typed === undefined || dismissed === text
       ? []
       : [
+          ...OWN_COMMANDS.map((c) => ({ ...c, kind: "own" as const })),
           ...(session?.doc?.prompts ?? []).map((p) => ({ ...p, kind: "prompt" as const })),
           ...(session?.doc?.commands ?? []).map((c) => ({ ...c, kind: "command" as const })),
         ]
+          // PiSpark's own win over a prompt or command of the same name.
+          .filter(({ name, kind }) => kind === "own" || !OWN_COMMANDS.some((own) => own.name === name))
           .filter(({ name }) => name.toLowerCase().includes(typed))
           .sort((a, b) => Number(!a.name.toLowerCase().startsWith(typed)) - Number(!b.name.toLowerCase().startsWith(typed)))
           .slice(0, 8),
@@ -149,7 +154,20 @@
         sessions.askModel && selected ? JSON.parse(selected.value) : undefined,
         sessions.agents.selected || undefined,
       );
-    else await session?.send();
+    else if (session) {
+      const own = ownCommand(text);
+      if (!own) return void (await session.send());
+      // PiSpark's own: it acts on the session, and the draft is done with once it is accepted.
+      session.setDraft("");
+      if (own.name === "clear") return void (await sessions.clear(session.id));
+      // The outcome is said in passing, as Details says it: "nothing to summarize" is not a failure of the session.
+      try {
+        await session.compact({ focus: own.focus });
+        attention.say("Context compacted.");
+      } catch (error) {
+        attention.say((error as Error).message);
+      }
+    }
   }
 </script>
 

@@ -37,7 +37,8 @@ import { createSessionServices, resolveFolder } from "./configuration.js";
 import { providerUsageLimited, deadline, replyFailure, RuntimeError, runtimeError, unsupported } from "./errors.js";
 import type { RuntimeErrorCode } from "./errors.js";
 import { ItemProjector, progressOf } from "./items.js";
-import { contextBudget, SUMMARY_FOCUS } from "./compaction.js";
+import { contextBudget, keepingLess, SUMMARY_FOCUS, summaryFocus } from "./compaction.js";
+import type { CompactKeep } from "../../contract/protocol.js";
 import { LiveView } from "./live-view.js";
 import { SessionChanges } from "./observation.js";
 import type { SessionChange } from "./observation.js";
@@ -1196,13 +1197,17 @@ export class Session {
       this.changed();
     }
   }
-  /** Manual compaction uses Pi's own model, hooks, and transcript. */
-  async compact(): Promise<void> {
+  /**
+   * Manual compaction uses Pi's own model, hooks, and transcript. It keeps recent work word for word
+   * unless asked to keep less, and the person may say what the summary must keep.
+   */
+  async compact({ keep, focus }: { keep?: CompactKeep; focus?: string } = {}): Promise<void> {
     const { session } = this.loaded();
     if (!this.settled || !session.isIdle || !this.host.slots.take(this.id)) throw new RuntimeError("busy");
     this.compacting = true;
     this.touch();
-    this.input = session.compact(SUMMARY_FOCUS);
+    const putBack = keep === "less" ? keepingLess(session.settingsManager, session.model) : undefined;
+    this.input = session.compact(summaryFocus(focus));
     this.changed();
     try {
       await this.input;
@@ -1214,6 +1219,7 @@ export class Session {
       if (error instanceof Error && providerUsageLimited(session.model?.provider, error.message)) throw new RuntimeError("usage-limit");
       throw new RuntimeError("execution");
     } finally {
+      putBack?.();
       this.input = undefined;
       this.compacting = false;
       this.host.slots.release(this.id);

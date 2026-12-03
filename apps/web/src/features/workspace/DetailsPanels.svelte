@@ -14,7 +14,7 @@
   import Selector from "../../lib/ui/Selector.svelte";
   import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
   import { contributionsFor } from "./extension-views";
-  import type { SessionFile, SessionInfo } from "../../../../server/src/contract/protocol";
+  import type { CompactKeep, SessionFile, SessionInfo } from "../../../../server/src/contract/protocol";
   import { fileKind, fileUrl } from "../files/file-kinds";
   import { formatBytes } from "../../lib/bytes";
   import Icon from "../../lib/ui/Icon.svelte";
@@ -62,17 +62,18 @@
     }
   }
   let compactResult = $state("");
-  let requestingCompaction = $state(false);
-  async function compactContext() {
+  /** Which compaction was asked for, while it is. */
+  let requestingCompaction = $state<CompactKeep>();
+  async function compactContext(keep: CompactKeep) {
     compactResult = "";
-    requestingCompaction = true;
+    requestingCompaction = keep;
     try {
-      await session.compact();
+      await session.compact({ keep });
       compactResult = "Context compacted.";
     } catch (failure) {
       compactResult = (failure as Error).message;
     } finally {
-      requestingCompaction = false;
+      requestingCompaction = undefined;
     }
   }
   // Artifacts (design set 4/2): the files you attached and the ones the agent made for you, read
@@ -198,17 +199,19 @@
           </div>{/if}
         <p class="note">
           {context.percent === null ? "Measured again after the next reply. " : ""}Earlier messages are summarized when it fills up, before
-          your next message where it can.
+          your next message where it can. Compact keeps recent work word for word; Summarize more keeps only the last few messages.
         </p>
-        <Button
-          size="compact"
-          variant="ghost"
-          unavailable={!between || requestingCompaction ? "The session is busy" : undefined}
-          onclick={compactContext}
-        >
-          {requestingCompaction || doc.compacting ? "Compacting…" : "Compact context"}
-        </Button>
-        {#if doc.compacting}<Button size="compact" variant="ghost" onclick={() => void session.stop()}>Cancel compaction</Button>{/if}
+        <div class="compact-actions">
+          {#each [{ keep: "recent", label: "Compact" }, { keep: "less", label: "Summarize more" }] as const as choice (choice.keep)}<Button
+              size="compact"
+              variant="ghost"
+              unavailable={!between || requestingCompaction ? "The session is busy" : undefined}
+              onclick={() => void compactContext(choice.keep)}
+            >
+              {requestingCompaction === choice.keep ? "Compacting…" : choice.label}
+            </Button>{/each}
+          {#if doc.compacting}<Button size="compact" variant="ghost" onclick={() => void session.stop()}>Cancel compaction</Button>{/if}
+        </div>
         {#if compactResult}<p role="status">{compactResult}</p>{/if}
       </Fold>{/if}
 
@@ -451,6 +454,11 @@
     font-size: var(--text-xs);
     color: var(--muted-foreground);
     padding: 0.125rem 0 0.25rem;
+  }
+  .compact-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
   }
   .danger {
     color: var(--danger-foreground);
