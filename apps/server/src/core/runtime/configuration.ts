@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   createBashToolDefinition,
   createEventBus,
+  createPowerShellToolDefinition,
   loadProjectContextFiles,
   loadSkills,
   parseFrontmatter,
@@ -270,19 +271,27 @@ export async function createSessionServices(options: {
     const value = flag.secret ? host.secret?.(String(flag.value)) : flag.value;
     if (value !== undefined) loadedExtensions.runtime.flagValues.set(flag.name, value);
   }
-  // The agent's environment for its shell commands: Pi's own bash tool with a spawn hook that adds
-  // it (Pi's way to adjust a command's environment). Plain values only; secrets never reach commands.
+  // The agent's environment for its shell commands, the same for every shell tool it has on: Pi's
+  // own bash and PowerShell tools, each with the spawn hook Pi gives them to adjust a command's
+  // environment. Plain values only; secrets never reach commands.
   const env = setup.env ?? {};
-  if (Object.keys(env).length && !setup.toolsOff.includes("bash")) {
+  const shells = [
+    ["bash", () => createBashToolDefinition(cwd, { spawnHook: (context) => ({ ...context, env: { ...context.env, ...env } }) })],
+    [
+      "powershell",
+      () => createPowerShellToolDefinition(cwd, { spawnHook: (context) => ({ ...context, env: { ...context.env, ...env } }) }),
+    ],
+  ] as const;
+  const withEnv = Object.keys(env).length ? shells.filter(([name]) => setup.toolsOn.includes(name) && !setup.toolsOff.includes(name)) : [];
+  if (withEnv.length) {
     const path = "<inline:pispark-environment>";
-    const bash = createBashToolDefinition(cwd, { spawnHook: (context) => ({ ...context, env: { ...context.env, ...env } }) });
     const sourceInfo = { path, source: "inline", scope: "temporary", origin: "top-level" } as const;
     loadedExtensions.extensions.push({
       path,
       resolvedPath: path,
       sourceInfo,
       handlers: new Map(),
-      tools: new Map([["bash", { definition: bash, sourceInfo }]]),
+      tools: new Map(withEnv.map(([name, make]) => [name, { definition: make(), sourceInfo }])),
       messageRenderers: new Map(),
       commands: new Map(),
       flags: new Map(),
