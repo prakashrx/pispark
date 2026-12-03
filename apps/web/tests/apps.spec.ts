@@ -269,20 +269,19 @@ fresh(
 );
 
 fresh(
-  "the editor makes an agent an app: it moves to Home; with no view of that key it says it did not open and offers its session",
+  "an agent with a home view is an app on Home; with no view of that key it says it did not open and offers its session",
   async ({ page }) => {
-    await page.goto("/#/agents");
-    await openAgent(page, "Review");
-    await openTab(page, "Settings");
-    const settings = page.getByRole("tabpanel", { name: "Settings" });
-    const key = settings.getByRole("textbox", { name: "Home view" });
-    await expect(settings.getByRole("button", { name: "Save" })).toBeDisabled();
-    await key.fill("not a key");
-    await key.press("Enter");
-    await expect(page.getByRole("alert").filter({ hasText: "That agent setting isn’t valid." })).toBeVisible();
-    await key.fill("board");
-    await key.press("Enter");
-    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    // App Builder makes an agent an app by naming its home view in agent.json.
+    const target = { agent: "review" };
+    const agent = await (await page.request.post("/api/agents/read", { data: { target } })).json();
+    const bad = await page.request.post("/api/agents/save", {
+      data: { target, expectedRevision: agent.revision, definition: { ...agent.definition, home: "not a key" } },
+    });
+    expect(bad.ok()).toBe(false);
+    const saved = await page.request.post("/api/agents/save", {
+      data: { target, expectedRevision: agent.revision, definition: { ...agent.definition, home: "board" } },
+    });
+    expect(saved.ok()).toBe(true);
 
     await page.goto("/");
     await icon(page, "Review").click();
