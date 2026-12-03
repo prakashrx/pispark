@@ -110,6 +110,10 @@
     ...(info?.hasHistory && !forking && !doc?.compacting && ["idle", "error", "read-only"].includes(info.status)
       ? [{ id: "fork", label: "Fork session", onselect: () => void fork() }]
       : []),
+    // A new session with this one's setup and no conversation; this one stays in the list.
+    ...(info?.hasHistory && doc && !doc.readOnly
+      ? [{ id: "clear", label: "Clear conversation", onselect: () => void client.clear(session.id) }]
+      : []),
     // Starts the session again from its transcript with its agent as it is now; while it works, once it's done.
     ...(doc && !doc.readOnly && !doc.pending?.reload && !["starting", "stopping"].includes(doc.status)
       ? [{ id: "reload", label: "Reload session", onselect: () => void session.reload() }]

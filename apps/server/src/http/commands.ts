@@ -1,6 +1,6 @@
 import { Type, type Static } from "typebox";
 import { THINKING_LEVELS } from "../contract/agent-protocol.js";
-import type { Command, Receipt } from "../contract/protocol.js";
+import { COMPACT_FOCUS_LENGTH, type Command, type Receipt } from "../contract/protocol.js";
 import { sessionTitle } from "../contract/session-title.js";
 import { validAgentId } from "../core/agents/format.js";
 import { correlated, requestId, silentLogger, type SafeLogger } from "../core/logger.js";
@@ -29,19 +29,13 @@ const CommandShape = Type.Union([
   }),
   exact({
     ...session,
-    type: Type.Enum([
-      "open",
-      "cancel",
-      "stop",
-      "archive",
-      "restore",
-      "delete",
-      "compact",
-      "seen",
-      "allow-hold",
-      "deny-hold",
-      "release-hold",
-    ]),
+    type: Type.Enum(["open", "cancel", "stop", "archive", "restore", "delete", "clear", "seen", "allow-hold", "deny-hold", "release-hold"]),
+  }),
+  exact({
+    ...session,
+    type: Type.Literal("compact"),
+    keep: Type.Optional(Type.Enum(["recent", "less"])),
+    focus: Type.Optional(Text(COMPACT_FOCUS_LENGTH)),
   }),
   exact({ ...session, type: Type.Literal("fork"), entryId: Type.Optional(entryId) }),
   exact({ ...session, type: Type.Literal("branch"), entryId }),
@@ -197,7 +191,10 @@ export class Commands {
         receipt.outcome = await runtime.queue(command.sessionId, command.text, command.type, command.attachments);
         break;
       case "compact":
-        await runtime.compact(command.sessionId);
+        await runtime.compact(command.sessionId, { keep: command.keep, focus: command.focus });
+        break;
+      case "clear":
+        receipt.sessionId = await runtime.clear(command.sessionId);
         break;
       case "fork":
         receipt.sessionId = await runtime.fork(command.sessionId, command.entryId);

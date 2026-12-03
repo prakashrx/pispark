@@ -1,4 +1,5 @@
 import type { Model, Api, ModelCost } from "@earendil-works/pi-ai";
+import type { SettingsManager } from "@earendil-works/pi-coding-agent";
 
 /**
  * PiSpark's choices for Pi's compaction. Pi does the work (where to cut, the summary, the
@@ -36,3 +37,23 @@ export function compactionOverrides(models: readonly Model<Api>[]): Record<strin
 /** Added to Pi's summary prompt when PiSpark compacts, on top of Pi's goal, progress and decisions. */
 export const SUMMARY_FOCUS =
   "Also keep the user's requests in their own words (the latest one exactly), approaches that were tried and rejected and why, and errors that are not resolved yet with their exact message.";
+
+/** The summary's instructions: PiSpark's focus, and the person's own words on what to keep when they gave some. */
+export function summaryFocus(words?: string): string {
+  const focus = words?.trim();
+  return focus ? `${SUMMARY_FOCUS}\n\nThe user asked that the summary keep: ${focus}` : SUMMARY_FOCUS;
+}
+
+/**
+ * For one compaction that keeps less: only Pi's own default of the recent conversation, word for
+ * word. Pi reads the amount from the session's settings, so it is set there and the returned
+ * function puts it back.
+ */
+export function keepingLess(settings: SettingsManager, model: { provider: string; id: string } | undefined): () => void {
+  if (!model) return () => {};
+  const key = `${model.provider}/${model.id}`;
+  const before = settings.getCompactionSettings(model).keepRecentTokens;
+  const keep = (keepRecentTokens: number) => settings.applyOverrides({ compaction: { modelOverrides: { [key]: { keepRecentTokens } } } });
+  keep(PI_KEEP_RECENT);
+  return () => keep(before);
+}

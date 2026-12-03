@@ -535,6 +535,20 @@ export class SessionClient {
     await this.transport.run({ type: "rename", sessionId: id, title });
     await this.refreshList();
   }
+  /** Starts fresh from a session: a new one with its setup and no conversation, opened. The old one stays. */
+  async clear(id: string): Promise<boolean> {
+    this.error = "";
+    this.errorKind = undefined;
+    try {
+      const { sessionId } = await this.transport.run({ type: "clear", sessionId: id });
+      await this.refresh();
+      if (sessionId) this.open(sessionId);
+      return true;
+    } catch (error) {
+      this.fail(error);
+      return false;
+    }
+  }
   async archive(id: string): Promise<boolean> {
     const row = this.sessions.find((session) => session.id === id);
     const done = await this.manage("archive", id);

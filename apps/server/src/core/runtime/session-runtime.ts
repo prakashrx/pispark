@@ -8,7 +8,7 @@ import { copyFile, readdir, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Provider } from "@earendil-works/pi-ai";
-import type { AppData, HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
+import type { AppData, CompactKeep, HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
 import type { SessionAgent, AgentSummary, AgentTarget } from "../../contract/agent-protocol.js";
 import type { AppAnswer } from "../../contract/app.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
@@ -634,7 +634,7 @@ export class SessionRuntime {
     return this.createSession(request);
   }
   /** `create`, after its input is checked; a child session also names its parent. */
-  private async createSession(request: NewSession, child: Origin = {}): Promise<SessionDoc> {
+  private async createSession(request: NewSession, child: Origin & Pick<SessionMetadata, "thinking"> = {}): Promise<SessionDoc> {
     this.admit();
     // Only above the backstop is there anything to wait for; below it, admission stays immediate.
     if (this.live.size >= this.maxLive) {
@@ -1241,10 +1241,32 @@ export class SessionRuntime {
       throw runtimeError(error, "storage");
     }
   }
-  async compact(id: string): Promise<void> {
+  async compact(id: string, options: { keep?: CompactKeep; focus?: string } = {}): Promise<void> {
     validateId(id);
     await this.ensure(id);
-    await this.get(id).compact();
+    await this.get(id).compact(options);
+  }
+  /**
+   * Starts fresh: a new session with this one's folder, agent, model and thinking, and no
+   * conversation. This one stays as it is, so nothing is lost. Pi has no way to empty a session;
+   * terminal Pi starts a new one too.
+   */
+  async clear(sourceId: string): Promise<string> {
+    validateId(sourceId);
+    const source = this.storage.read(sourceId);
+    if (source.archived) throw new RuntimeError("busy");
+    // A project agent decides its own folder; any other agent works where this one did.
+    let ownFolder: string | undefined;
+    try {
+      ownFolder = bindingOf(this.agents, { agent: source.agent }).folder;
+    } catch {
+      throw new RuntimeError("agent");
+    }
+    const doc = await this.createSession(
+      { agent: source.agent, ...(ownFolder ? {} : { folder: source.cwd }), ...(source.model ? { model: source.model } : {}) },
+      source.thinking ? { thinking: source.thinking } : {},
+    );
+    return doc.id;
   }
   /** A person looked at a session (on any device): it's read. */
   seen(id: string): void {

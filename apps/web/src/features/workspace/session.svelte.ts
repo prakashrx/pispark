@@ -5,6 +5,7 @@ import type { Json } from "../../../../server/src/contract/stream-ops";
 import type {
   CallRequest,
   CallResponse,
+  CompactKeep,
   ExtensionContribution,
   Item,
   PartPage,
@@ -226,10 +227,16 @@ export class Session {
   async configure(change: { model?: { provider: string; id: string }; thinking?: ThinkingLevel }) {
     await this.transport.run({ type: "configure", sessionId: this.id, ...change });
   }
-  async compact() {
-    await this.transport.run({ type: "compact", sessionId: this.id });
-  }
-  /** A new session from this one's history: all of it, or up to and including one entry. */
+  /** Summarizes the earlier conversation: keeping recent work, or less; `focus` says what the summary must keep. */
+  async compact(options: { keep?: CompactKeep; focus?: string } = {}) {
+    const focus = options.focus?.trim();
+    await this.transport.run({
+      type: "compact",
+      sessionId: this.id,
+      ...(options.keep && options.keep !== "recent" ? { keep: options.keep } : {}),
+      ...(focus ? { focus } : {}),
+    });
+  } /** A new session from this one's history: all of it, or up to and including one entry. */
   async fork(entryId?: string) {
     return (await this.transport.run({ type: "fork", sessionId: this.id, ...(entryId ? { entryId } : {}) })).sessionId;
   }

@@ -377,6 +377,10 @@ export interface Catalog {
   home: string;
   recentFolders: string[];
 }
+/** How much of the recent conversation a compaction keeps word for word. */
+export type CompactKeep = "recent" | "less";
+/** The most a person may write on what a compaction must keep. */
+export const COMPACT_FOCUS_LENGTH = 2000;
 export type Command = { commandId: string } & (
   | {
       type: "create";
@@ -401,7 +405,18 @@ export type Command = { commandId: string } & (
    * one, or a new one with no first message. What goes in the app is the builder's own work.
    */
   | { type: "build"; builder: string; app?: string; name?: string }
-  | { type: "open" | "cancel" | "stop" | "archive" | "restore" | "delete" | "compact"; sessionId: string }
+  | { type: "open" | "cancel" | "stop" | "archive" | "restore" | "delete"; sessionId: string }
+  /**
+   * Summarize the earlier conversation now. `keep`: how much of the recent conversation stays word
+   * for word: `recent` (the default) keeps recent work, `less` only the last few messages.
+   * `focus`: the person's own words on what the summary must keep.
+   */
+  | { type: "compact"; sessionId: string; keep?: CompactKeep; focus?: string }
+  /**
+   * Start fresh: a new session with this one's folder, agent, model and thinking, and no
+   * conversation. The receipt names it; this one stays as it is.
+   */
+  | { type: "clear"; sessionId: string }
   /** A new session from this one's history: all of it, or up to and including `entryId`. */
   | { type: "fork"; sessionId: string; entryId?: string }
   /**
