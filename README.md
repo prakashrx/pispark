@@ -29,6 +29,8 @@ curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/inst
 
 PiSpark opens in your browser. Sign in under **Settings → Providers & models**, pick a folder, and ask.
 
+On a server, the same Linux line turns on remote access through Tailscale and shows a QR code to scan with your phone: see [on a server](docs/install.md#on-a-server-vps).
+
 ## Docs
 
 - [Installing, running and updating](docs/install.md): options, a second install, servers, uninstalling

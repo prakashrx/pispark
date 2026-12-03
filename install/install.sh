@@ -12,6 +12,8 @@
 # the release's SHA256SUMS, unpacks it into ~/.local/share/pispark/versions/<version>, then hands
 # over to PiSpark's launcher, which sets up a systemd user service (starts at login; Restart on
 # failure), the `pispark` command in ~/.local/bin, starts it and opens it if there is a desktop.
+# On a server (no desktop) it keeps PiSpark running after logout, turns on remote access through
+# Tailscale and shows a code and QR code to pair a phone, or says what to set up first.
 # No root needed. Your data stays in ~/.pispark. Remove PiSpark with: pispark uninstall
 set -eu
 
@@ -104,8 +106,4 @@ set -- "$target/app/apps/launcher/dist/pispark.mjs" setup --channel "$channel"
 "$target/node/bin/node" "$@"
 
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "Add ~/.local/bin to your PATH to use the pispark$suffix command." ;; esac
-if [ "$autostart" = "yes" ] && command -v loginctl >/dev/null && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || echo no)" != "yes" ]; then
-  say "On a server, to keep PiSpark running while you are logged out, run once:"
-  say "  sudo loginctl enable-linger $(id -un)"
-fi
 say "Done."

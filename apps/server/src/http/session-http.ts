@@ -28,6 +28,8 @@ import { WorkspaceLive } from "./workspace-live.js";
 
 /** A history page may carry one large item. */
 const ITEMS_FRAME = 1024 * 1024;
+/** A loopback Host, on any port (or none): this computer, possibly through an SSH tunnel. */
+const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
 
 const word = (pattern: string) => Type.String({ pattern });
 /** An extension component's call: which placement, which of its functions, and optional JSON data (the body limit bounds it). */
@@ -135,16 +137,18 @@ export class SessionHttp {
   }
 
   /**
-   * Only requests on a loopback socket, for this server's loopback Host, or for the remote address
-   * while remote access is on (Tailscale Serve proxies it to loopback). Same-origin only.
+   * Only requests on a loopback socket, for a loopback Host, or for the remote address while remote
+   * access is on (Tailscale Serve proxies it to loopback). Same-origin only.
+   *
+   * A loopback Host may name any port: an SSH tunnel (`ssh -L 3300:127.0.0.1:3000`) reaches this
+   * server as `127.0.0.1:3300`. The Host check is there against DNS rebinding, which a literal
+   * loopback name already rules out; other pages on this computer are still refused by the Origin check.
    */
   private admit(request: IncomingMessage): Admission | undefined {
     const socket = request.socket.localAddress;
     if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(socket ?? "")) return;
-    const port = request.socket.localPort;
-    const hosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
     const host = request.headers.host;
-    const local = !!host && hosts.includes(host);
+    const local = !!host && LOOPBACK_HOST.test(host);
     if (!host || (!local && host !== this.remote?.host)) return;
     // Proxies (Tailscale Serve among them) mark what they forward. A forwarded request is never this
     // computer, even if a proxy rewrote its Host to a loopback one.
