@@ -151,6 +151,32 @@ test("SessionHttp: strict Host/Origin/JSON/identity, explicit failures, receipts
   assert.equal((await f.settle(await f.post({ type: "start", sessionId: id, text: "again" }))).outcome, "completed");
 });
 
+test("SessionHttp: a loopback Host on another port is this computer (an SSH tunnel); look-alikes and cross-origin pages are not", async (t) => {
+  const f = await fixture(t);
+  const status = (headers: Record<string, string>, method = "GET") =>
+    new Promise<number | undefined>((resolve, reject) => {
+      const req = request(`${f.base}/api/catalog`, { method, headers }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  // `ssh -L 3300:127.0.0.1:<port>`: the browser addresses 127.0.0.1:3300.
+  for (const host of ["127.0.0.1:3300", "localhost:3300", "[::1]:3300", "LOCALHOST:8080", "127.0.0.1"])
+    assert.equal(await status({ Host: host, Origin: `http://${host}` }), 200, host);
+  assert.equal(await status({ Host: "127.0.0.1:3300" }), 200, "no Origin: a local client");
+  for (const headers of [
+    { Host: "127.0.0.1.evil.invalid:3300" },
+    { Host: "localhost.evil.invalid" },
+    { Host: "127.0.0.2:3300" },
+    { Host: "127.0.0.1:3300", Origin: "http://127.0.0.1:8080" },
+    { Host: "127.0.0.1:3300", Origin: "https://127.0.0.1:3300" },
+    { Host: "127.0.0.1:3300", "X-Forwarded-For": "100.64.0.1" },
+  ] as Record<string, string>[])
+    assert.equal(await status(headers), 403, JSON.stringify(headers));
+});
+
 test("history is read from Pi's session: byte-bounded pages, cursors both ways, clipped text read in chunks", async (t) => {
   const f = await fixture(t, { "extensions/big.mjs": BIG });
   const id = await f.create("a");

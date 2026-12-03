@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
@@ -19,6 +19,7 @@ import {
   writeStartScript,
 } from "./desktop.ts";
 import { Install, NAME, ensureWindowless, identity, ownRelease, system32, windows, type Release } from "./install.ts";
+import { pair, remote } from "./remote.ts";
 
 const HELP = `pispark: runs PiSpark in the background and keeps it up to date.
 
@@ -32,6 +33,10 @@ const HELP = `pispark: runs PiSpark in the background and keeps it up to date.
                       install that version (older or newer, any channel) and keep it there;
                       resume updates in Settings → About
   pispark logs        where the logs are, and the end of the server log
+  pispark remote [on|off]
+                      remote access through Tailscale: whether it is on, its address and the
+                      paired devices; or turn it on or off
+  pispark pair        pair a phone or laptop: shows a code and a QR code, and waits
   pispark uninstall   remove PiSpark (keeps your data; --purge removes it too)
 
   pispark setup       used by the installer: --channel stable|latest --port <n> [--home <folder>]
@@ -140,8 +145,60 @@ async function setup(args: string[]) {
     console.error(`PiSpark did not start. See ${join(install.logs, "server.log")}`);
     process.exit(1);
   }
-  console.log(`PiSpark is running at ${s.address}`);
-  if (!flag(args, "no-open") && !openWindow(s.address)) console.log(`Open ${s.address} in your browser.`);
+  if (flag(args, "no-open")) return void console.log(`PiSpark is running at ${s.address}`);
+  if (openWindow(s.address)) return void console.log(`PiSpark is running at ${s.address}`);
+  // No desktop: a server. Reach it from the person's own devices instead.
+  await serverWelcome(s.address, identity(name).command);
+}
+
+/**
+ * The end of setup on a computer without a desktop: keep PiSpark running after logout, turn remote
+ * access on and pair the first device. Needs no admin rights; what does (Tailscale) is shown, not run.
+ */
+async function serverWelcome(address: string, command: string) {
+  const lingering = linger();
+  console.log();
+  console.log(
+    lingering
+      ? `PiSpark is running, and keeps running after you log out.`
+      : `PiSpark is running. To keep it running after you log out, run once: sudo loginctl enable-linger $USER`,
+  );
+  console.log();
+  try {
+    const on = await remote(address, command, "on", () => {});
+    if (!on) {
+      // Not on: say why and what to do, once.
+      await remote(address, command, undefined);
+      console.log();
+      console.log(`Or reach it from your own computer through SSH:  ssh -N -L 3300:127.0.0.1:${new URL(address).port} you@<server>`);
+      console.log("then open http://127.0.0.1:3300");
+      return;
+    }
+    // Installed again (a repair or an update by hand): its devices are already paired.
+    if (on.devices.length > 0) {
+      await remote(address, command, undefined);
+      console.log(`Pair another device with: ${command} pair`);
+    } else await pair(address, command);
+  } catch (error) {
+    console.log(`Remote access: ${(error as Error).message}. See: ${command} remote`);
+  }
+}
+
+/** Keeps this user's services (PiSpark) running after logout. Allowed without admin rights on systemd. */
+function linger(): boolean {
+  const user = process.env.USER || process.env.LOGNAME;
+  if (windows || !user) return true;
+  const on = () => spawnSync("loginctl", ["show-user", user, "-p", "Linger", "--value"], { encoding: "utf8" }).stdout?.trim() === "yes";
+  if (on()) return true;
+  spawnSync("loginctl", ["enable-linger", user], { stdio: "ignore" });
+  return on();
+}
+
+/** The running PiSpark's address, for the commands that talk to it. */
+async function running(install: Install, command: string): Promise<string> {
+  const s = await status(install);
+  if (s?.server !== "running") throw new Error(`PiSpark is not running. Start it with: ${command} start`);
+  return s.address;
 }
 
 /** The data folder `--purge` may delete: an absolute folder that is not a drive root and does not hold the home folder. */
@@ -157,6 +214,12 @@ function purgeable(folder: string): string {
 async function uninstall(args: string[]) {
   const { install } = located();
   const data = flag(args, "purge") ? purgeable(install.choices().home ?? join(homedir(), ".pispark")) : undefined;
+  // Remote access first, while PiSpark still runs: otherwise Tailscale keeps serving an address with nothing behind it.
+  const now = await status(install);
+  if (now?.server === "running") {
+    const off = await remote(now.address, identity(install.choices().name).command, "off", () => {}).catch(() => undefined);
+    if (!off) console.log("Remote access may still be on in Tailscale; check with: tailscale serve status");
+  }
   if (underSystemdInstalled(install)) systemd(install, "stop");
   if (await status(install)) {
     await callControl(install.root, { cmd: "stop" });
@@ -263,6 +326,18 @@ async function main(args: string[]) {
       console.log(`Logs: ${install.logs}`);
       const file = join(install.logs, "server.log");
       if (existsSync(file)) console.log(readFileSync(file, "utf8").split(/\r?\n/).slice(-40).join("\n"));
+      return;
+    }
+    case "remote": {
+      const { install } = located();
+      const command = identity(install.choices().name).command;
+      if (!(await remote(await running(install, command), command, rest[0]))) process.exitCode = 1;
+      return;
+    }
+    case "pair": {
+      const { install } = located();
+      const command = identity(install.choices().name).command;
+      if (!(await pair(await running(install, command), command))) process.exitCode = 1;
       return;
     }
     case "setup":

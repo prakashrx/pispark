@@ -41,19 +41,55 @@ The installer:
 | `pispark` command | `<program>\bin` (added to your PATH) | `~/.local/bin/pispark`                    |
 | Your data         | `~\.pispark`                         | `~/.pispark`                              |
 
-**On a server (VPS):** to keep PiSpark running while you are logged out, run `sudo loginctl enable-linger $USER` once. PiSpark has no login of its own, so it listens only on `127.0.0.1` and answers only requests addressed to `127.0.0.1` or `localhost`. Reach it from your computer with an SSH tunnel, then open <http://127.0.0.1:3300>:
+## On a server (VPS)
+
+The same install line works on a server, as your own user (not root). PiSpark has no login of its own and never listens on the internet: you reach it from your own devices through [Tailscale](https://tailscale.com), a private network between them.
+
+**1. Set up Tailscale on the server, once.** Skip this if it is already there. It is the only step that needs your password:
+
+```sh
+curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up --operator=$USER
+```
+
+Open the link it prints and sign in. `--operator=$USER` lets PiSpark, running as you, publish itself on Tailscale. If Tailscale was already set up without it, run `sudo tailscale set --operator=$USER`.
+
+**2. Install PiSpark:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.sh | sh
+```
+
+With no desktop to open, the installer:
+
+- keeps PiSpark running after you log out (no password needed for that);
+- turns on remote access, at `https://<server>.<tailnet>.ts.net`;
+- shows a 6-digit code and a QR code, and waits.
+
+**3. Pair your phone.** Install Tailscale on the phone and sign in to the same account. Scan the QR code, or open the address and type the code, give the device a name and press **Pair**. In the phone's browser menu, choose **Add to Home screen** to use PiSpark like an app.
+
+The first time, Tailscale may say Serve isn't switched on for your tailnet: the installer shows the Tailscale admin link that switches it on. Open it, then run `pispark remote on`.
+
+If something is missing, the installer says what to run and carries on; nothing fails. Afterwards:
+
+```sh
+pispark remote          # on or off, the address, the paired devices
+pispark remote on       # or off
+pispark pair            # pair another phone or computer
+```
+
+**Without Tailscale**, reach PiSpark from your own computer through SSH, then open <http://127.0.0.1:3300>:
 
 ```sh
 ssh -N -L 3300:127.0.0.1:3000 you@your-server
 ```
 
-Don't open its port to the internet. A reverse proxy doesn't work: it passes on its own host name, which PiSpark refuses.
+Any free local port works in place of 3300. Don't open PiSpark's port to the internet, or put it behind a reverse proxy: PiSpark refuses requests addressed to any other name.
 
 ## On your phone or another computer
 
-Install [Tailscale](https://tailscale.com/download) on the computer running PiSpark and on your phone, and sign both in to the same account. Then in PiSpark, open Settings → Remote access and press **Turn on**: PiSpark asks Tailscale to serve it at `https://<computer>.<tailnet>.ts.net` (with the install's port, such as `:3100`, when it isn't on port 3000). The first time, Tailscale may say Serve isn't switched on for your tailnet; the page links to the Tailscale admin page that switches it on.
+On a computer with a desktop, use Settings → Remote access. Install [Tailscale](https://tailscale.com/download) on that computer and on your phone, and sign both in to the same account. Then press **Turn on**: PiSpark asks Tailscale to serve it at `https://<computer>.<tailnet>.ts.net` (with the install's port, such as `:3100`, when it isn't on port 3000). The first time, Tailscale may say Serve isn't switched on for your tailnet; the page links to the Tailscale admin page that switches it on.
 
-Press **Pair a device** and scan the QR code with the phone (or open the address on it and type the 6-digit code), name the device and press Pair. In the phone's browser menu, choose Add to Home screen to use PiSpark like an app. Remove a device on the same page; [security](../SECURITY.md) has the details.
+Press **Pair a device** and scan the QR code with the phone (or open the address on it and type the 6-digit code), name the device and press Pair. In the phone's browser menu, choose Add to Home screen to use PiSpark like an app. Remove a device on the same page; [security](../SECURITY.md) has the details. `pispark remote` and `pispark pair` do the same from a terminal.
 
 ## Server environment
 
@@ -86,6 +122,7 @@ The newest two versions are kept, so a failed update can switch straight back.
 
 ```text
 pispark start | open | status | stop | restart | update | logs | uninstall [--purge]
+pispark remote [on | off] | pair
 pispark install <version>
 ```
 
