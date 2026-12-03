@@ -72,6 +72,7 @@
     <Icon name="key" class="h-4 w-4 shrink-0" />
     <input
       bind:this={input}
+      data-autofocus={autofocus || undefined}
       class="value"
       type="password"
       bind:value

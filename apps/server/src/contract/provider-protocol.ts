@@ -18,7 +18,11 @@ export interface ProviderInfo {
   models: CatalogModel[];
   configured: boolean;
   stored: boolean;
-  source: "stored" | "host" | "none";
+  source: "stored" | "host" | "none" | "secret";
+  /** The secret its API key comes from (Settings › Secrets), when one is chosen. */
+  secret?: string;
+  /** The chosen secret isn't there: the provider has no key until it is. */
+  secretMissing?: true;
   /** A saved sign-in that no longer works (checked when asked: `GET /api/providers?check`). */
   health?: "expired";
 }

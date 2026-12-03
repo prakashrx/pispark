@@ -75,7 +75,10 @@ export class ProviderClient {
       if (generation === this.generation) this.loading = false;
     }
   }
-  async change(path: "/default" | "/logout" | "/refresh", value: { model: ModelChoice | null } | { provider: string }) {
+  async change(
+    path: "/default" | "/logout" | "/refresh" | "/secret",
+    value: { model: ModelChoice | null } | { provider: string } | { provider: string; secret: string | null },
+  ) {
     if (this.busy) return false;
     this.busy = true;
     this.error = "";

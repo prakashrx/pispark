@@ -67,7 +67,7 @@
           {client}
           expect={{ name: suggested }}
           placeholder="Paste a key"
-          autofocus={!value}
+          autofocus={!secret}
           onsaved={(name) => {
             onpick(name);
             close();

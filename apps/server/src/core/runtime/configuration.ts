@@ -162,6 +162,7 @@ export async function createSessionServices(options: {
     // Each session composes its own native model runtime; it never shares the mutable catalog.
     modelRuntime = await nativeModelRuntime(managed.runtimeOptions);
     for (const factory of managed.nativeProviders) modelRuntime.registerNativeProvider(factory());
+    for (const [id, key] of Object.entries(managed.runtimeKeys ?? {})) await modelRuntime.setRuntimeApiKey(id, key);
     const result = await modelRuntime.refresh({ allowNetwork: false });
     requireHealthyModels(modelRuntime);
     if (result.aborted || result.errors.size) throw new ProviderError("provider-configuration");
