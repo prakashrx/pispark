@@ -60,6 +60,7 @@ import { scheduleKind, Started } from "./started.js";
 import { Holds } from "./holds.js";
 import { Runs } from "./runs.js";
 import { KeyStore } from "./keys.js";
+import { Secrets } from "../secrets/secrets.js";
 import { SessionProcesses } from "./session-processes.js";
 
 /**
@@ -120,6 +121,8 @@ export class SessionRuntime {
   /** Each agent's log (`contract/log.ts`). */
   private readonly appLogs: AppLogs;
   private readonly keyStore: KeyStore;
+  /** Every secret, from every provider; values are read only on the server. */
+  readonly secrets: Secrets;
   private readonly layered = new Map<string, boolean>();
   /** Delivery of every wake (whatever asks a session to work besides the person), and Pause all. */
   private readonly wakes: Wakes;
@@ -172,6 +175,7 @@ export class SessionRuntime {
       configuration.bundledResources,
     );
     this.keyStore = new KeyStore(paths.keys);
+    this.secrets = new Secrets(paths.secrets);
     const unwatch = [
       this.agents.onChange(() => {
         this.known = undefined;

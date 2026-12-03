@@ -20,6 +20,7 @@ import { LiveStreams, MAX_FOLLOWED } from "./live-streams.js";
 import { exact, shaped, Uuid, type Same } from "./shape.js";
 import { Notifications } from "./notifications.js";
 import type { ProviderHttp } from "./provider-http.js";
+import { SecretsHttp } from "./secrets-http.js";
 import { validEndpoint } from "./push.js";
 import { RemoteHttp, type Admission } from "./remote-http.js";
 import { SessionFiles } from "./session-files.js";
@@ -72,6 +73,7 @@ export class SessionHttp {
   private readonly live: LiveStreams;
   private readonly workspace: WorkspaceLive;
   private readonly notifications: Notifications;
+  private readonly secrets: SecretsHttp;
   private readonly untouch: () => void;
   private stopNotifying?: () => void;
 
@@ -97,6 +99,7 @@ export class SessionHttp {
     this.agents = new AgentHttp(runtime.agents, (target) => runtime.discoverTools(target));
     this.remote = remote && new RemoteHttp(remote, (device) => this.endRemote(device));
     this.commands = new Commands(runtime, this.logger);
+    this.secrets = new SecretsHttp(runtime.secrets, this.logger);
     this.files = new SessionFiles(runtime);
     this.workspace = new WorkspaceLive({
       sessions: () => [this.runtime.list(), this.runtime.archivedCount(), this.runtime.unreadableSessions],
@@ -150,7 +153,7 @@ export class SessionHttp {
     if (origin && origin !== (local ? `http://${host}` : `https://${host}`) && !(local && origin === this.developmentOrigin)) return;
     if (request.headers["sec-fetch-site"] === "cross-site") return;
     // Non-browser clients may omit Origin. Browser mutations must carry it.
-    if (request.method === "POST" && request.headers["sec-fetch-site"] && !origin) return;
+    if (request.method !== "GET" && request.method !== "HEAD" && request.headers["sec-fetch-site"] && !origin) return;
     if (local) return { local: true };
     const device = this.remote!.device(request);
     return { local: false, ...(device ? { device } : {}) };
@@ -202,6 +205,7 @@ export class SessionHttp {
     if (path === "/api/host" && plain) return this.host.handle(request, response);
     if (path === "/api/host/notes" && plain && method === "GET") return this.host.notes(response);
     if (path.startsWith("/api/providers") && this.providers) return this.providers.handle(request, response);
+    if ((path === "/api/secrets" || path.startsWith("/api/secrets/")) && plain) return this.secrets.handle(request, response, path);
     if (path === "/api/settings" && plain && (method === "GET" || method === "POST"))
       return sendJson(response, 200, method === "GET" ? this.runtime.settings() : this.runtime.updateSettings(await body(request)));
     if (await this.background(request, response, path, url)) return;
