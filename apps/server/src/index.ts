@@ -69,6 +69,7 @@ server.listen(Number(portInput), host, () => {
   const address = server.address();
   const port = address && typeof address !== "string" ? address.port : portInput;
   console.log(`PiSpark listening at http://${host}:${port}`);
+  runtime.address = developmentOrigin ?? `http://${host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host}:${port}`;
   console.log(`Data folder: ${paths.root}`);
   logger.event("host.start", { outcome: "completed" });
   if (!existsSync(new URL("../../web/dist/index.html", import.meta.url))) {

@@ -71,7 +71,9 @@
       await session.compact({ keep });
       compactResult = "Context compacted.";
     } catch (failure) {
-      compactResult = (failure as Error).message;
+      // The server's words say why, where it has them (the model's refusal, a network failure).
+      const why = (failure as { detail?: string }).detail;
+      compactResult = why ? `Compacting failed: ${why}` : (failure as Error).message;
     } finally {
       requestingCompaction = undefined;
     }
@@ -212,7 +214,7 @@
             </Button>{/each}
           {#if doc.compacting}<Button size="compact" variant="ghost" onclick={() => void session.stop()}>Cancel compaction</Button>{/if}
         </div>
-        {#if compactResult}<p role="status">{compactResult}</p>{/if}
+        {#if compactResult}<p class="result" role="status">{compactResult}</p>{/if}
       </Fold>{/if}
 
     {#if files.length}<Fold title="Artifacts" count={String(files.length)}>
@@ -454,6 +456,11 @@
     font-size: var(--text-xs);
     color: var(--muted-foreground);
     padding: 0.125rem 0 0.25rem;
+  }
+  .result {
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
   }
   .compact-actions {
     display: flex;

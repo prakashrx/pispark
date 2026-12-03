@@ -20,6 +20,7 @@ export default function (pi) {
   const answers = [];
   pi.on("session_start", () => {
     host.log("info", "Started", { pages: 1 });
+    globalThis.trialPlace = host.place;
     host.signal.addEventListener("abort", () => (globalThis.trialClosed = (globalThis.trialClosed ?? 0) + 1));
     pi.events.emit("pispark:view", {
       point: "session.view",
@@ -69,6 +70,8 @@ test("an app's log has what its code wrote and what failed in it, newest first, 
       f.runtime.appLog("trial").entries.map(({ level, text, data, from }) => ({ level, text, data, from })),
       [{ level: "info", text: "Started", data: { pages: 1 }, from: "app" }],
     );
+    // It is told where this PiSpark is: its data folder, and the address once the server listens (none in a test).
+    assert.deepEqual((globalThis as { trialPlace?: unknown }).trialPlace, { address: "", home: f.runtime.dataFolder });
     // A handler that throws: the session carries on, and the log says what failed.
     await f.runtime.start(f.id, "hello").completion;
     await eventually(() => f.runtime.appLog("trial").entries.some((entry) => entry.from === "failure"));

@@ -1043,6 +1043,39 @@ test("SessionRuntime: manual compaction uses Pi and refuses concurrent work", as
   }
 });
 
+test("SessionRuntime: manual compaction waits for a turn when every slot is taken and Stop ends the wait", async () => {
+  const f = await fixture();
+  try {
+    const a = await f.create("a");
+    const b = await f.create("b");
+    f.provider.automatic = true;
+    for (let i = 0; i < 3; i++) await f.runtime.start(a.id, "The old conversation has useful context. ".repeat(1200)).completion;
+    f.runtime.updateSettings({ maxRunning: 1 });
+    f.provider.automatic = false;
+    const busy = f.runtime.start(b.id, "hold the only slot").completion;
+    await eventually(() => f.provider.active === 1);
+    const requests = f.provider.requests.length;
+
+    // Waiting, not refused: it shows as compacting and asks the model nothing yet; Stop ends the wait.
+    const waiting = f.runtime.compact(a.id);
+    await eventually(() => f.runtime.session(a.id).compacting === true);
+    assert.equal(f.provider.requests.length, requests);
+    await f.runtime.cancel(a.id);
+    await assert.rejects(waiting, hasCode("compaction-cancelled"));
+    assert.notEqual(f.runtime.session(a.id).compacting, true);
+
+    // Asked again, it runs once the slot is free.
+    const compacted = f.runtime.compact(a.id);
+    f.provider.automatic = true;
+    f.provider.requests.at(-1)!.release();
+    await busy;
+    await compacted;
+    assert.ok((await f.history(a.id)).some((entry) => entry.type === "compaction"));
+  } finally {
+    await f.cleanup();
+  }
+});
+
 test("SessionRuntime: a person's words on what to keep go to Pi's summary, and keeping less still compacts", async () => {
   const f = await fixture();
   try {

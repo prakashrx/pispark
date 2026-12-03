@@ -140,7 +140,16 @@ export type Verbs = ReturnType<typeof verbs>;
  * when this copy of the session closes (a reload, a change, a restart, being put away): give it to
  * a request, a long poll or a timer, and it stops with the copy.
  */
-export type Api = Verbs & { keys: Keys; app: AppCheck; log: Log; signal: AbortSignal };
+/**
+ * Where this PiSpark is: the address the person opens it at (for links to an app or a page), and
+ * its data folder (where agents, the Shared library and apps live). Use these, not `PORT` or
+ * `PISPARK_HOME`: behind a development server or another port those say something else.
+ */
+export interface Place {
+  address: string;
+  home: string;
+}
+export type Api = Verbs & { keys: Keys; app: AppCheck; log: Log; signal: AbortSignal; place: Place };
 /**
  * Emitted on a session's bus for whatever reaches the session, before its agent hears of it: an
  * answer, a raise or a note from something it started, or an ask or a tell from the session that

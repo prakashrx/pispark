@@ -34,7 +34,7 @@ import type { AppAnswer } from "../../contract/app.js";
 import type { KeysAnswer } from "../../contract/keys.js";
 import { EXTENSION_TOOL } from "./extension-tool.js";
 import { createSessionServices, resolveFolder } from "./configuration.js";
-import { providerUsageLimited, deadline, replyFailure, RuntimeError, runtimeError, unsupported } from "./errors.js";
+import { providerMessage, providerUsageLimited, deadline, replyFailure, RuntimeError, runtimeError, unsupported } from "./errors.js";
 import type { RuntimeErrorCode } from "./errors.js";
 import { ItemProjector, progressOf } from "./items.js";
 import { contextBudget, keepingLess, SUMMARY_FOCUS, summaryFocus } from "./compaction.js";
@@ -47,7 +47,7 @@ import type { RunSlots } from "./run-slots.js";
 import { looked, type SessionMetadata, type SessionStorage } from "./storage.js";
 import { STATUS_ENTRY, WOKEN_ENTRY, type StatusDetails, type WokenDetails } from "../../contract/wake-protocol.js";
 import type { Schedule, ScheduleInput } from "../../contract/schedule-protocol.js";
-import { HEARD_CHANNEL, toolOf, type Answer, type Heard, type Verb } from "../../contract/verbs.js";
+import { HEARD_CHANNEL, toolOf, type Answer, type Heard, type Place, type Verb } from "../../contract/verbs.js";
 
 /**
  * A session started by another one is a worker. It keeps the six verbs a worker needs (start a
@@ -204,6 +204,8 @@ export interface SessionHost {
   pendingSetup?(id: string): PendingSetup | undefined;
   /** A request about the keys of the session's agent (`contract/keys.ts`). */
   keys?(session: Session, request: unknown): KeysAnswer;
+  /** Where this PiSpark is: its address and data folder, for an extension's `place`. */
+  place?(): Place;
   /** How an app stands, opened and brought up to date first (`contract/app.ts`). */
   app?(agent: string): Promise<AppAnswer>;
   /** The staged extension revision a reload will activate, or is activating. */
@@ -314,6 +316,8 @@ export class Session {
   // configure() saves its model and thinking choice together after Pi has applied both.
   private configuringModel = false;
   private compacting = false;
+  /** Set while a manual compaction waits for a turn: Stop ends the wait. */
+  private stopWaitingForTurn?: () => void;
   /** The person's message, held while the context is compacted before it is sent. */
   private sending?: string;
   /** Pi is retrying a failed reply (`SessionDoc.retrying`). */
@@ -1228,9 +1232,23 @@ export class Session {
    */
   async compact({ keep, focus }: { keep?: CompactKeep; focus?: string } = {}): Promise<void> {
     const { session } = this.loaded();
-    if (!this.settled || !session.isIdle || !this.host.slots.take(this.id)) throw new RuntimeError("busy");
+    if (!this.settled || !session.isIdle || this.compacting) throw new RuntimeError("busy");
     this.compacting = true;
     this.touch();
+    this.changed();
+    // A summary is a model call: it waits for a turn like a message does, when every slot is taken.
+    if (!this.host.slots.take(this.id)) {
+      const turn = await new Promise<boolean>((resolve) => {
+        this.stopWaitingForTurn = () => resolve(false);
+        this.host.slots.wait(this.id, () => resolve(true));
+      });
+      this.stopWaitingForTurn = undefined;
+      if (!turn) {
+        this.compacting = false;
+        this.changed();
+        throw new RuntimeError("compaction-cancelled");
+      }
+    }
     const putBack = keep === "less" ? keepingLess(session.settingsManager, session.model) : undefined;
     this.input = session.compact(summaryFocus(focus));
     this.changed();
@@ -1242,7 +1260,11 @@ export class Session {
         throw new RuntimeError("nothing-to-compact");
       if (error instanceof Error && error.message === "Compaction cancelled") throw new RuntimeError("compaction-cancelled");
       if (error instanceof Error && providerUsageLimited(session.model?.provider, error.message)) throw new RuntimeError("usage-limit");
-      throw new RuntimeError("execution");
+      if (error instanceof RuntimeError) throw error;
+      // Pi's words say why (the model refused, the network failed): said to the person and logged, with keys and paths taken out.
+      const why = providerMessage(error instanceof Error ? error.message : String(error));
+      this.host.logger.event("session.failure", { sessionId: this.id, outcome: "failed", code: "execution", cause: error }, "error");
+      throw new RuntimeError("execution", why);
     } finally {
       putBack?.();
       this.input = undefined;
@@ -1606,6 +1628,11 @@ export class Session {
   async cancel(source: "command" | "extension-abort" | "input-failure" | "parent-request" = "command"): Promise<void> {
     const { session } = this.loaded();
     if (this.loading) throw new RuntimeError("busy");
+    // A compaction still waiting for a turn simply stops waiting.
+    if (this.stopWaitingForTurn) {
+      this.host.slots.withdraw(this.id);
+      return this.stopWaitingForTurn();
+    }
     // A prompt that has not started yet simply leaves the queue.
     if (this.status === "queued") return this.unqueue(false);
     if (!this.cancelling) {

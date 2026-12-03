@@ -265,6 +265,7 @@ export class SessionRuntime {
       },
       pendingSetup: (id) => this.setup.view(id),
       keys: (session, request) => this.keyStore.answer(session.metadata.agent, request),
+      place: () => ({ address: this.address, home: this.dataFolder }),
       app: (agent) => this.appStanding(agent),
       freed: (session) => this.freedSession(session),
       touched: () => {
@@ -1386,6 +1387,11 @@ export class SessionRuntime {
   stopProcess(sessionId: string, id: string): void {
     this.sessionProcesses.stopByPerson(sessionId, id);
   }
+  /**
+   * The address the person opens PiSpark at, set once the server listens (the development web
+   * server's, when there is one). Extensions get it as `place.address`.
+   */
+  address = "";
   /** The data folder this runtime reads and writes. */
   get dataFolder(): string {
     return homePaths(this.configuration.home).root;
