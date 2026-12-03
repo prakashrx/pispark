@@ -98,6 +98,11 @@ export interface AgentDefinition {
    */
   extensionSettings?: Record<string, Record<string, ExtensionSettingValue>>;
   /**
+   * Environment variables for the agent's shell commands, inherited per name: the nearest layer that
+   * sets one wins. Plain values only: a secret never reaches a command, so `${NAME}` is refused.
+   */
+  env?: Record<string, string>;
+  /**
    * The folder on the backend host this agent always works in, which makes it a project agent.
    * Inherited like the settings: the nearest layer that names one wins.
    */
@@ -209,6 +214,8 @@ export interface AgentView {
   items: ResolvedItem[];
   tools: ResolvedTool[];
   settings: { model?: string; thinking?: ThinkingLevel };
+  /** The environment its commands get, each variable with the layer that set it. */
+  env?: { name: string; value: string; setBy: LayerRef }[];
   /** The folder and the home view it resolves to, its own or a parent's. */
   folder?: string;
   home?: string;

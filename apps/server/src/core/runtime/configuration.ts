@@ -3,7 +3,14 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { createEventBus, loadProjectContextFiles, loadSkills, parseFrontmatter, SettingsManager } from "@earendil-works/pi-coding-agent";
+import {
+  createBashToolDefinition,
+  createEventBus,
+  loadProjectContextFiles,
+  loadSkills,
+  parseFrontmatter,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import type { EventBus, InputEvent, PromptTemplate, ResourceLoader } from "@earendil-works/pi-coding-agent";
 import type { Api, CredentialStore, Model, Provider } from "@earendil-works/pi-ai";
 import { compactionOverrides } from "./compaction.js";
@@ -262,6 +269,25 @@ export async function createSessionServices(options: {
     if (!registered.has(flag.name)) continue;
     const value = flag.secret ? host.secret?.(String(flag.value)) : flag.value;
     if (value !== undefined) loadedExtensions.runtime.flagValues.set(flag.name, value);
+  }
+  // The agent's environment for its shell commands: Pi's own bash tool with a spawn hook that adds
+  // it (Pi's way to adjust a command's environment). Plain values only; secrets never reach commands.
+  const env = setup.env ?? {};
+  if (Object.keys(env).length && !setup.toolsOff.includes("bash")) {
+    const path = "<inline:pispark-environment>";
+    const bash = createBashToolDefinition(cwd, { spawnHook: (context) => ({ ...context, env: { ...context.env, ...env } }) });
+    const sourceInfo = { path, source: "inline", scope: "temporary", origin: "top-level" } as const;
+    loadedExtensions.extensions.push({
+      path,
+      resolvedPath: path,
+      sourceInfo,
+      handlers: new Map(),
+      tools: new Map([["bash", { definition: bash, sourceInfo }]]),
+      messageRenderers: new Map(),
+      commands: new Map(),
+      flags: new Map(),
+      shortcuts: new Map(),
+    } as unknown as (typeof loadedExtensions.extensions)[number]);
   }
   // Last input handler: queued input from a run that already settled must not be appended.
   const path = "<inline:pispark-input-admission>";

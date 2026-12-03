@@ -9,7 +9,7 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { RuntimeError } from "../src/core/runtime/errors.js";
-import { DEFAULT_TOOLS } from "../src/core/agents/format.js";
+import { DEFAULT_TOOLS, validateDefinition } from "../src/core/agents/format.js";
 import { TITLE_TOOL } from "../src/core/runtime/session-title.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { localProviderSettings } from "./fixtures/provider-settings.js";
@@ -756,6 +756,21 @@ test("an extension's declared settings reach it as Pi flags; a secret setting ge
     const session = await f.runtime.create({ folder: f.folder, agent: "dev" });
     await f.runtime.start(session.id, "tool:show_flags:{}").completion;
     assert.match(sessionText(f.runtime, session.id), /FLAGS sk-real-value 5/);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("an agent's environment reaches its shell commands, nearest layer first; a secret reference is refused", async () => {
+  const f = await fixture();
+  try {
+    await f.agent("default", { name: "Default", on: ["tool:bash"], env: { GREETING: "from-default", KEEP: "kept" } });
+    await f.agent("dev", { name: "Dev", env: { GREETING: "from-dev" } });
+    const session = await f.runtime.create({ folder: f.folder, agent: "dev" });
+    await f.runtime.start(session.id, 'tool:bash:{"command":"echo ENV=$GREETING/$KEEP"}').completion;
+    assert.match(sessionText(f.runtime, session.id), /ENV=from-dev\/kept/);
+    assert.throws(() => validateDefinition({ name: "X", env: { TOKEN: "${GITHUB_TOKEN}" } }), /invalid-definition/);
+    assert.throws(() => validateDefinition({ name: "X", env: { "bad name": "x" } }), /invalid-definition/);
   } finally {
     await f.cleanup();
   }

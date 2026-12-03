@@ -21,7 +21,9 @@
   "on": ["tool:powershell"],
   "off": ["skill:poetry", "instruction:tone", "tool:write"],
   "mcpServers": { "jira": { "url": "https://mcp.example.com/jira" } },
-  "settings": { "model": "openai/gpt-5.6-sol", "thinking": "medium" }
+  "settings": { "model": "openai/gpt-5.6-sol", "thinking": "medium" },
+  "extensionSettings": { "web-research": { "tavily-api-key": "TAVILY_API_KEY" } },
+  "env": { "NODE_ENV": "development" }
 }
 ```
 
@@ -31,6 +33,8 @@
 - **Customizing** an inherited item means adding one with the same name; the later layer wins.
 - `agent.json` is strict: unknown keys, malformed switches and `"default"` in `base` are refused, so typos never silently do nothing.
 - `"folder"` makes it a [project agent](#project-agents); `"home"` makes it an [app agent](#app-agents).
+- `"extensionSettings"` fills in the settings an extension declares (its Pi flags, see [extensions](extensions.md#settings-keys-and-options-an-extension-needs)); a secret setting holds a secret's name, never its value.
+- `"env"` gives the agent's shell commands environment variables, through Pi's bash tool. Plain values only: a value that points to a secret (`${NAME}`) is refused, since commands never see secrets.
 - **MCP servers** are part of the format and resolution, but are **not connected to sessions yet**; the editor says so.
 
 ## Resource sources
@@ -73,7 +77,7 @@ Default → parents (flattened) → this agent → the session's own layer, if a
 ```
 
 1. **Flatten:** walk `base` in order, ancestors before each agent; every agent appears once, even when two parents share it.
-2. **Apply in order:** each layer adds its items (a same-name item replaces the earlier one), applies its `on`/`off` switches and merges `settings` key by key. Later layers win.
+2. **Apply in order:** each layer adds its items (a same-name item replaces the earlier one), applies its `on`/`off` switches and merges `settings`, `extensionSettings` (per setting) and `env` (per variable) key by key. Later layers win.
 
 Cycles and a missing parent are reported (`cycle`, `missing-parent`); at most 16 layers.
 
@@ -166,20 +170,20 @@ Switches and settings save immediately; text saves from the save bar. Saves are 
 
 All endpoints use the shared loopback Host/Origin/Fetch Metadata guard and exact JSON keys. A target is `{ "agent": id }` or `{ "session": uuid }`.
 
-| Endpoint | Body → result |
-| --- | --- |
-| `GET /api/agents` | → `{agents: AgentSummary[]}`, Default first; each has `folder` when it is a project agent and `home` when it is an app agent |
-| `POST /api/agents/read` | `{target}` → `AgentView` (definition, revision, layers, resolved items and tools, settings, folder and home; `error` when unresolvable). Each item's `path` is inside where its file lives (its layer, the Shared library or `plugins/`); a skill lists its other `files`; a shared item has `usedBy`, how many agents select it themselves (not counting agents that inherit it) |
-| `POST /api/agents/resources` | `{target, type}` → `{resources}`, the eligible local, shared, and bundled resources; shared ones with `usedBy` |
-| `POST /api/agents/resource/select` | `{target, type, reference, on, expectedRevision}` → `{revision}`. Saves or removes the direct selection |
-| `POST /api/agents/resource/copy` | `{target, type, name, from, expectedRevision}` → `{revision}`. Copies an item whole (a skill or extension folder with all its files) from `from` (`{library: "shared" \| "bundled"}` or another layer) into this layer and selects it there, where it replaces the original by name. `exists` when this layer already has one |
-| `POST /api/agents/resource/promote` | `{target, type, name, expectedRevision}` → `{revision}`. Moves one of the agent's own items (its file or folder) into the Shared library and turns `local:<name>` into `shared:<name>`; agents built on it keep it. `exists` when the library already has that name |
-| `POST /api/agents/create` | `{name, description?, base?}` → `{id, revision}` |
-| `POST /api/agents/save` | `{target, expectedRevision, definition}` → `{revision}`; `""` creates a session's layer |
-| `POST /api/agents/delete` | `{id}` |
-| `POST /api/agents/file/read` | `{target, path}` → `{text, revision}`; `target` may also be `{library: "shared" \| "bundled"}` |
-| `POST /api/agents/file/write` | `{target, path, expectedRevision \| null, text}` → `{text, revision}`; `target` may also be `{library: "shared"}`, which changes the file for every agent that selects it and selects nothing |
-| `POST /api/agents/file/delete` | `{target, path, expectedRevision}`; a skill is removed with its folder |
+| Endpoint                            | Body → result                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/agents`                   | → `{agents: AgentSummary[]}`, Default first; each has `folder` when it is a project agent and `home` when it is an app agent                                                                                                                                                                                                                                                      |
+| `POST /api/agents/read`             | `{target}` → `AgentView` (definition, revision, layers, resolved items and tools, settings, folder and home; `error` when unresolvable). Each item's `path` is inside where its file lives (its layer, the Shared library or `plugins/`); a skill lists its other `files`; a shared item has `usedBy`, how many agents select it themselves (not counting agents that inherit it) |
+| `POST /api/agents/resources`        | `{target, type}` → `{resources}`, the eligible local, shared, and bundled resources; shared ones with `usedBy`                                                                                                                                                                                                                                                                    |
+| `POST /api/agents/resource/select`  | `{target, type, reference, on, expectedRevision}` → `{revision}`. Saves or removes the direct selection                                                                                                                                                                                                                                                                           |
+| `POST /api/agents/resource/copy`    | `{target, type, name, from, expectedRevision}` → `{revision}`. Copies an item whole (a skill or extension folder with all its files) from `from` (`{library: "shared" \| "bundled"}` or another layer) into this layer and selects it there, where it replaces the original by name. `exists` when this layer already has one                                                     |
+| `POST /api/agents/resource/promote` | `{target, type, name, expectedRevision}` → `{revision}`. Moves one of the agent's own items (its file or folder) into the Shared library and turns `local:<name>` into `shared:<name>`; agents built on it keep it. `exists` when the library already has that name                                                                                                               |
+| `POST /api/agents/create`           | `{name, description?, base?}` → `{id, revision}`                                                                                                                                                                                                                                                                                                                                  |
+| `POST /api/agents/save`             | `{target, expectedRevision, definition}` → `{revision}`; `""` creates a session's layer                                                                                                                                                                                                                                                                                           |
+| `POST /api/agents/delete`           | `{id}`                                                                                                                                                                                                                                                                                                                                                                            |
+| `POST /api/agents/file/read`        | `{target, path}` → `{text, revision}`; `target` may also be `{library: "shared" \| "bundled"}`                                                                                                                                                                                                                                                                                    |
+| `POST /api/agents/file/write`       | `{target, path, expectedRevision \| null, text}` → `{text, revision}`; `target` may also be `{library: "shared"}`, which changes the file for every agent that selects it and selects nothing                                                                                                                                                                                     |
+| `POST /api/agents/file/delete`      | `{target, path, expectedRevision}`; a skill is removed with its folder                                                                                                                                                                                                                                                                                                            |
 
 Editable paths are `instructions/<name>.md`, `prompts/<name>.md` and `skills/<name>/SKILL.md`; any other file in a skill's folder can be read. Reordering a layer's instructions is a `save` with its `resources.instructions` in the new order. Failures are `{error, requestId, detail?}` with safe codes; details are agent IDs, never file contents.
 
