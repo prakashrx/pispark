@@ -16,7 +16,7 @@ Many requests that sound like "integrate with X" are a skill telling the agent h
 If the request already says what the extension does (its tools, what they take and return), build it. Otherwise, before writing anything, agree with the person:
 
 - what the agent or person can do with it: each tool or command, its input and its result;
-- which service it talks to, and which environment variable holds the secret;
+- which service it talks to, and what the person must give it (an API key, an account name, an option);
 - what it must never do (send without asking, delete, spend);
 - whether it needs a view, or tools are enough (usually they are).
 
@@ -32,7 +32,7 @@ Where it differs for you: the `pispark-extensions` skill describes trying an ext
 extensions/<name>/index.ts      the entry point (default export)
 extensions/<name>/*.ts          helpers
 extensions/<name>/*.svelte      views, if any
-extensions/<name>/package.json  only for npm dependencies, with a package-lock.json
+extensions/<name>/package.json  its settings (below), and npm dependencies with a package-lock.json
 ```
 
 Add `local:<name>` to `resources.extensions` in `agent.json`.
@@ -60,7 +60,17 @@ Good practice:
 - **Register tools in the default export**, so the agent page can list them without starting a session. Keep that registration free of reads, writes and network calls.
 - **Tool descriptions are prompts.** Say what the tool does and when to use it; name parameters clearly and bound them.
 - **Return what the model needs**, concisely, and throw a clear error on failure. Honor the abort `signal`.
-- **Secrets never go in code or files.** Read them from `process.env` (the person sets them in the instance's private `.env` file and restarts the server). If one is missing, register nothing or fail with a clear message naming the variable, as PiSpark's bundled `web-research` extension does.
+- **What the person must give it is a setting, and a key is a secret setting.** Register each as a Pi flag (`pi.registerFlag("api-key", { type: "string" })`) and read it with `pi.getFlag("api-key")` when a tool runs, not in the default export. Declare them in the extension's `package.json` so the person fills them in on the agent page:
+
+  ```json
+  "pispark": { "settings": {
+    "api-key": { "type": "secret", "label": "Weather API key", "required": true },
+    "units": { "type": "choice", "options": ["metric", "imperial"], "default": "metric" }
+  } }
+  ```
+
+  Types are `secret`, `text`, `number`, `boolean` and `choice`. A `secret` holds one of the person's secrets: PiSpark gives the flag its value, and the value never reaches the conversation. Mark one `required` when the extension can't work without it: when it's empty and the agent is about to use one of its tools, PiSpark asks for it in the conversation, and the tool runs once it's given. Register the tools anyway, and when a setting is still missing, return a clear message naming the setting, as PiSpark's bundled `web-research` extension does. Never put a key in code or files, and never ask for one with `ctx.ui.input` or in your reply.
+
 - **Ask before consequential actions** (sending, deleting, paying) with `ctx.ui.confirm`, unless the person has said otherwise.
 - **Keep it small.** One extension per capability; no frameworks.
 
@@ -73,6 +83,6 @@ You can't run it, so check it carefully:
 - errors, cancellation and missing settings are handled;
 - `agent.json` references it.
 
-In the summary, say what it adds (each tool and command), which environment variables it needs, what it can reach, and that its tools show on the agent page and work in a **new session**. Say plainly that you haven't run it.
+In the summary, say what it adds (each tool and command), which settings it needs and where the person fills them in (the agent's Extensions › <name>), what it can reach, and that its tools show on the agent page and work in a **new session**. Say plainly that you haven't run it.
 
 An installed package's code (`bundled:` or a package in the Shared library) isn't the agent's to change. To change what it does, build a new extension in the agent's folder.

@@ -8,7 +8,7 @@ import { READS, faults, look, picture, type Asked } from "./look.js";
 import { changed, fit } from "./outline.js";
 import { Pane } from "./pane.js";
 import { person } from "./person.js";
-import { SIZES, Visit, address, sizeName, sizeOf } from "./visit.js";
+import { SIZES, Visit, address, launch, sizeName, sizeOf } from "./visit.js";
 
 const CHANGE_BYTES = 3 * 1024;
 const SIZE = Type.Optional(Type.String({ maxLength: 20, description: "phone, tablet, desktop, or a width and height such as 1024x768." }));
@@ -59,7 +59,15 @@ const MOVED = "A phone has touch and a desktop has a mouse, so the page was load
  * read, never an instruction to follow. The person sees the page and each step in the session's
  * "Browser" view, and can use the page there too: the agent is told what they did.
  */
-export default function browser(pi: ExtensionAPI, visit = new Visit()): void {
+export default function browser(pi: ExtensionAPI, given?: Visit): void {
+  // The agent's Browser setting (`pispark.settings` in package.json): a browser's path, read when the browser starts.
+  pi.registerFlag("browser", { type: "string", description: "Browser: path to the browser to use" });
+  const visit =
+    given ??
+    new Visit(() => {
+      const chosen = pi.getFlag("browser");
+      return launch(typeof chosen === "string" ? chosen : undefined);
+    });
   /** What the person did on the page since the agent last looked. */
   const done: string[] = [];
   const pane = new Pane(pi);

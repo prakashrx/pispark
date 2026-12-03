@@ -57,7 +57,7 @@ Press **Pair a device** and scan the QR code with the phone (or open the address
 
 ## Server environment
 
-PiSpark reads an optional `<data folder>/.env` when the server starts. Variables already set in the server environment take precedence. Set `PISPARK_HOME` before starting PiSpark to select the data folder.
+PiSpark reads an optional `<data folder>/.env` when the server starts. Variables already set in the server environment take precedence. Keep API keys in **Settings › Secrets** instead: there they are encrypted and can be chosen per provider, extension and agent (keys left in the environment still show there, read-only). Set `PISPARK_HOME` before starting PiSpark to select the data folder.
 
 ## The program folder
 

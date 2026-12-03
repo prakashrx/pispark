@@ -351,6 +351,15 @@ export class SessionRuntime {
       {
         ids: () => this.storage.ids(),
         directory: (id) => this.storage.directory(id),
+        // The same variables its commands get in a turn, so a background command behaves the same.
+        env: (id) => {
+          try {
+            const metadata = this.live.get(id)?.metadata ?? this.storage.read(id);
+            return resolveSetup(this.agents, this.target(metadata)).env ?? {};
+          } catch {
+            return {};
+          }
+        },
         tell: (sessionId, end) => this.sessionProcesses.ended(sessionId, end),
       },
       { logger },

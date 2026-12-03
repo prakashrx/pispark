@@ -225,7 +225,7 @@ Because the entries are on the session's branch, the state survives a restart, a
 
 ### Keys
 
-An agent has a small private place for what its code must keep but never show: the token a sign-in gave it, an API key the person typed into its own page. Ask for it with the verbs ([below](#sessions-and-processes-from-code)):
+An agent has a small private place for what its code must keep but never show, such as the token a sign-in gave it and renews. A key or option the person gives is not kept here: it is a [setting](#settings-keys-and-options-an-extension-needs), and a key is one of their Secrets. Ask for the agent's keys with the verbs ([below](#sessions-and-processes-from-code)):
 
 ```ts
 let host: Api | undefined; // the type is in apps/server/src/contract/verbs.ts

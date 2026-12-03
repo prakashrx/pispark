@@ -37,6 +37,8 @@ export interface ProcessHost {
   /** The session folders there are, read at start. */
   ids(): string[];
   directory(sessionId: string): string;
+  /** The environment its session's agent gives commands (`agent.json` `env`), over the server's own. */
+  env?(sessionId: string): Record<string, string>;
   /** A process ended (or a line of its output is raised): tell its session. */
   tell(sessionId: string, end: ProcessEnd): void;
 }
@@ -223,7 +225,7 @@ export class Processes {
     const stdin = commandTransport === "stdin";
     const child = spawn(shell, stdin ? args : [...args, command], {
       cwd: input.folder,
-      env: process.env,
+      env: { ...process.env, ...this.host.env?.(sessionId) },
       windowsHide: true,
       // Its own process group off Windows, so Stop ends everything it started.
       detached: process.platform !== "win32",

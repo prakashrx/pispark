@@ -386,3 +386,18 @@ test("a process printing megabytes doesn't hold up the server, and its log is cu
     await f.cleanup();
   }
 });
+
+test("a background process gets its agent's environment, as its commands in a turn do", async () => {
+  const f = await fixture();
+  try {
+    await writeAgent(f.home, "default", { name: "Default", env: { PROCESS_GREETING: "from-the-agent" } });
+    const session = await f.runtime.create({ folder: f.folder });
+    const command = `node -e "console.log('GOT=' + process.env.PROCESS_GREETING); process.exit(1)"`;
+    await f.runtime.start(session.id, say("start_process", { command, title: "env" })).completion;
+    await eventually(() => f.runtime.items(session.id, {}).items.some((item) => item.customType === WOKEN_ENTRY), 15_000);
+    const items = f.runtime.items(session.id, {}).items;
+    assert.match(text(items[items.findIndex((item) => item.customType === WOKEN_ENTRY) + 1]!), /GOT=from-the-agent/);
+  } finally {
+    await f.cleanup();
+  }
+});
