@@ -87,7 +87,7 @@ test("settings show only real sections, each with its own address", async () => 
     ["Appearance", "#/settings/appearance"],
     ["Providers & models", "#/settings/providers"],
     ["Secrets", "#/settings/secrets"],
-    ["Extensions & MCP", "#/settings/extensions"],
+    ["Extensions", "#/settings/extensions"],
     ["Notifications", "#/settings/notifications"],
     ["Remote access", "#/settings/remote"],
     ["About", "#/settings/about"],

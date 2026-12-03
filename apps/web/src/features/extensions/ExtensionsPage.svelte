@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Settings › Extensions & MCP: what's set up once for every agent. Each extension that has
+   * Settings › Extensions: what's set up once for every agent. Each extension that has
    * settings is a quiet line; opening it shows its settings, the values every agent starts from.
    * An agent changes one for itself on its own Extensions tab ("from Settings" there).
    */

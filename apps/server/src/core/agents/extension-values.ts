@@ -7,7 +7,7 @@ import { validItemName } from "./format.js";
 export type ExtensionValueMap = Record<string, Record<string, ExtensionSettingValue>>;
 
 /**
- * The values extension settings start from, set once in Settings › Extensions & MCP for every
+ * The values extension settings start from, set once in Settings › Extensions for every
  * agent: `<home>/extension-settings.json`. Agents override them in their own `agent.json`
  * (`extensionSettings`); the nearest value wins, setting by setting.
  */

@@ -76,7 +76,7 @@ export interface ExtensionSetting {
   options?: string[];
 }
 export type ExtensionSettingValue = string | number | boolean;
-/** An extension with settings, as Settings › Extensions & MCP lists it: the values every agent starts from. */
+/** An extension with settings, as Settings › Extensions lists it: the values every agent starts from. */
 export interface ExtensionCatalogEntry {
   name: string;
   description?: string;

@@ -142,7 +142,7 @@ export function listAgents(store: AgentStore): AgentSummary[] {
   });
 }
 
-/** Where a value set in Settings › Extensions & MCP comes from, as an agent's page says it. */
+/** Where a value set in Settings › Extensions comes from, as an agent's page says it. */
 export const SETTINGS_LAYER: LayerRef = { id: "settings", name: "Settings" };
 
 const switchKey = (type: ItemType, name: string) => `${type}:${name}`;
@@ -154,7 +154,7 @@ function fold(store: AgentStore, layers: Layer[]) {
   const env = new Map<string, { value: string; setBy: LayerRef }>();
   /** Extension → setting → the value and the layer that set it; nearest layer wins per setting. */
   const extensionValues = new Map<string, Map<string, { value: ExtensionSettingValue; layer: LayerRef }>>();
-  // Settings › Extensions & MCP is the first layer: what every agent starts from.
+  // Settings › Extensions is the first layer: what every agent starts from.
   for (const [extension, values] of Object.entries(store.extensionValues.all()))
     extensionValues.set(extension, new Map(Object.entries(values).map(([name, value]) => [name, { value, layer: SETTINGS_LAYER }])));
   for (const layer of layers) {
@@ -451,7 +451,7 @@ export function checkCycles(store: AgentStore, target: AgentTarget, definition: 
 
 /**
  * The extensions that declare settings, across every agent, with the values they start from
- * (Settings › Extensions & MCP): set there, or the extension's own default.
+ * (Settings › Extensions): set there, or the extension's own default.
  */
 export function extensionCatalog(store: AgentStore): ExtensionCatalogEntry[] {
   const found = new Map<string, ExtensionCatalogEntry>();
