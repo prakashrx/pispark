@@ -1,10 +1,11 @@
 import { isAbsolute } from "node:path";
-import { CredentialSynchronizationError, type ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { CredentialSynchronizationError, readStoredCredential, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelChoice, ProviderCatalog, ProviderInfo } from "../../contract/provider-protocol.js";
 import type { RuntimeConfiguration } from "./configuration.js";
 import type { Provider } from "@earendil-works/pi-ai";
 import { nativeModelRuntime, requireHealthyModels, requireSupportedTransport } from "./native-model-runtime.js";
-import { ModelDefaults, providerStores } from "./provider-storage.js";
+import { ModelDefaults, SecretKeys, providerStores } from "./provider-storage.js";
+import { Secrets } from "../secrets/secrets.js";
 import { ProviderError } from "./provider-errors.js";
 import { RuntimeError } from "./errors.js";
 import { homePaths } from "../home.js";
@@ -31,7 +32,45 @@ export class ProviderSettings {
     private readonly modelsPath: string | null = null,
     private readonly modelsStorePath?: string,
     private readonly nativeProviders: (() => Provider)[] = [],
+    readonly keys?: SecretKeys,
+    private readonly secrets?: Secrets,
   ) {}
+  /** The API keys chosen from Secrets, by provider, read now: a replaced secret is used at once. */
+  private secretKeys(only?: string): Record<string, string> {
+    const keys: Record<string, string> = {};
+    for (const [provider, name] of Object.entries(this.keys?.value ?? {})) {
+      if (only && provider !== only) continue;
+      const value = this.secrets?.field(name);
+      if (value) keys[provider] = value;
+    }
+    return keys;
+  }
+  /** Gives a model runtime the keys chosen from Secrets, as Pi's in-memory runtime keys (never written to auth.json). */
+  async applySecretKeys(runtime: ModelRuntime = this.runtime, keys = this.secretKeys()) {
+    for (const provider of Object.keys(this.keys?.value ?? {})) {
+      if (!runtime.getProvider(provider)) continue;
+      const key = keys[provider];
+      if (key) await runtime.setRuntimeApiKey(provider, key);
+      else await runtime.removeRuntimeApiKey(provider);
+    }
+  }
+  /** Chooses (or with null, stops using) a secret for a provider's API key. */
+  async setSecretKey(provider: string, secret: string | null) {
+    this.require(provider);
+    if (!this.runtime.getProvider(provider)!.auth.apiKey || !this.keys) throw new ProviderError("auth-invalid");
+    if (secret !== null && !/^[A-Z][A-Z0-9_]{0,63}$/.test(secret)) throw new ProviderError("auth-invalid");
+    const release = this.claim(provider);
+    try {
+      const next = { ...this.keys.value };
+      if (secret) next[provider] = secret;
+      else delete next[provider];
+      await this.keys.save(next);
+      if (!secret) await this.runtime.removeRuntimeApiKey(provider);
+      await this.applySecretKeys();
+    } finally {
+      release();
+    }
+  }
   static async create(configuration: RuntimeConfiguration) {
     requireSupportedTransport();
     const root = homePaths(configuration.home).providers;
@@ -42,6 +81,8 @@ export class ProviderSettings {
       const stores = await providerStores(root);
       const defaults = new ModelDefaults(root);
       await defaults.load();
+      const keys = new SecretKeys(root);
+      await keys.load();
       const allowed = () => true;
       const runtime = await nativeModelRuntime({
         ...stores,
@@ -65,6 +106,8 @@ export class ProviderSettings {
         configuration.providerSettings?.modelsPath ?? null,
         stores.modelsStorePath,
         configuration.providerSettings?.providers,
+        keys,
+        new Secrets(homePaths(configuration.home).secrets),
       );
     } catch (error) {
       release();
@@ -105,7 +148,14 @@ export class ProviderSettings {
    */
   async catalog(options: { check?: boolean } = {}): Promise<ProviderCatalog> {
     this.healthy();
-    const stored = new Set((await this.runtime.listCredentials({ signal: this.signal(5000) })).map((c) => c.providerId));
+    const fromSecrets = this.secretKeys();
+    await this.applySecretKeys(this.runtime, fromSecrets);
+    // Pi lists a runtime key as a credential too; a key from Secrets is not one PiSpark stored.
+    const stored = new Set(
+      (await this.runtime.listCredentials({ signal: this.signal(5000) }))
+        .map((c) => c.providerId)
+        .filter((provider) => !fromSecrets[provider] || readStoredCredential(provider, this.authPath) !== undefined),
+    );
     const available = new Set(this.runtime.getAvailableSnapshot().map((m) => JSON.stringify([m.provider, m.id])));
     const providers: ProviderInfo[] = this.runtime
       .getProviders()
@@ -137,7 +187,9 @@ export class ProviderSettings {
           ],
           configured: stored.has(p.id) || status.configured,
           stored: stored.has(p.id),
-          source: stored.has(p.id) ? "stored" : status.configured ? "host" : "none",
+          source: stored.has(p.id) ? "stored" : fromSecrets[p.id] ? "secret" : status.configured ? "host" : "none",
+          ...(this.keys?.value[p.id] ? { secret: this.keys.value[p.id] } : {}),
+          ...(this.keys?.value[p.id] && !fromSecrets[p.id] ? { secretMissing: true as const } : {}),
           models: this.runtime
             .getModels(p.id)
             .slice(0, 4096)
@@ -176,6 +228,7 @@ export class ProviderSettings {
     const selected = choice ?? this.defaults.value;
     if (!selected) throw new ProviderError("provider-unavailable");
     this.require(selected.provider);
+    await this.applySecretKeys();
     const model = this.runtime.getModel(selected.provider, selected.id);
     if (
       !model ||
@@ -190,6 +243,8 @@ export class ProviderSettings {
     return {
       choice: { ...selected },
       model: structuredClone(model),
+      /** The chosen provider's key from Secrets, if one is chosen: given to the session's runtime in memory. */
+      runtimeKeys: this.secretKeys(selected.provider),
       runtimeOptions: {
         authPath: this.authPath,
         modelsPath: this.modelsPath,

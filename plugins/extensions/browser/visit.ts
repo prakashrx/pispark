@@ -89,9 +89,12 @@ function onPath(): string[] {
   });
 }
 
-/** Starts a browser this machine already has: Edge, then Chrome, then a Chromium on the path. None is downloaded. */
-export async function launch(): Promise<Browser> {
-  const own = process.env.PISPARK_BROWSER?.trim();
+/**
+ * Starts a browser this machine already has: the one the agent's Browser setting names (or
+ * `PISPARK_BROWSER`), else Edge, then Chrome, then a Chromium on the path. None is downloaded.
+ */
+export async function launch(chosen?: string): Promise<Browser> {
+  const own = chosen?.trim() || process.env.PISPARK_BROWSER?.trim();
   const ways = own
     ? [{ executablePath: own }]
     : [{ channel: "msedge" }, { channel: "chrome" }, ...onPath().map((executablePath) => ({ executablePath }))];
@@ -102,7 +105,11 @@ export async function launch(): Promise<Browser> {
       // The next one may be there.
     }
   }
-  throw new Error("No browser could be started on this machine. Install Chrome or Chromium to use the browser tools.");
+  throw new Error(
+    own
+      ? `The browser at ${own} could not be started. Check the Browser setting (or PISPARK_BROWSER), or leave it empty to use Edge or Chrome.`
+      : "No browser could be started on this machine. Install Chrome or Chromium to use the browser tools.",
+  );
 }
 
 const short = (text: string) => (text.length > 300 ? `${text.slice(0, 299)}…` : text);

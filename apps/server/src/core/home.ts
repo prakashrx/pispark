@@ -12,6 +12,8 @@ export interface HomePaths {
   apps: string;
   /** `keys/<agent id>.json`: what each agent's code keeps private, such as a sign-in's token. */
   keys: string;
+  /** `secrets/`: PiSpark's own secrets, encrypted, and the key beside them. */
+  secrets: string;
   providers: string;
   logs: string;
   /** PiSpark's own settings file. */
@@ -28,6 +30,7 @@ export function homePaths(root: string): HomePaths {
     agents: join(base, "agents"),
     apps: join(base, "apps"),
     keys: join(base, "keys"),
+    secrets: join(base, "secrets"),
     providers: join(base, "providers"),
     logs: join(base, "logs"),
     settings: join(base, "settings.json"),

@@ -572,3 +572,39 @@ test("ProviderSettings: asked to check, a saved sign-in that no longer works say
   f.control.syncFails = false;
   assert.equal(await health(true), undefined);
 });
+
+test("ProviderSettings: a provider's API key from Secrets is given to Pi in memory, never written to auth.json, and follows the secret", async (t) => {
+  const f = await fixture(t);
+  f.control.automatic = true;
+  const before = await readFile(f.authPath, "utf8").catch(() => "");
+  await assert.rejects(f.settings.setSecretKey(id, "bad name"), /auth-invalid/);
+
+  // Chosen before the secret exists: the provider says so and has no models.
+  await f.settings.setSecretKey(id, "LOCAL_KEY");
+  let info = (await f.settings.catalog()).providers.find((p) => p.id === id)!;
+  assert.equal(info.secret, "LOCAL_KEY");
+  assert.equal(info.secretMissing, true);
+  assert.ok(!info.models.some((m) => m.available));
+
+  f.secrets.write("LOCAL_KEY", { fields: { value: "secret-test-key" } });
+  info = (await f.settings.catalog()).providers.find((p) => p.id === id)!;
+  assert.equal(info.source, "secret");
+  assert.equal(info.secretMissing, undefined);
+  assert.ok(info.models.some((m) => m.available));
+  assert.equal(await readFile(f.authPath, "utf8").catch(() => ""), before, "auth.json untouched");
+  assert.ok(!JSON.stringify(info).includes("secret-test-key"));
+
+  // A session runs with it.
+  await f.settings.setDefault({ provider: id, id: "deterministic" });
+  const sessions = new SessionRuntime({ home: join(f.root, "pispark") }, f.settings);
+  f.owned.push(() => sessions.shutdown());
+  const session = await sessions.create({ folder: f.root });
+  await sessions.start(session.id, "hello").completion;
+
+  // Stop using it: the provider has no key again, and new sessions can't start.
+  await f.settings.setSecretKey(id, null);
+  info = (await f.settings.catalog()).providers.find((p) => p.id === id)!;
+  assert.equal(info.secret, undefined);
+  assert.ok(!info.models.some((m) => m.available));
+  await assert.rejects(sessions.create({ folder: f.root }));
+});

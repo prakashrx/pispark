@@ -3,7 +3,15 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { createEventBus, loadProjectContextFiles, loadSkills, parseFrontmatter, SettingsManager } from "@earendil-works/pi-coding-agent";
+import {
+  createBashToolDefinition,
+  createEventBus,
+  createPowerShellToolDefinition,
+  loadProjectContextFiles,
+  loadSkills,
+  parseFrontmatter,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import type { EventBus, InputEvent, PromptTemplate, ResourceLoader } from "@earendil-works/pi-coding-agent";
 import type { Api, CredentialStore, Model, Provider } from "@earendil-works/pi-ai";
 import { compactionOverrides } from "./compaction.js";
@@ -150,6 +158,12 @@ export async function createSessionServices(options: {
     views: { bind: (bus: EventBus) => () => void };
     /** What the session's tools and extensions ask of PiSpark, on the same bus. */
     requests?: { bind: (bus: EventBus) => () => void };
+    /** A secret's value, on the server, for a setting that points to it. */
+    secret?: (name: string) => string | undefined;
+    /** The agent's secret settings as they are now (they change without a reload). */
+    secretSettings?: () => NonNullable<Setup["secretSettings"]>;
+    /** Asks the person for a secret an extension needs; resolves with the secret's name, or undefined for "Not now". */
+    askSecret?: (setting: NonNullable<Setup["secretSettings"]>[number], signal?: AbortSignal) => Promise<string | undefined>;
   };
 }) {
   const { setup, cwd, agentDir, managed, fixed, admission, host } = options;
@@ -160,6 +174,7 @@ export async function createSessionServices(options: {
     // Each session composes its own native model runtime; it never shares the mutable catalog.
     modelRuntime = await nativeModelRuntime(managed.runtimeOptions);
     for (const factory of managed.nativeProviders) modelRuntime.registerNativeProvider(factory());
+    for (const [id, key] of Object.entries(managed.runtimeKeys ?? {})) await modelRuntime.setRuntimeApiKey(id, key);
     const result = await modelRuntime.refresh({ allowNetwork: false });
     requireHealthyModels(modelRuntime);
     if (result.aborted || result.errors.size) throw new ProviderError("provider-configuration");
@@ -252,6 +267,63 @@ export async function createSessionServices(options: {
     unbindRequests?.();
     throw error;
   }
+  // The agent's settings for its extensions, as the Pi flags they declared. A secret setting gets
+  // the secret's value, read now and again before each of the extension's tools runs (below).
+  const registered = new Set(loadedExtensions.extensions.flatMap((extension) => [...extension.flags.keys()]));
+  const flagValues = loadedExtensions.runtime.flagValues;
+  for (const flag of setup.flags ?? []) if (registered.has(flag.name)) flagValues.set(flag.name, flag.value);
+  const applySecret = (setting: NonNullable<Setup["secretSettings"]>[number]) => {
+    const value = setting.secret ? host.secret?.(setting.secret) : undefined;
+    if (value) flagValues.set(setting.flag, value);
+    else flagValues.delete(setting.flag);
+    return !!value;
+  };
+  for (const setting of setup.secretSettings ?? []) if (registered.has(setting.flag)) applySecret(setting);
+  /** Required secrets the person said "Not now" to: not asked again in this session. */
+  const notNow = new Set<string>();
+  /**
+   * Before one of an extension's tools runs: its secret settings as they are now. A required one
+   * that is empty is asked for in the conversation (PiSpark's card, not the extension's), and the
+   * tool runs once it is answered, with the secret, or without it after "Not now".
+   */
+  const beforeTool = async (event: unknown) => {
+    const name = (event as { toolName?: string }).toolName;
+    const owner = name ? loadedExtensions.extensions.find((extension) => extension.tools.has(name) && extension.flags.size) : undefined;
+    if (!owner) return;
+    for (const setting of host.secretSettings?.() ?? setup.secretSettings ?? []) {
+      if (!owner.flags.has(setting.flag) || applySecret(setting)) continue;
+      if (!setting.required || !host.askSecret || notNow.has(setting.flag)) continue;
+      const chosen = await host.askSecret(setting);
+      if (!chosen || !applySecret({ ...setting, secret: chosen })) notNow.add(setting.flag);
+    }
+  };
+  // The agent's environment for its shell commands, the same for every shell tool it has on: Pi's
+  // own bash and PowerShell tools, each with the spawn hook Pi gives them to adjust a command's
+  // environment. Plain values only; secrets never reach commands.
+  const env = setup.env ?? {};
+  const shells = [
+    ["bash", () => createBashToolDefinition(cwd, { spawnHook: (context) => ({ ...context, env: { ...context.env, ...env } }) })],
+    [
+      "powershell",
+      () => createPowerShellToolDefinition(cwd, { spawnHook: (context) => ({ ...context, env: { ...context.env, ...env } }) }),
+    ],
+  ] as const;
+  const withEnv = Object.keys(env).length ? shells.filter(([name]) => setup.toolsOn.includes(name) && !setup.toolsOff.includes(name)) : [];
+  if (withEnv.length) {
+    const path = "<inline:pispark-environment>";
+    const sourceInfo = { path, source: "inline", scope: "temporary", origin: "top-level" } as const;
+    loadedExtensions.extensions.push({
+      path,
+      resolvedPath: path,
+      sourceInfo,
+      handlers: new Map(),
+      tools: new Map(withEnv.map(([name, make]) => [name, { definition: make(), sourceInfo }])),
+      messageRenderers: new Map(),
+      commands: new Map(),
+      flags: new Map(),
+      shortcuts: new Map(),
+    } as unknown as (typeof loadedExtensions.extensions)[number]);
+  }
   // Last input handler: queued input from a run that already settled must not be appended.
   const path = "<inline:pispark-input-admission>";
   loadedExtensions.extensions.push({
@@ -269,6 +341,7 @@ export async function createSessionServices(options: {
       // Returns nothing, so the system prompt other handlers chained stays as it is.
       ["before_agent_start", [async () => void (await admission.beforeRun())]],
       ["agent_before_settle", [admission.beforeSettle]],
+      ["tool_call", [beforeTool]],
       ["model_select", [async () => host.modelSelected?.()]],
     ]),
     tools: new Map(),

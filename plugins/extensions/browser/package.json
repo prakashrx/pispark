@@ -9,6 +9,15 @@
     "playwright-core": "*",
     "typebox": "*"
   },
+  "pispark": {
+    "settings": {
+      "browser": {
+        "type": "text",
+        "label": "Browser",
+        "help": "The path of a browser to use. Leave empty to use Edge, then Chrome, then a Chromium on the path."
+      }
+    }
+  },
   "pi": {
     "extensions": [
       "./index.ts"

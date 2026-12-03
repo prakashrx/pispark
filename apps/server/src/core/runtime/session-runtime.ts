@@ -60,6 +60,7 @@ import { scheduleKind, Started } from "./started.js";
 import { Holds } from "./holds.js";
 import { Runs } from "./runs.js";
 import { KeyStore } from "./keys.js";
+import { Secrets } from "../secrets/secrets.js";
 import { SessionProcesses } from "./session-processes.js";
 
 /**
@@ -120,6 +121,8 @@ export class SessionRuntime {
   /** Each agent's log (`contract/log.ts`). */
   private readonly appLogs: AppLogs;
   private readonly keyStore: KeyStore;
+  /** Every secret, from every provider; values are read only on the server. */
+  readonly secrets: Secrets;
   private readonly layered = new Map<string, boolean>();
   /** Delivery of every wake (whatever asks a session to work besides the person), and Pause all. */
   private readonly wakes: Wakes;
@@ -172,6 +175,7 @@ export class SessionRuntime {
       configuration.bundledResources,
     );
     this.keyStore = new KeyStore(paths.keys);
+    this.secrets = new Secrets(paths.secrets);
     const unwatch = [
       this.agents.onChange(() => {
         this.known = undefined;
@@ -227,6 +231,8 @@ export class SessionRuntime {
       accepting: () => this.accepting,
       holds: (session) => this.live.get(session.id) === session,
       setup: (metadata) => resolveSetup(this.agents, this.target(metadata)),
+      secret: (name) => this.secrets.field(name),
+      keepSecretSetting: (metadata, extension, flag, secret) => this.keepSecretSetting(metadata, extension, flag, secret),
       model: (metadata, setup) => this.model(metadata, setup),
       summary: (session) => this.summary(session.metadata, session),
       released: (session) => {
@@ -345,6 +351,15 @@ export class SessionRuntime {
       {
         ids: () => this.storage.ids(),
         directory: (id) => this.storage.directory(id),
+        // The same variables its commands get in a turn, so a background command behaves the same.
+        env: (id) => {
+          try {
+            const metadata = this.live.get(id)?.metadata ?? this.storage.read(id);
+            return resolveSetup(this.agents, this.target(metadata)).env ?? {};
+          } catch {
+            return {};
+          }
+        },
         tell: (sessionId, end) => this.sessionProcesses.ended(sessionId, end),
       },
       { logger },
@@ -504,6 +519,25 @@ export class SessionRuntime {
       // Only while its agent is an app: an agent that stopped being one has ordinary sessions.
       ...(metadata.app && known?.home ? { app: true as const, ...(metadata.badge ? { badge: metadata.badge } : {}) } : {}),
     };
+  }
+  /**
+   * A secret chosen in a conversation for an extension's setting: kept on the session's agent if it
+   * sets that one itself, else on Default, so every agent has it. Not part of the setup's
+   * fingerprint, so no session is asked to reload for it.
+   */
+  private keepSecretSetting(metadata: SessionMetadata, extension: string, flag: string, secret: string) {
+    const own = { agent: metadata.agent };
+    const target = this.agents.read(own).definition.extensionSettings?.[extension]?.[flag] !== undefined ? own : { agent: "default" };
+    const { definition, revision } = this.agents.read(target);
+    const extensionSettings = {
+      ...definition.extensionSettings,
+      [extension]: { ...definition.extensionSettings?.[extension], [flag]: secret },
+    };
+    try {
+      this.agents.save(target, revision, { ...definition, extensionSettings });
+    } catch (error) {
+      this.host.logger.event("agent.save", { outcome: "failed", code: error instanceof Error ? error.message : "failed" }, "error");
+    }
   }
   private target(metadata: SessionMetadata): AgentTarget {
     return targetOf(this.agents, metadata);

@@ -30,9 +30,9 @@
   let query = $state("");
 
   const providers = $derived(client.catalog.providers);
-  const yours = $derived(providers.filter((p) => p.configured));
+  const yours = $derived(providers.filter((p) => p.configured || p.secret));
   const others = $derived(
-    providers.filter((p) => !p.configured && (p.name + " " + p.id).toLowerCase().includes(query.trim().toLowerCase())),
+    providers.filter((p) => !p.configured && !p.secret && (p.name + " " + p.id).toLowerCase().includes(query.trim().toLowerCase())),
   );
   const defaultChoice = $derived(client.catalog.defaultModel);
   const defaultProvider = $derived(providers.find((p) => p.id === defaultChoice?.provider));
@@ -43,11 +43,13 @@
 
   const available = (provider: ProviderInfo) => provider.models.filter((m) => m.available).length;
   const summary = (provider: ProviderInfo) =>
-    provider.stored
-      ? `${available(provider)} models`
-      : provider.configured
-        ? `Set up on the host · ${available(provider)} models`
-        : "Not set up";
+    provider.source === "secret"
+      ? `Key from Secrets · ${available(provider)} models`
+      : provider.stored
+        ? `${available(provider)} models`
+        : provider.configured
+          ? `Set up on the host · ${available(provider)} models`
+          : "Not set up";
 
   async function setDefault(model: { provider: string; id: string } | null) {
     if (await client.change("/default", { model }))
@@ -74,6 +76,7 @@
     onrefreshmodels={() => void client.change("/refresh", { provider: provider.id })}
     ondefault={(id) => void setDefault({ provider: provider.id, id })}
     ondisconnect={() => disconnect(provider.id)}
+    onsecret={(secret) => void client.change("/secret", { provider: provider.id, secret: secret ?? null })}
   />
 {/snippet}
 
@@ -124,7 +127,8 @@
     <button type="button" class="provider" onclick={() => (open = provider.id)}>
       <IdentityMark name={provider.name} />
       <span class="name">{provider.name}</span>
-      {#if provider.health === "expired"}<span class="expired small">! Sign-in expired</span>
+      {#if provider.secretMissing}<span class="expired small">! {provider.secret} is missing</span>
+      {:else if provider.health === "expired"}<span class="expired small">! Sign-in expired</span>
       {:else}<span class="muted small">✓ {summary(provider)}</span>{/if}
       <span class="grow"></span>
       <Icon name="chevronRight" class="h-4 w-4 text-muted-foreground" />

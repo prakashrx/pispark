@@ -659,5 +659,23 @@ export const icons = {
       },
     },
   ],
+  key: [
+    { tag: "circle", attrs: { cx: "7.5", cy: "12", r: "3.75", "stroke-width": "1.7" } },
+    {
+      tag: "path",
+      attrs: { d: "M11.25 12h9.25M17 12v3M20 12v2.5", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "1.7" },
+    },
+  ],
+  eye: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z",
+        "stroke-linejoin": "round",
+        "stroke-width": "1.7",
+      },
+    },
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "2.75", "stroke-width": "1.7" } },
+  ],
 } as const;
 export type IconName = keyof typeof icons;

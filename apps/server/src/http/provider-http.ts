@@ -17,6 +17,7 @@ const id = short(36);
 const BODIES = {
   default: taking({ model: Type.Unknown() }),
   provider: taking({ provider }),
+  secret: taking({ provider, secret: Type.Union([Type.Null(), Type.String({ pattern: "^[A-Z][A-Z0-9_]{0,63}$" })]) }),
   start: taking({ provider, method: Type.Enum(["api_key", "oauth"]) }),
   attempt: taking({ id }),
   respond: taking({ id, prompt: short(36), value: Type.String({ maxLength: 8192 }) }),
@@ -56,6 +57,11 @@ export class ProviderHttp {
           const { provider } = BODIES.provider(input);
           if (url.pathname.endsWith("refresh")) await deadline(this.settings.refresh(provider), 15_000);
           else await deadline(this.settings.logout(provider), 15_000);
+          break;
+        }
+        case "/api/providers/secret": {
+          const { provider, secret } = BODIES.secret(input);
+          await deadline(this.settings.setSecretKey(provider, secret), 15_000);
           break;
         }
         case "/api/providers/auth/start": {

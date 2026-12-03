@@ -209,6 +209,8 @@ function session(dir: string, images = true) {
     registerCommand(name: string, command: { handler(args: string, ctx: object): Promise<void> }) {
       commands.set(name, command);
     },
+    registerFlag() {},
+    getFlag: () => undefined,
     registerTool(tool: NonNullable<ReturnType<typeof tools.get>> & { name: string }) {
       tools.set(tool.name, tool);
     },

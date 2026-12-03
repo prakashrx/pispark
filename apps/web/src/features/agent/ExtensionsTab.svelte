@@ -14,6 +14,8 @@
   import DetailHead from "./DetailHead.svelte";
   import Pane from "./Pane.svelte";
   import BackButton from "./BackButton.svelte";
+  import ExtensionSettings from "./ExtensionSettings.svelte";
+  import { useSessions } from "../workspace/session-client.svelte";
   import { isFresh, keyOf, type AgentPage } from "./agent-page.svelte";
 
   let { page }: { page: AgentPage } = $props();
@@ -42,6 +44,16 @@
         : ext.reference?.startsWith("shared:")
           ? "Shared library"
           : `This agent's folder · extensions/${ext.name}`;
+  const secrets = useSessions().secrets;
+  $effect(() => {
+    if (exts.some((ext) => ext.settings?.some((s) => s.type === "secret")) && !secrets.loaded) void secrets.refresh();
+  });
+  /** A required setting with nothing in it, or a secret that isn't there: the extension can't work yet. */
+  const needs = (ext: ResolvedItem) =>
+    ext.on &&
+    !!ext.settings?.some(
+      (s) => s.required && (s.value === undefined || (s.type === "secret" && secrets.loaded && !secrets.has(String(s.value)))),
+    );
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const summary = (list: ResolvedTool[]) => {
     if (!list.length) return "Adds no tools";
@@ -98,6 +110,9 @@
         class="h-4 w-4"
       />{from(item)}
     </p>
+    {#if item.settings?.length}
+      <Pane title="Settings"><ExtensionSettings {page} {item} /></Pane>
+    {/if}
     {#if mine.length}
       <Pane title="Tools it gives the agent" count={summary(mine)}>{@render toolList(mine)}</Pane>
     {:else}
@@ -125,7 +140,9 @@
       <li class="ext" data-off={!ext.on || undefined}>
         <span class="tile" aria-hidden="true">{ext.name[0]?.toUpperCase()}</span>
         <button type="button" class="open" data-key={keyOf(ext)} onclick={() => void show(ext)}>
-          <span class="ename">{ext.name}</span>
+          <span class="ename">
+            {ext.name}{#if needs(ext)}<span class="needs"><span class="needs-dot" aria-hidden="true"></span>Needs a setting</span>{/if}
+          </span>
           {#if ext.description}<span class="edesc">{ext.description}</span>{/if}
           <span class="meta">{from(ext)}<span class="dot">·</span>{ext.unavailable ? "Unavailable" : summary(toolsOf(ext.name))}</span>
         </button>
@@ -209,6 +226,21 @@
   }
   .ext[data-off] .ename {
     color: var(--muted-foreground);
+  }
+  .needs {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-left: 0.5rem;
+    font-size: var(--text-xs);
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .needs-dot {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background: var(--warning, #d97706);
   }
   .edesc {
     font-size: var(--text-sm);

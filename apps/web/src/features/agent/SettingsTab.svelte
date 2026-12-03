@@ -1,12 +1,13 @@
 <script lang="ts">
   /**
-   * An agent's settings: what it builds on, its app home view, where it's stored, and deleting it.
+   * An agent's settings: what it builds on, its environment, its app home view, where it's stored, and deleting it.
    * Each change saves at once.
    */
   import Icon from "../../lib/ui/Icon.svelte";
   import Input from "../../lib/ui/Input.svelte";
   import Selector from "../../lib/ui/Selector.svelte";
   import ConfirmDialog from "../../lib/ui/ConfirmDialog.svelte";
+  import EnvSection from "./EnvSection.svelte";
   import type { AgentDefinition } from "../../../../server/src/contract/agent-protocol";
   import type { AgentPage } from "./agent-page.svelte";
 
@@ -84,6 +85,7 @@
       {/if}
     </div>
   </section>
+  <EnvSection {page} />
   {#if id !== "default"}
     <section class="setting">
       <div class="setting-text">

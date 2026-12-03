@@ -86,6 +86,7 @@ test("settings show only real sections, each with its own address", async () => 
   expect([...sections.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
     ["Appearance", "#/settings/appearance"],
     ["Providers & models", "#/settings/providers"],
+    ["Secrets", "#/settings/secrets"],
     ["Notifications", "#/settings/notifications"],
     ["Remote access", "#/settings/remote"],
     ["About", "#/settings/about"],

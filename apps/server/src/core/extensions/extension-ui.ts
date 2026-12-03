@@ -28,6 +28,7 @@ function receipt(dialog: ExtensionDialog, answer: string | boolean | null): Pick
   if (answer === null) return { said: "skipped" };
   if (dialog.kind === "confirm") return { said: answer === true ? "yes" : "no" };
   if (dialog.kind === "select") return { said: "chose", choice: plain(String(answer), 120) };
+  if (dialog.kind === "secret") return { said: "chose", choice: `${String(answer)} (saved in Secrets)` };
   return { said: "answered" };
 }
 type Question = ExtensionDialog extends infer D ? (D extends ExtensionDialog ? Omit<D, "id" | "expiresAt"> : never) : never;
@@ -286,6 +287,25 @@ export class ExtensionUI {
     setToolsExpanded: () => {},
   };
 
+  /**
+   * Asks for a secret an extension needs, as a card above the reply box. Resolves with the secret's
+   * name the person chose or pasted, or undefined for "Not now".
+   */
+  askSecret(request: { extension: string; setting: string; label: string; suggested: string }, signal?: AbortSignal) {
+    return this.ask(
+      {
+        kind: "secret",
+        title: plain(`${request.extension} needs ${request.label} to continue`),
+        extension: plain(request.extension, 120),
+        setting: plain(request.label, 120),
+        suggested: request.suggested,
+      },
+      signal ? { signal } : undefined,
+      undefined,
+      (answer) => (typeof answer === "string" ? answer : undefined),
+    );
+  }
+
   /** Something about an extension PiSpark could not use, shown in the session. */
   failed(message: string) {
     this.notice(message.slice(0, 1000), "error");
@@ -324,7 +344,9 @@ export class ExtensionUI {
         ? typeof answer === "string" && dialog.options.includes(answer)
         : dialog.kind === "confirm"
           ? typeof answer === "boolean"
-          : typeof answer === "string" && answer.length <= MAX_TEXT)
+          : dialog.kind === "secret"
+            ? typeof answer === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(answer)
+            : typeof answer === "string" && answer.length <= MAX_TEXT)
     )
       throw new RuntimeError("invalid-input");
     pending.settle(answer ?? undefined);

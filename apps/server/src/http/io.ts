@@ -70,7 +70,7 @@ const ROUTE_WORDS = new Set(
   (
     "api agents assets attachments auth calls cancel catalog commands copy create default delete file files health host items live logout me " +
     "notes notifications observe output pair parts pending presence processes promote providers read receipts refresh remote remove resource " +
-    "resources respond routines run save schedules select sessions settings start state stop subscribe test unsubscribe views write"
+    "resources respond routines run save schedules secret secrets select sessions settings start state stop subscribe test unsubscribe views write"
   ).split(" "),
 );
 /** A request's path with its ids and names taken out, for the log: `/api/sessions/:id/items`. */

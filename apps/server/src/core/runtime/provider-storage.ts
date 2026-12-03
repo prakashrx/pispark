@@ -46,6 +46,49 @@ export function validChoice(value: unknown): value is ModelChoice {
     v.id.length <= 256
   );
 }
+/**
+ * Which secret each provider's API key comes from: names only, in `providers/secret-keys.json`.
+ * The value is read from Secrets when a model runtime is made and given to Pi as a runtime key,
+ * kept in memory, never written to Pi's auth.json.
+ */
+export class SecretKeys {
+  value: Record<string, string> = {};
+  constructor(private readonly root: string) {}
+  private get path() {
+    return join(this.root, "secret-keys.json");
+  }
+  async load() {
+    try {
+      const data = JSON.parse(await readFile(this.path, "utf8"));
+      if (data.version !== 1 || !data.keys || typeof data.keys !== "object") throw new Error();
+      this.value = Object.fromEntries(
+        Object.entries(data.keys as Record<string, unknown>).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(entry[1]),
+        ),
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new ProviderError("provider-storage");
+    }
+  }
+  async save(next: Record<string, string>) {
+    const temporary = join(this.root, `secret-keys-${randomUUID()}.tmp`);
+    try {
+      const file = await open(temporary, "wx", 0o600);
+      try {
+        await file.writeFile(JSON.stringify({ version: 1, keys: next }));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await rename(temporary, this.path);
+      this.value = { ...next };
+    } catch {
+      throw new ProviderError("provider-storage");
+    } finally {
+      await unlink(temporary).catch(() => {});
+    }
+  }
+}
 export class ModelDefaults {
   value: ModelChoice | null = null;
   constructor(private readonly root: string) {}

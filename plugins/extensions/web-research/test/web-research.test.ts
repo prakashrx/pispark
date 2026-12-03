@@ -11,7 +11,12 @@ function session(key = "test-search-key") {
     }
   >();
   let start: (() => void) | undefined;
+  const flags = new Map<string, string>();
   const pi = {
+    registerFlag(name: string) {
+      flags.set(name, "");
+    },
+    getFlag: (name: string) => flags.get(name),
     on(event: string, handler: () => void) {
       assert.equal(event, "agent_start");
       start = handler;
@@ -23,6 +28,7 @@ function session(key = "test-search-key") {
   webResearch(pi, key);
   return {
     tools,
+    flags,
     start: () => start?.(),
     async run(name: "search" | "read", input: object, signal?: AbortSignal) {
       const tool = tools.get("web_" + name);
@@ -33,9 +39,18 @@ function session(key = "test-search-key") {
   };
 }
 
-test("web research is only registered when configured", () => {
-  assert.equal(session("").tools.size, 0);
-  assert.equal(session().tools.size, 2);
+test("without a key the tools say what they need; a key set later through the flag is used at once", async (t) => {
+  const s = session("");
+  assert.equal(s.tools.size, 2);
+  assert.match(await s.run("search", { query: "widgets" }), /needs a Tavily API key/);
+  const request = t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    assert.equal(new Headers(options.headers).get("Authorization"), "Bearer from-the-flag");
+    return Response.json({ results: [] });
+  });
+  s.flags.set("tavily-api-key", "from-the-flag");
+  s.start();
+  await s.run("search", { query: "widgets" });
+  assert.equal(request.mock.callCount(), 1);
 });
 
 test("search returns compact, distinct public sources from the search endpoint", async (t) => {
@@ -114,7 +129,7 @@ test("unavailable sources, bounded responses, credentials, and cancellation are 
   }
   assert.equal(request.mock.callCount(), 0);
   await assert.rejects(web.run("search", { query: "first" }), {
-    message: "Web research credentials were rejected. Check TAVILY_API_KEY.",
+    message: "Tavily rejected the API key. Check the key in the agent's settings for web-research.",
   });
   response = Response.json({ results: [], failed_results: [{ url: "https://example.com/guide" }] });
   assert.match(await web.run("read", { url: "https://example.com/guide", focus: "contents" }), /No page passages/);

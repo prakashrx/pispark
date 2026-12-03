@@ -15,17 +15,17 @@ The root dev command starts both workspaces and stops the other when either exit
 
 ## Commands
 
-| npm | Make wrapper | Purpose |
-| --- | --- | --- |
-| `npm ci` | `make install` | Reproducible installation |
-| `npm run dev` | `make dev` | Both development servers |
-| `npm run check` | `make check` | Formatting (Prettier), server TypeScript, Svelte diagnostics, Vite config types; unused variables and parameters are errors |
-| `npm run format` | — | Format the code (`.prettierrc.json`) |
-| `npm test` | `make test` | Backend HTTP tests and jsdom UI/route/selector tests |
-| `npm run test:browser -w @pispark/web` | — | Desktop/mobile layout, keyboard and local interaction checks |
-| `npm run build` | `make build` | Compile backend and bundle frontend |
-| `npm run smoke` | `make smoke` | Check built entry, API, HTML, JS/CSS and favicon over HTTP |
-| `npm start` | `make start` | Serve the production build |
+| npm                                    | Make wrapper   | Purpose                                                                                                                     |
+| -------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `npm ci`                               | `make install` | Reproducible installation                                                                                                   |
+| `npm run dev`                          | `make dev`     | Both development servers                                                                                                    |
+| `npm run check`                        | `make check`   | Formatting (Prettier), server TypeScript, Svelte diagnostics, Vite config types; unused variables and parameters are errors |
+| `npm run format`                       | —              | Format the code (`.prettierrc.json`)                                                                                        |
+| `npm test`                             | `make test`    | Backend HTTP tests and jsdom UI/route/selector tests                                                                        |
+| `npm run test:browser -w @pispark/web` | —              | Desktop/mobile layout, keyboard and local interaction checks                                                                |
+| `npm run build`                        | `make build`   | Compile backend and bundle frontend                                                                                         |
+| `npm run smoke`                        | `make smoke`   | Check built entry, API, HTML, JS/CSS and favicon over HTTP                                                                  |
+| `npm start`                            | `make start`   | Serve the production build                                                                                                  |
 
 Make is optional. All npm scripts work in Windows PowerShell/cmd as well as Unix shells. CI runs install, check, test, build, HTTP smoke and the production Chromium suite on Ubuntu and Windows using Node 22.23.4. Once installed, every step runs even after one before it failed, so a red run lists every problem at once; a new push to a pull request cancels its run still going. A failing server or launcher test ends the run with its name rather than leaving it waiting (`--test-force-exit`, 2 minutes per test at most). `npm run build` fails when the web app would ship two copies of one package (`apps/web/vite.config.ts` lists the few Mermaid needs). The pinned SDK requires Node 22.19.0+, but PiSpark startup also requires patched bundled undici on every supported major. SDK-compatible patches are not necessarily supported hosts.
 
@@ -53,13 +53,13 @@ See [setup and protocol](session-protocol.md) for `PISPARK_HOME`, exact developm
 
 Every test runs real Pi sessions against a deterministic local provider: no paid calls, credentials or terminal Pi setup.
 
-| Where | What |
-| --- | --- |
-| `apps/server/test/` | The server, one file per area: sessions and their lifecycle, the HTTP protocol, providers, agents, extensions and their views, schedules, routines, child sessions, background processes, the launcher link, static files and the import boundaries between `contract/`, `core/` and `http/` |
-| `apps/web/src/**/*.test.ts` | The web in jsdom: routes, the session client, controls and their keyboard behavior |
-| `apps/web/tests/` | Real-browser checks of every screen: layout at narrow and wide widths, keyboard focus, sessions, agents, extensions, schedules and background work (below) |
-| `apps/launcher/test/` | The installed launcher: release choice, checksums, install folders, version switches |
-| `scripts/smoke.mjs` | The built server on a free port, over real HTTP |
+| Where                       | What                                                                                                                                                                                                                                                                                         |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/test/`         | The server, one file per area: sessions and their lifecycle, the HTTP protocol, providers, agents, extensions and their views, schedules, routines, child sessions, background processes, the launcher link, static files and the import boundaries between `contract/`, `core/` and `http/` |
+| `apps/web/src/**/*.test.ts` | The web in jsdom: routes, the session client, controls and their keyboard behavior                                                                                                                                                                                                           |
+| `apps/web/tests/`           | Real-browser checks of every screen: layout at narrow and wide widths, keyboard focus, sessions, agents, extensions, schedules and background work (below)                                                                                                                                   |
+| `apps/launcher/test/`       | The installed launcher: release choice, checksums, install folders, version switches                                                                                                                                                                                                         |
+| `scripts/smoke.mjs`         | The built server on a free port, over real HTTP                                                                                                                                                                                                                                              |
 
 ### Optional browser checks
 

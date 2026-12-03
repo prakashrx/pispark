@@ -1,3 +1,4 @@
+import { declaredSettings, fits, flagValue } from "./extension-settings.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type {
@@ -5,6 +6,7 @@ import type {
   ItemType,
   LayerRef,
   AgentDefinition,
+  ExtensionSettingValue,
   AgentSummary,
   AgentTarget,
   AgentView,
@@ -48,6 +50,18 @@ export interface Setup {
     filePath: string;
   }[];
   extensionPaths: string[];
+  /** Pi flag values from the extensions' declared settings; a secret's holds the secret's name, resolved at session start. */
+  flags?: { name: string; value: string | boolean; secret?: true }[];
+  /**
+   * Its extensions' secret settings: which flag, the secret it points to (if any) and whether the
+   * extension needs it. Read when one of the extension's tools runs, so a secret chosen while a
+   * session is open is used at once; for that reason they are not part of the fingerprint.
+   */
+  secretSettings?: { extension: string; flag: string; label: string; required: boolean; secret?: string }[];
+  /** Environment variables for its shell commands, nearest layer first per name. */
+  env?: Record<string, string>;
+  /** The same, with the layer that set each: for the agent page. */
+  envSources?: { name: string; value: string; setBy: LayerRef }[];
   mcpServers: Record<string, Record<string, unknown>>;
   /** Built-in tools to enable, and any tool names switched off. */
   toolsOn: string[];
@@ -133,7 +147,15 @@ function fold(store: AgentStore, layers: Layer[]) {
   const entries = new Map<string, Entry>();
   const tools = new Map<string, ResolvedTool>();
   let settings: Setup["settings"] = {};
+  const env = new Map<string, { value: string; setBy: LayerRef }>();
+  /** Extension → setting → the value and the layer that set it; nearest layer wins per setting. */
+  const extensionValues = new Map<string, Map<string, { value: ExtensionSettingValue; layer: LayerRef }>>();
   for (const layer of layers) {
+    for (const [extension, values] of Object.entries(layer.definition.extensionSettings ?? {})) {
+      const map = extensionValues.get(extension) ?? new Map();
+      for (const [name, value] of Object.entries(values)) map.set(name, { value, layer: layer.ref });
+      extensionValues.set(extension, map);
+    }
     for (const item of store.items(layer.target, layer.definition)) {
       const key = switchKey(item.type, item.name);
       const earlier = entries.get(key);
@@ -177,9 +199,22 @@ function fold(store: AgentStore, layers: Layer[]) {
         }
       }
     settings = { ...settings, ...layer.definition.settings };
+    for (const [name, value] of Object.entries(layer.definition.env ?? {})) env.set(name, { value, setBy: layer.ref });
   }
   for (const name of BUILTIN_TOOLS) if (!tools.has(name)) tools.set(name, { name, on: false, builtIn: true });
-  return { entries, tools, settings };
+  // Each extension's declared settings, with the value it has here.
+  for (const { item, resolved } of entries.values()) {
+    if (item.type !== "extensions" || item.unavailable || !item.location) continue;
+    const declared = declaredSettings(item.location);
+    if (!declared.length) continue;
+    const values = extensionValues.get(item.name);
+    resolved.settings = declared.map((setting) => {
+      const set = values?.get(setting.name);
+      if (set && fits(setting, set.value)) return { ...setting, value: set.value, setBy: set.layer };
+      return setting.default === undefined ? { ...setting } : { ...setting, value: setting.default };
+    });
+  }
+  return { entries, tools, settings, env };
 }
 
 /**
@@ -236,7 +271,8 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
   const effective =
     "session" in target && !store.exists(target) ? { agent: store.read(target).definition.base?.[0] ?? DEFAULT_AGENT } : target;
   const layers = resolveLayers(store, effective);
-  const { entries, tools, settings } = fold(store, layers);
+  const { entries, tools, settings, env: envSet } = fold(store, layers);
+  const env = Object.fromEntries([...envSet].map(([name, v]) => [name, v.value]));
   const { folder, home } = bound(layers);
   const { routines, holds } = unattended(layers);
   const selected = [...entries.values()].filter((e) => e.resolved.on);
@@ -258,6 +294,22 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
   });
   const skillDirs = [...of("skills").map((e) => e.item.location!), ...of("extensions").flatMap((e) => e.item.companions ?? [])];
   const extensionPaths = of("extensions").map((e) => e.item.location!);
+  const secretSettings = of("extensions").flatMap((e) =>
+    (e.resolved.settings ?? [])
+      .filter((s) => s.type === "secret")
+      .map((s) => ({
+        extension: e.item.name,
+        flag: s.name,
+        label: s.label ?? s.name,
+        required: s.required === true,
+        ...(typeof s.value === "string" ? { secret: s.value } : {}),
+      })),
+  );
+  const flags = of("extensions").flatMap((e) =>
+    (e.resolved.settings ?? [])
+      .filter((s) => s.value !== undefined && s.type !== "secret")
+      .map((s) => ({ name: s.name, value: flagValue(s.value!), ...(s.type === "secret" ? { secret: true as const } : {}) })),
+  );
   const mcpServers = Object.fromEntries(of("mcp").map((e) => [e.item.name, e.item.config!]));
   // Built-in tools in Pi's order, then extension tools by name.
   const order = (name: string) => {
@@ -278,6 +330,8 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
       toolsOn,
       toolsOff,
       settings,
+      flags,
+      env,
       // A project agent's sessions read their folder's context files (AGENTS.md).
       ...(folder ? { project: true } : {}),
     }),
@@ -293,6 +347,10 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
     skillDirs,
     prompts,
     extensionPaths,
+    flags,
+    secretSettings,
+    env,
+    envSources: [...envSet].map(([name, v]) => ({ name, ...v })),
     mcpServers,
     toolsOn,
     toolsOff,
@@ -353,6 +411,7 @@ export function viewAgent(
       tools: discovered ? withDiscovered(setup.tools, discovered.tools) : setup.tools,
       ...(discovered?.incomplete ? { toolsIncomplete: true as const } : {}),
       settings: setup.settings,
+      ...(setup.envSources?.length ? { env: setup.envSources } : {}),
       ...(setup.folder ? { folder: setup.folder } : {}),
       ...(setup.home ? { home: setup.home } : {}),
     };

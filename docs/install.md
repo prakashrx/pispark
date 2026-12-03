@@ -17,6 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/inst
 ```
 
 Options:
+
 - **Channel:** Stable (tagged releases, the default) or Latest (every change merged to main): `$env:PISPARK_CHANNEL = "latest"` before the Windows line, `| sh -s -- --channel latest` on Linux.
 - **Port:** 3000, or the next free port; set it with `PISPARK_PORT` or `--port`.
 - **A second install** (dev, test) beside the main one: `PISPARK_NAME=dev` or `--name dev`. It is "PiSpark (dev)" with its own program folder (`Programs\PiSpark-dev`, `~/.local/share/pispark-dev`), data folder (`~/.pispark-dev`), the next free port, login entry (`PiSpark-dev` Run entry, `pispark-dev.service`), Start menu entry and command (`pispark-dev`). It updates on its own channel, independently.
@@ -27,17 +28,18 @@ Options:
 Running the line again repairs the install, or updates it.
 
 The installer:
+
 1. downloads the newest release for your OS and CPU;
 2. checks it against the release's `SHA256SUMS`;
 3. unpacks it;
 4. hands over to the launcher's `pispark setup`. That sets up starting at login, adds the Start menu entry (Windows) and the `pispark` command, starts PiSpark and opens it.
 
-| | Windows | Linux |
-| --- | --- | --- |
-| Program | `%LOCALAPPDATA%\Programs\PiSpark` | `~/.local/share/pispark` |
-| Starts at login | a per-user Run entry (no admin) | a systemd user service, `pispark.service` |
-| `pispark` command | `<program>\bin` (added to your PATH) | `~/.local/bin/pispark` |
-| Your data | `~\.pispark` | `~/.pispark` |
+|                   | Windows                              | Linux                                     |
+| ----------------- | ------------------------------------ | ----------------------------------------- |
+| Program           | `%LOCALAPPDATA%\Programs\PiSpark`    | `~/.local/share/pispark`                  |
+| Starts at login   | a per-user Run entry (no admin)      | a systemd user service, `pispark.service` |
+| `pispark` command | `<program>\bin` (added to your PATH) | `~/.local/bin/pispark`                    |
+| Your data         | `~\.pispark`                         | `~/.pispark`                              |
 
 **On a server (VPS):** to keep PiSpark running while you are logged out, run `sudo loginctl enable-linger $USER` once. PiSpark has no login of its own, so it listens only on `127.0.0.1` and answers only requests addressed to `127.0.0.1` or `localhost`. Reach it from your computer with an SSH tunnel, then open <http://127.0.0.1:3300>:
 
@@ -55,7 +57,7 @@ Press **Pair a device** and scan the QR code with the phone (or open the address
 
 ## Server environment
 
-PiSpark reads an optional `<data folder>/.env` when the server starts. Variables already set in the server environment take precedence. Set `PISPARK_HOME` before starting PiSpark to select the data folder.
+PiSpark reads an optional `<data folder>/.env` when the server starts. Variables already set in the server environment take precedence. Keep API keys in **Settings › Secrets** instead: there they are encrypted and can be chosen per provider, extension and agent (keys left in the environment still show there, read-only). Set `PISPARK_HOME` before starting PiSpark to select the data folder.
 
 ## The program folder
 
@@ -76,6 +78,7 @@ The newest two versions are kept, so a failed update can switch straight back.
 ## The launcher
 
 `pispark` (in `apps/launcher`) runs the server as its child process.
+
 - **Crashes:** it restarts the server after a crash, and gives up after five quick crashes.
 - **Graceful stop:** it stops the server over Node's IPC channel, which works on Windows, where a child process gets no SIGTERM.
 - **Windows:** it runs from `node/pispark.exe`, which it makes from the release's Node when installed. It is the same program with its header marked windowed, so Windows opens no console for it. It also shows the tray.
@@ -97,6 +100,7 @@ Going back works within the same data layout. A version older than your data fol
 ## Updates
 
 The launcher checks your channel once a day, and whenever you press **Check now** in Settings → About.
+
 1. **Available:** a check only reads the release list. When there is a newer release, Settings → About, the sessions sidebar and the tray show **Update available**, and checks go on, so a newer build that comes out meanwhile replaces it.
 2. **Update:** when you press **Update** (or automatic install finds nothing running), the launcher reads the list again and downloads the newest release there is then, checks it against `SHA256SUMS` and unpacks it. Nothing running is touched until it restarts. A failed download changes nothing.
 3. **Something running:** if a reply or a background process is running, About says what, and offers **Update when idle** or **Update now**. Background processes end with the server; their agents are told.
@@ -104,6 +108,7 @@ The launcher checks your channel once a day, and whenever you press **Check now*
 5. **Your windows:** open windows show "Updating PiSpark…" and reconnect by themselves.
 
 When a release changes the launcher itself (`LAUNCHER_VERSION` in `apps/launcher/src/install.ts`), the launchers are switched in the same restart:
+
 - **Windows:** the old launcher starts the new one and waits for it to report a healthy server before it exits. If the new one doesn't, the old launcher ends it and carries on.
 - **Linux, under systemd:** the old launcher records the try in `update/`, points `current` at the new version and exits. systemd then runs `pispark-start`, which starts the new launcher. If the new launcher doesn't confirm itself within about 75 seconds, `pispark-start` puts the previous version back on the next start. Setup writes `pispark-start`; updates never change it.
 

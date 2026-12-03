@@ -1,3 +1,4 @@
+import { validExtensionSettings } from "./extension-settings.js";
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { DEFAULT_AGENT, ITEM_TYPES, SWITCH_PREFIX, THINKING_LEVELS } from "../../contract/agent-protocol.js";
@@ -28,6 +29,8 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 /** The key an extension gives a view it offers. */
 const VIEW_KEY = /^[\w.:-]{1,64}$/;
+/** An environment variable's name, as shells take it. */
+export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 export const validItemName = (name: unknown): name is string => typeof name === "string" && NAME.test(name) && !name.endsWith(".");
 export const validAgentId = (id: unknown): id is string => typeof id === "string" && ID.test(id);
 
@@ -98,6 +101,8 @@ export function validateDefinition(
     "mcpServers",
     "resources",
     "settings",
+    "extensionSettings",
+    "env",
     ...(binds ? ["folder", "home", "routines"] : []),
   ];
   const unknown = Object.keys(value).find((key) => !allowed.includes(key));
@@ -154,6 +159,23 @@ export function validateDefinition(
       (settings.thinking !== undefined && !THINKING_LEVELS.includes(settings.thinking as ThinkingLevel))
     )
       fail("invalid-definition", 400, "settings");
+  }
+  if (
+    value.extensionSettings !== undefined &&
+    (!validExtensionSettings(value.extensionSettings) ||
+      Object.keys(value.extensionSettings as object).some((name) => !validItemName(name)))
+  )
+    fail("invalid-definition", 400, "extensionSettings");
+  if (value.env !== undefined) {
+    const env = value.env;
+    if (
+      !plainObject(env) ||
+      Object.keys(env).length > 64 ||
+      Object.entries(env).some(
+        ([name, v]) => !ENV_NAME.test(name) || typeof v !== "string" || v.length > 4096 || /\$\{[A-Za-z_][A-Za-z0-9_.]*\}/.test(v),
+      )
+    )
+      fail("invalid-definition", 400, "env");
   }
   if (value.routines !== undefined) {
     const routines = value.routines;

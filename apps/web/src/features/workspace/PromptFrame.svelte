@@ -15,8 +15,9 @@
     expiresAt,
     hint,
     onskip,
+    skip = "Skip",
     children,
-  }: { title: string; expiresAt?: number; hint: string; onskip: () => void; children: Snippet } = $props();
+  }: { title: string; expiresAt?: number; hint: string; onskip: () => void; skip?: string; children: Snippet } = $props();
 
   const titleId = $props.id();
   let section = $state<HTMLElement>();
@@ -48,7 +49,7 @@
     <span class="prompt-mark" aria-hidden="true">?</span>
     <p class="prompt-label">Needs you</p>
     {#if seconds !== undefined}<span class="prompt-timer" aria-label={`${seconds} seconds left`}>{seconds}s</span>{/if}
-    <Button variant="ghost" size="compact" class="prompt-skip" onclick={onskip}>Skip</Button>
+    <Button variant="ghost" size="compact" class="prompt-skip" onclick={onskip}>{skip}</Button>
   </div>
   <!-- Blank lines an extension put between parts of its title would only make the card taller. -->
   <p id={titleId} class="prompt-title">{title.replace(/\n\s*\n+/g, "\n").trim()}</p>

@@ -3,7 +3,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Provider, ProviderAuthInteraction, AuthPrompt } from "@earendil-works/pi-ai";
 import { LocalProviderControl } from "./local-provider.js";
-import { providerStores, ModelDefaults } from "../../src/core/runtime/provider-storage.js";
+import { providerStores, ModelDefaults, SecretKeys } from "../../src/core/runtime/provider-storage.js";
+import { Secrets } from "../../src/core/secrets/secrets.js";
 import { nativeModelRuntime } from "../../src/core/runtime/native-model-runtime.js";
 import { ProviderSettings } from "../../src/core/runtime/provider-settings.js";
 export class AuthProviderControl extends LocalProviderControl {
@@ -126,6 +127,10 @@ export async function localProviderSettings(root: string, control = new AuthProv
   const stores = await providerStores(root);
   const defaults = new ModelDefaults(root);
   await defaults.load();
+  const keys = new SecretKeys(root);
+  await keys.load();
+  // The same vault a SessionRuntime with home `<root>/pispark` reads.
+  const secrets = new Secrets(join(root, "pispark", "secrets"), {});
   const allowed = (id: string) => id === "pispark-local-test";
   const runtime = await nativeModelRuntime({ ...stores, modelsPath });
   runtime.registerNativeProvider(control.native());
@@ -141,6 +146,8 @@ export async function localProviderSettings(root: string, control = new AuthProv
     modelsPath,
     stores.modelsStorePath,
     [control.native],
+    keys,
+    secrets,
   );
   return {
     settings,
@@ -149,6 +156,7 @@ export async function localProviderSettings(root: string, control = new AuthProv
     defaults,
     runtime,
     root,
+    secrets,
     authPath: join(root, "auth.json"),
   };
 }

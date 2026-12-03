@@ -6,10 +6,11 @@ import { say } from "./fixtures/verbs.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { RuntimeError } from "../src/core/runtime/errors.js";
-import { DEFAULT_TOOLS } from "../src/core/agents/format.js";
+import { DEFAULT_TOOLS, validateDefinition } from "../src/core/agents/format.js";
 import { TITLE_TOOL } from "../src/core/runtime/session-title.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { localProviderSettings } from "./fixtures/provider-settings.js";
@@ -728,6 +729,93 @@ test("after a failed reply, the next message goes: the session starts again from
     assert.equal(f.runtime.session(session.id).status, "idle");
     assert.deepEqual(await f.runtime.start(session.id, "after the failure").completion, { outcome: "completed" });
     assert.match(sessionText(f.runtime, session.id), /after the failure/);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("an extension's declared settings reach it as Pi flags; a secret setting gets the secret's value, never its name", async () => {
+  const f = await fixture();
+  try {
+    const extension = `export default pi => {
+      pi.registerFlag('api-key', { type: 'string' });
+      pi.registerFlag('results', { type: 'string' });
+      pi.registerTool({name:'show_flags',label:'Flags',description:'Show flags',parameters:{type:'object',properties:{}},
+        execute:async()=>({content:[{type:'text',text:'FLAGS '+pi.getFlag('api-key')+' '+pi.getFlag('results')}],details:undefined})});
+    };`;
+    const manifest = JSON.stringify({
+      name: "search",
+      pi: { extensions: ["./index.ts"] },
+      pispark: { settings: { "api-key": { type: "secret", required: true }, results: { type: "number", default: 5 } } },
+    });
+    await f.agent(
+      "dev",
+      { name: "Dev", extensionSettings: { search: { "api-key": "SEARCH_KEY" } } },
+      { "extensions/search/index.ts": extension, "extensions/search/package.json": manifest },
+    );
+    f.runtime.secrets.write("SEARCH_KEY", { fields: { value: "sk-real-value" } });
+    const session = await f.runtime.create({ folder: f.folder, agent: "dev" });
+    await f.runtime.start(session.id, "tool:show_flags:{}").completion;
+    assert.match(sessionText(f.runtime, session.id), /FLAGS sk-real-value 5/);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("an agent's environment reaches its shell commands, nearest layer first; a secret reference is refused", async () => {
+  const f = await fixture();
+  try {
+    await f.agent("default", { name: "Default", on: ["tool:bash"], env: { GREETING: "from-default", KEEP: "kept" } });
+    await f.agent("dev", { name: "Dev", env: { GREETING: "from-dev" } });
+    const session = await f.runtime.create({ folder: f.folder, agent: "dev" });
+    await f.runtime.start(session.id, 'tool:bash:{"command":"echo ENV=$GREETING/$KEEP"}').completion;
+    assert.match(sessionText(f.runtime, session.id), /ENV=from-dev\/kept/);
+    assert.throws(() => validateDefinition({ name: "X", env: { TOKEN: "${GITHUB_TOKEN}" } }), /invalid-definition/);
+    assert.throws(() => validateDefinition({ name: "X", env: { "bad name": "x" } }), /invalid-definition/);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("a required secret an extension doesn't have is asked for before its tool runs: the name is kept, the value reaches the tool, and Not now is asked once", async () => {
+  const f = await fixture();
+  try {
+    const extension = `export default pi => {
+      pi.registerFlag('api-key', { type: 'string' });
+      pi.registerTool({name:'needs_key',label:'Needs key',description:'Needs a key',parameters:{type:'object',properties:{}},
+        execute:async()=>({content:[{type:'text',text:'KEY='+(pi.getFlag('api-key')||'none')}],details:undefined})});
+    };`;
+    const manifest = JSON.stringify({
+      name: "search",
+      pi: { extensions: ["./index.ts"] },
+      pispark: { settings: { "api-key": { type: "secret", label: "Search API key", required: true } } },
+    });
+    await f.agent("dev", { name: "Dev" }, { "extensions/search/index.ts": extension, "extensions/search/package.json": manifest });
+    const session = await f.runtime.create({ folder: f.folder, agent: "dev" });
+
+    // The person pastes a key in the card: the browser saves it, then answers with its name only.
+    const run = f.runtime.start(session.id, "tool:needs_key:{}").completion;
+    await eventually(() => f.runtime.session(session.id).extensions.dialogs.length === 1);
+    const dialog = f.runtime.session(session.id).extensions.dialogs[0]!;
+    assert.ok(dialog.kind === "secret" && dialog.extension === "search" && dialog.suggested === "SEARCH_API_KEY");
+    f.runtime.secrets.write("SEARCH_API_KEY", { fields: { value: "sk-pasted" } });
+    f.runtime.answer(session.id, dialog.id, "SEARCH_API_KEY");
+    await run;
+    assert.match(sessionText(f.runtime, session.id), /KEY=sk-pasted/);
+    // Kept on Default, for every agent; no reload asked for.
+    const saved = JSON.parse(readFileSync(join(f.home, "agents", "default", "agent.json"), "utf8"));
+    assert.equal(saved.extensionSettings.search["api-key"], "SEARCH_API_KEY");
+
+    // Another session, the secret gone: asked again; "Not now" lets the tool run without it, and isn't asked twice.
+    f.runtime.secrets.remove("SEARCH_API_KEY");
+    const second = await f.runtime.create({ folder: f.folder, agent: "dev" });
+    const first = f.runtime.start(second.id, "tool:needs_key:{}").completion;
+    await eventually(() => f.runtime.session(second.id).extensions.dialogs.length === 1);
+    f.runtime.answer(second.id, f.runtime.session(second.id).extensions.dialogs[0]!.id, null);
+    await first;
+    assert.match(sessionText(f.runtime, second.id), /KEY=none/);
+    await f.runtime.start(second.id, "tool:needs_key:{}").completion;
+    assert.equal(f.runtime.session(second.id).extensions.dialogs.length, 0);
   } finally {
     await f.cleanup();
   }

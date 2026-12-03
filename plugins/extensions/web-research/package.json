@@ -8,6 +8,16 @@
     "@earendil-works/pi-coding-agent": "*",
     "typebox": "*"
   },
+  "pispark": {
+    "settings": {
+      "tavily-api-key": {
+        "type": "secret",
+        "label": "Tavily API key",
+        "help": "Search and reading run through Tavily.",
+        "required": true
+      }
+    }
+  },
   "pi": {
     "extensions": [
       "./index.ts"

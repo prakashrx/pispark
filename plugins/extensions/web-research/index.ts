@@ -31,9 +31,21 @@ function excerpt(value: string, bytes: number): string {
         .trimEnd() + "…";
 }
 
-export default function webResearch(pi: ExtensionAPI, key = process.env.TAVILY_API_KEY?.trim()): void {
-  if (!key) return;
-  const tavily = new Tavily(key);
+/** The Pi flag PiSpark fills from the agent's settings (`pispark.settings` in package.json). */
+const KEY_FLAG = "tavily-api-key";
+const NO_KEY = "Web research needs a Tavily API key. Add one in the agent's settings for web-research, then try again.";
+
+export default function webResearch(pi: ExtensionAPI, envKey = process.env.TAVILY_API_KEY?.trim()): void {
+  pi.registerFlag(KEY_FLAG, { type: "string", description: "Tavily API key" });
+  /** Read when a tool runs, so a key added while the session is open is used at once. */
+  const key = () => {
+    const flag = pi.getFlag(KEY_FLAG);
+    return (typeof flag === "string" && flag.trim()) || envKey || undefined;
+  };
+  const tavily = () => {
+    const k = key();
+    return k ? new Tavily(k) : undefined;
+  };
   let requests = 0;
   let remaining = MAX_EVIDENCE_BYTES;
   const requested = new Set<string>();
@@ -76,7 +88,9 @@ export default function webResearch(pi: ExtensionAPI, key = process.env.TAVILY_A
       const denied = reserve(id);
       if (denied) return result(denied);
       try {
-        const matches = await tavily.search(topic, signal);
+        const client = tavily();
+        if (!client) return result(NO_KEY);
+        const matches = await client.search(topic, signal);
         let text = "";
         let found = false;
         const urls = new Set<string>();
@@ -123,7 +137,9 @@ export default function webResearch(pi: ExtensionAPI, key = process.env.TAVILY_A
       const denied = reserve(id);
       if (denied) return result(denied);
       try {
-        const pages = await tavily.read(url, focus, signal);
+        const client = tavily();
+        if (!client) return result(NO_KEY);
+        const pages = await client.read(url, focus, signal);
         const page = pages[0];
         const source = webUrl(page?.url);
         const pageText = clean(page?.raw_content, true);
