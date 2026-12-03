@@ -523,19 +523,19 @@ export class SessionRuntime {
   }
   /**
    * A secret chosen in a conversation for an extension's setting: kept on the session's agent if it
-   * sets that one itself, else on Default, so every agent has it. Not part of the setup's
+   * sets that one itself, else in Settings, so every agent has it. Not part of the setup's
    * fingerprint, so no session is asked to reload for it.
    */
   private keepSecretSetting(metadata: SessionMetadata, extension: string, flag: string, secret: string) {
     const own = { agent: metadata.agent };
-    const target = this.agents.read(own).definition.extensionSettings?.[extension]?.[flag] !== undefined ? own : { agent: "default" };
-    const { definition, revision } = this.agents.read(target);
-    const extensionSettings = {
-      ...definition.extensionSettings,
-      [extension]: { ...definition.extensionSettings?.[extension], [flag]: secret },
-    };
     try {
-      this.agents.save(target, revision, { ...definition, extensionSettings });
+      const { definition, revision } = this.agents.read(own);
+      if (definition.extensionSettings?.[extension]?.[flag] === undefined) return this.agents.setExtensionValue(extension, flag, secret);
+      const extensionSettings = {
+        ...definition.extensionSettings,
+        [extension]: { ...definition.extensionSettings[extension], [flag]: secret },
+      };
+      this.agents.save(own, revision, { ...definition, extensionSettings });
     } catch (error) {
       this.host.logger.event("agent.save", { outcome: "failed", code: error instanceof Error ? error.message : "failed" }, "error");
     }

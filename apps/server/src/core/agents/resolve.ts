@@ -7,6 +7,7 @@ import type {
   LayerRef,
   AgentDefinition,
   ExtensionSettingValue,
+  ExtensionCatalogEntry,
   AgentSummary,
   AgentTarget,
   AgentView,
@@ -141,6 +142,9 @@ export function listAgents(store: AgentStore): AgentSummary[] {
   });
 }
 
+/** Where a value set in Settings › Extensions & MCP comes from, as an agent's page says it. */
+export const SETTINGS_LAYER: LayerRef = { id: "settings", name: "Settings" };
+
 const switchKey = (type: ItemType, name: string) => `${type}:${name}`;
 
 function fold(store: AgentStore, layers: Layer[]) {
@@ -150,6 +154,9 @@ function fold(store: AgentStore, layers: Layer[]) {
   const env = new Map<string, { value: string; setBy: LayerRef }>();
   /** Extension → setting → the value and the layer that set it; nearest layer wins per setting. */
   const extensionValues = new Map<string, Map<string, { value: ExtensionSettingValue; layer: LayerRef }>>();
+  // Settings › Extensions & MCP is the first layer: what every agent starts from.
+  for (const [extension, values] of Object.entries(store.extensionValues.all()))
+    extensionValues.set(extension, new Map(Object.entries(values).map(([name, value]) => [name, { value, layer: SETTINGS_LAYER }])));
   for (const layer of layers) {
     for (const [extension, values] of Object.entries(layer.definition.extensionSettings ?? {})) {
       const map = extensionValues.get(extension) ?? new Map();
@@ -440,4 +447,50 @@ export function checkCycles(store: AgentStore, target: AgentTarget, definition: 
     if (error instanceof AgentError && error.code === "missing-parent") return;
     throw error;
   }
+}
+
+/**
+ * The extensions that declare settings, across every agent, with the values they start from
+ * (Settings › Extensions & MCP): set there, or the extension's own default.
+ */
+export function extensionCatalog(store: AgentStore): ExtensionCatalogEntry[] {
+  const found = new Map<string, ExtensionCatalogEntry>();
+  const base = store.extensionValues.all();
+  const add = (item: LayerItem) => {
+    if (item.type !== "extensions" || item.unavailable || !item.location || found.has(item.name) || found.size >= 128) return;
+    const declared = declaredSettings(item.location);
+    if (!declared.length) return;
+    found.set(item.name, {
+      name: item.name,
+      ...(item.description ? { description: item.description } : {}),
+      settings: declared.map((setting) => {
+        const value = base[item.name]?.[setting.name];
+        if (value !== undefined && fits(setting, value)) return { ...setting, value, setBy: SETTINGS_LAYER };
+        return setting.default === undefined ? { ...setting } : { ...setting, value: setting.default };
+      }),
+    });
+  };
+  // What agents use, then what the libraries offer (PiSpark's own extensions among them).
+  for (const summary of store.list()) {
+    if (!summary.valid || found.size >= 128) continue;
+    let layers: Layer[];
+    try {
+      layers = resolveLayers(store, { agent: summary.id });
+    } catch {
+      continue;
+    }
+    for (const layer of layers) for (const item of store.items(layer.target, layer.definition)) add(item);
+  }
+  for (const item of store.libraryItems("extensions")) add(item);
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Sets (or, with null, clears) a value in Settings, checked against the extension's declaration. */
+export function setExtensionValue(store: AgentStore, extension: string, name: string, value: ExtensionSettingValue | null): void {
+  const setting = extensionCatalog(store)
+    .find((e) => e.name === extension)
+    ?.settings.find((s) => s.name === name);
+  if (!setting) throw new AgentError("not-found", 404);
+  if (value !== null && !fits(setting, value)) throw new AgentError("invalid-input");
+  store.setExtensionValue(extension, name, value ?? undefined);
 }

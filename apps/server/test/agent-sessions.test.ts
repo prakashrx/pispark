@@ -802,9 +802,9 @@ test("a required secret an extension doesn't have is asked for before its tool r
     f.runtime.answer(session.id, dialog.id, "SEARCH_API_KEY");
     await run;
     assert.match(sessionText(f.runtime, session.id), /KEY=sk-pasted/);
-    // Kept on Default, for every agent; no reload asked for.
-    const saved = JSON.parse(readFileSync(join(f.home, "agents", "default", "agent.json"), "utf8"));
-    assert.equal(saved.extensionSettings.search["api-key"], "SEARCH_API_KEY");
+    // Kept in Settings, for every agent; no reload asked for.
+    const saved = JSON.parse(readFileSync(join(f.home, "extension-settings.json"), "utf8"));
+    assert.equal(saved.values.search["api-key"], "SEARCH_API_KEY");
 
     // Another session, the secret gone: asked again; "Not now" lets the tool run without it, and isn't asked twice.
     f.runtime.secrets.remove("SEARCH_API_KEY");

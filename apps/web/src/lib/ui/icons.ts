@@ -8,6 +8,13 @@ export const icons = {
     { tag: "path", attrs: { d: "M14.5 4.5v15", "stroke-width": "1.6" } },
   ],
   /** Switch what the side panel shows: another of the session's views, or its Details. */
+  // Four tiles, one set apart: things added to PiSpark.
+  extensions: [
+    { tag: "rect", attrs: { x: "3.5", y: "3.5", width: "7", height: "7", rx: "1.5" } },
+    { tag: "rect", attrs: { x: "3.5", y: "13.5", width: "7", height: "7", rx: "1.5" } },
+    { tag: "rect", attrs: { x: "13.5", y: "13.5", width: "7", height: "7", rx: "1.5" } },
+    { tag: "rect", attrs: { x: "14", y: "3", width: "6", height: "6", rx: "1.5", transform: "rotate(45 17 6)" } },
+  ],
   views: [
     { tag: "rect", attrs: { x: "3.5", y: "8.5", width: "13", height: "11", rx: "2", "stroke-width": "1.6" } },
     {

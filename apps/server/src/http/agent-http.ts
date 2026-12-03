@@ -6,7 +6,7 @@ import { Type, type Static, type TProperties } from "typebox";
 import { ITEM_TYPES, type DiscoveredTool, type AgentTarget, type ItemTarget, type ResourceReference } from "../contract/agent-protocol.js";
 import type { AgentStore } from "../core/agents/store.js";
 import { AgentError, parseResource } from "../core/agents/format.js";
-import { checkCycles, listAgents, viewAgent } from "../core/agents/resolve.js";
+import { checkCycles, extensionCatalog, listAgents, setExtensionValue, viewAgent } from "../core/agents/resolve.js";
 import { RuntimeError } from "../core/runtime/errors.js";
 import { exact, shaped, type Same } from "./shape.js";
 
@@ -37,11 +37,17 @@ const OPERATIONS = {
   "file/read": operation({ target: itemTarget, path }),
   "file/write": operation({ target: itemTarget, path, expectedRevision: Type.Union([revision, Type.Null()]), text: Type.String() }),
   "file/delete": operation({ target, path, expectedRevision: revision }),
+  extensions: operation({}),
+  "extension/setting": operation({
+    extension: name,
+    name,
+    value: Type.Union([Type.String({ maxLength: 4096 }), Type.Number(), Type.Boolean(), Type.Null()]),
+  }),
 };
 
 /**
  * GET /api/agents, then POST /api/agents/{read,create,save,delete,resources,resource/select,
- * resource/promote,file/read,file/write,file/delete}. A target is `{ agent: id }` or
+ * resource/promote,file/read,file/write,file/delete,extensions,extension/setting}. A target is `{ agent: id }` or
  * `{ session: id }` (a session's own layer); file/read and file/write also take
  * `{ library: "shared" | "bundled" }`.
  */
@@ -69,6 +75,17 @@ export class AgentHttp {
               // Listing an agent's tools loads its extensions; a failure leaves the list as switched.
               const discovered = await this.tools?.(viewed).catch(() => undefined);
               result = viewAgent(this.store, viewed, discovered);
+              break;
+            }
+            case "extensions": {
+              OPERATIONS.extensions(value);
+              result = { extensions: extensionCatalog(this.store) };
+              break;
+            }
+            case "extension/setting": {
+              const i = OPERATIONS["extension/setting"](value);
+              setExtensionValue(this.store, i.extension, i.name, i.value);
+              result = { extensions: extensionCatalog(this.store) };
               break;
             }
             case "resources": {
