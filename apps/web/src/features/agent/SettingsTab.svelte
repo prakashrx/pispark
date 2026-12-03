@@ -1,10 +1,9 @@
 <script lang="ts">
   /**
-   * An agent's settings: what it builds on, its environment, its app home view, where it's stored, and deleting it.
+   * An agent's settings: what it builds on, its environment, where it's stored, and deleting it.
    * Each change saves at once.
    */
   import Icon from "../../lib/ui/Icon.svelte";
-  import Input from "../../lib/ui/Input.svelte";
   import Selector from "../../lib/ui/Selector.svelte";
   import ConfirmDialog from "../../lib/ui/ConfirmDialog.svelte";
   import EnvSection from "./EnvSection.svelte";
@@ -35,22 +34,6 @@
     void client.updateDefinition((d) => {
       const next: AgentDefinition = { ...d, base: (d.base ?? []).filter((p) => p !== parent) };
       if (!next.base?.length) delete next.base;
-      return next;
-    });
-  }
-  let home = $state("");
-  let savedHome: string | undefined;
-  $effect(() => {
-    const next = definition?.home ?? "";
-    if (next === savedHome) return;
-    savedHome = next;
-    home = next;
-  });
-  function setHome() {
-    const key = home.trim();
-    void client.updateDefinition((d) => {
-      const next: AgentDefinition = { ...d, home: key };
-      if (!key) delete next.home;
       return next;
     });
   }
@@ -86,34 +69,6 @@
     </div>
   </section>
   <EnvSection {page} />
-  {#if id !== "default"}
-    <section class="setting">
-      <div class="setting-text">
-        <h2 class="setting-title"><label for="home-view">App home view</label></h2>
-        <p class="setting-sub">
-          Open this view instead of a conversation, making the agent an app.{#if view.home && !definition?.home}{" "}Inherited: {view.home}.{/if}
-        </p>
-      </div>
-      <form
-        class="home"
-        onsubmit={(event) => {
-          event.preventDefault();
-          setHome();
-        }}
-      >
-        <Input id="home-view" label="Home view" placeholder="None" density="compact" maxlength={64} bind:value={home} disabled={readOnly} />
-        {#if !readOnly}<button
-            type="submit"
-            class="ui-button"
-            data-variant="secondary"
-            data-size="compact"
-            disabled={home.trim() === (definition?.home ?? "") || client.busy}
-          >
-            Save
-          </button>{/if}
-      </form>
-    </section>
-  {/if}
   <section class="setting">
     <div class="setting-text">
       <h2 class="setting-title">Stored in</h2>
@@ -197,12 +152,6 @@
     place-items: center;
     color: var(--muted-foreground);
   }
-  .home {
-    display: flex;
-    align-items: flex-end;
-    gap: 0.5rem;
-    width: 18rem;
-  }
   @container agent (max-width: 47.5rem) {
     .setting {
       flex-direction: column;
@@ -212,9 +161,6 @@
     }
     .chips {
       justify-content: flex-start;
-    }
-    .home {
-      width: 100%;
     }
   }
 </style>

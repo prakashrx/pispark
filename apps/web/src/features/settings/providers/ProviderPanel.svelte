@@ -1,13 +1,16 @@
 <script lang="ts">
   /**
-   * One provider's sign-in, models and saved sign-in, as shown in its dialog: Pi's own steps to sign
-   * in (or a note that the host sets it up), the models with the default choice, and Disconnect.
+   * One provider's sign-in, models and saved sign-in, as shown in its dialog. Not signed in: the one
+   * sign-in screen (a key goes to Secrets; a sign-in on the provider's page follows Pi's steps).
+   * Signed in: one quiet line saying how, with the key pill or "Sign in again".
    */
+  import { onDestroy } from "svelte";
   import Button from "../../../lib/ui/Button.svelte";
-  import ProviderConnection from "./ProviderConnection.svelte";
   import ProviderModels from "./ProviderModels.svelte";
   import SecretField from "../../secrets/SecretField.svelte";
+  import SignIn from "../../sign-in/SignIn.svelte";
   import { secretName } from "../../secrets/recognise";
+  import { AuthClient } from "../provider-client.svelte";
   import type { ProviderInfo } from "./types";
   let {
     provider,
@@ -31,48 +34,69 @@
     /** Choose (or with undefined, stop using) a secret for its API key. */
     onsecret: (name: string | undefined) => void;
   } = $props();
-  const takesKey = $derived(provider.methods.some((m) => m.type === "api_key"));
-  let attempt = $state(0);
+  const keyMethod = $derived(provider.methods.find((m) => m.type === "api_key"));
+  const oauth = $derived(provider.methods.some((m) => m.type === "oauth" && m.interactive));
+  // A sign-in on the provider's own page comes first when it has one (a subscription); a key is a link
+  // away. A key alone goes to Secrets; a key with more (an account, a region) follows Pi's questions.
+  const keyWay = $derived(keyMethod?.keyOnly ? ("key" as const) : keyMethod?.interactive ? ("steps" as const) : undefined);
+  const ways = $derived([...(oauth ? (["browser"] as const) : []), ...(keyWay ? [keyWay] : [])]);
+  const keyName = $derived(secretName(`${provider.name} API key`));
+  const signedIn = $derived(provider.configured && !provider.secretMissing && provider.health !== "expired");
+  let again = $state(false);
+  let auth = $state<AuthClient>();
+  function start(way: "browser" | "steps") {
+    auth?.dispose();
+    auth = new AuthClient(() => {
+      again = false;
+      onrefreshstatus();
+    });
+    void auth.start(provider.id, way === "browser" ? "oauth" : "api_key");
+  }
+  onDestroy(() => auth?.dispose());
   let confirming = $state(false);
-  const interactive = $derived(provider.methods.some((m) => m.interactive));
 </script>
 
 <div class="provider-panel">
   {#if provider.health === "expired"}<p class="inline-note" data-tone="warning" role="status">
-      The saved sign-in no longer works. Sign in again to use {provider.name}'s models.
+      ! The saved sign-in no longer works. Sign in again to use {provider.name}'s models.
     </p>{/if}
-  {#if takesKey}
-    <div class="from-secret">
-      <span class="text">
-        <span class="label">API key from Secrets</span>
-        <span class="hint">
-          {provider.secretMissing
-            ? `${provider.secret} isn't in your secrets: add it, or choose another.`
-            : provider.secret
-              ? "Used for every session; the key stays on this computer."
-              : "Pick a key you keep in Secrets, or paste one."}
+  {#if provider.secretMissing}<p class="inline-note" data-tone="warning" role="status">
+      ! {provider.secret} isn't in your Secrets any more. Paste the key again, or choose another.
+    </p>{/if}
+  {#if ways.length && (!signedIn || again)}
+    <SignIn
+      service={provider.name}
+      {ways}
+      {keyName}
+      flow={auth}
+      onkey={(name) => {
+        again = false;
+        onsecret(name);
+      }}
+      onbrowser={start}
+    />
+  {:else if signedIn}
+    <div class="signed">
+      {#if provider.source === "secret"}
+        <span class="text"><span class="label">API key</span><span class="hint">Used for every session; kept in your Secrets.</span></span>
+        <SecretField label={`${provider.name} API key`} value={provider.secret} suggested={keyName} disabled={busy} onpick={onsecret} />
+      {:else}
+        <span class="text">
+          <span class="label">{provider.source === "host" ? "Set up on this computer" : "Signed in"}</span>
+          <span class="hint">{provider.source === "host" ? "From the server's own configuration." : "Saved on this computer."}</span>
         </span>
-      </span>
-      <SecretField
-        label={`${provider.name} API key`}
-        value={provider.secret}
-        suggested={secretName(`${provider.name} API key`)}
-        disabled={busy}
-        onpick={onsecret}
-      />
+        {#if ways.length && provider.source !== "host"}<button type="button" class="link" onclick={() => (again = true)}>
+            Sign in again
+          </button>{/if}
+      {/if}
     </div>
-  {/if}
-  {#if provider.secret}
-    <!-- Its key comes from Secrets: no sign-in to show. -->
-  {:else if interactive}
-    {#key attempt}<ProviderConnection {provider} onreset={() => attempt++} onchange={onrefreshstatus} />{/key}
   {:else}
-    <p class="inline-note" data-tone="info">
-      {provider.configured ? "This provider is configured on the backend host." : "Set up this provider on the backend host."} Pi supplies no
-      interactive sign-in for it.
-    </p>
+    <p class="inline-note" data-tone="info">Set up this provider on the computer PiSpark runs on. Pi supplies no sign-in for it here.</p>
   {/if}
-  <ProviderModels {provider} {defaultModel} {busy} {error} onrefresh={onrefreshmodels} {ondefault} />
+  <!-- Models matter once it is signed in; until then the sign-in is the whole page. -->
+  {#if signedIn || !ways.length}
+    <ProviderModels {provider} {defaultModel} {busy} {error} onrefresh={onrefreshmodels} {ondefault} />
+  {/if}
   {#if provider.stored}
     <div class="danger-zone">
       {#if confirming}
@@ -115,32 +139,39 @@
     flex-direction: column;
     gap: 1.25rem;
   }
-  .from-secret {
+  .signed {
     display: flex;
     align-items: center;
     gap: 1rem;
     padding: 0.25rem 0;
   }
   @media (max-width: 640px) {
-    .from-secret {
+    .signed {
       flex-direction: column;
       align-items: flex-start;
       gap: 0.375rem;
     }
   }
-  .from-secret .text {
+  .signed .text {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
   }
-  .from-secret .label {
+  .signed .label {
     font-size: var(--text-sm);
     font-weight: 500;
   }
-  .from-secret .hint {
+  .signed .hint {
     font-size: var(--text-xs);
     color: var(--muted-foreground);
+  }
+  .link {
+    font-size: var(--text-sm);
+    color: var(--interactive-text);
+  }
+  .link:hover {
+    text-decoration: underline;
   }
   .danger-zone {
     display: flex;

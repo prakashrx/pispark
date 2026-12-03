@@ -61,7 +61,8 @@ if (!existsSync(join(home, "agents", "default", "agent.json"))) {
   await writeAgent(home, "bench", { name: "Preview bench", description: "Shows an app beside the conversation" });
   await addBenchExtension(home, "bench");
 }
-const settingsFixture = await localProviderSettings(join(home, "providers"));
+// Provider keys from Secrets read the same vault as Settings › Secrets.
+const settingsFixture = await localProviderSettings(join(home, "providers"), undefined, null, join(home, "secrets"));
 // The local auth provider is signed in and the default, so sessions can start without setup.
 await writeFile(settingsFixture.authPath, JSON.stringify({ "pispark-local-test": { type: "api_key", key: "test-key" } }));
 await settingsFixture.runtime.refresh({ allowNetwork: false });

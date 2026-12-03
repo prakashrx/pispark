@@ -139,6 +139,40 @@ export class ProviderSettings {
     if (this.refreshFailed) throw new ProviderError("provider-configuration");
     requireHealthyModels(this.runtime);
   }
+  /** Whether a provider's API-key sign-in asks for the key and nothing else, per provider. */
+  private readonly keyOnlyCache = new Map<string, Promise<boolean>>();
+  /**
+   * Whether a provider's API-key sign-in is just its key, so the key can come from Secrets: Pi's own
+   * sign-in is run once against a stand-in that answers the first question, a key, and refuses any
+   * other (an account, a region). Nothing is sent or saved; the answer is kept for the process.
+   */
+  private keyOnly(provider: { id: string; auth: { apiKey?: { login?: (interaction: never) => Promise<unknown> } } }): Promise<boolean> {
+    const login = provider.auth.apiKey?.login;
+    if (!login) return Promise.resolve(false);
+    let found = this.keyOnlyCache.get(provider.id);
+    if (!found) {
+      const probe = "pispark-probe-not-a-key";
+      let asked = 0;
+      const stop = new AbortController();
+      const interaction = {
+        signal: AbortSignal.any([stop.signal, AbortSignal.timeout(2000)]),
+        notify: () => {},
+        prompt: async (question: { type?: string }) => {
+          asked += 1;
+          if (asked > 1 || question.type !== "secret") {
+            stop.abort();
+            throw new Error("more than a key");
+          }
+          return probe;
+        },
+      };
+      found = (login(interaction as never) as Promise<{ type?: string; key?: string } | undefined>)
+        .then((result) => asked === 1 && result?.type === "api_key" && result.key === probe)
+        .catch(() => false);
+      this.keyOnlyCache.set(provider.id, found);
+    }
+    return found;
+  }
   private signal(milliseconds: number) {
     return AbortSignal.any([this.controller.signal, AbortSignal.timeout(milliseconds)]);
   }
@@ -157,52 +191,52 @@ export class ProviderSettings {
         .filter((provider) => !fromSecrets[provider] || readStoredCredential(provider, this.authPath) !== undefined),
     );
     const available = new Set(this.runtime.getAvailableSnapshot().map((m) => JSON.stringify([m.provider, m.id])));
-    const providers: ProviderInfo[] = this.runtime
-      .getProviders()
-      .slice(0, 128)
-      .map((p) => {
-        const status = this.runtime.getProviderAuthStatus(p.id);
-        return {
-          id: text(p.id, 128),
-          name: text(p.name),
-          methods: [
-            ...(p.auth.apiKey
-              ? [
-                  {
-                    type: "api_key" as const,
-                    label: text(p.auth.apiKey.name),
-                    interactive: !!p.auth.apiKey.login,
-                  },
-                ]
-              : []),
-            ...(p.auth.oauth
-              ? [
-                  {
-                    type: "oauth" as const,
-                    label: text(p.auth.oauth.loginLabel ?? p.auth.oauth.name),
-                    interactive: true,
-                  },
-                ]
-              : []),
-          ],
-          configured: stored.has(p.id) || status.configured,
-          stored: stored.has(p.id),
-          source: stored.has(p.id) ? "stored" : fromSecrets[p.id] ? "secret" : status.configured ? "host" : "none",
-          ...(this.keys?.value[p.id] ? { secret: this.keys.value[p.id] } : {}),
-          ...(this.keys?.value[p.id] && !fromSecrets[p.id] ? { secretMissing: true as const } : {}),
-          models: this.runtime
-            .getModels(p.id)
-            .slice(0, 4096)
-            .map((m) => ({
-              id: text(m.id),
-              name: text(m.name),
-              input: m.input.filter((i) => i === "text" || i === "image"),
-              reasoning: m.reasoning === true,
-              contextWindow: Number.isFinite(m.contextWindow) ? m.contextWindow : 0,
-              available: this.allowed(p.id) && available.has(JSON.stringify([p.id, m.id])),
-            })),
-        };
-      });
+    const all = this.runtime.getProviders().slice(0, 128);
+    const keyOnly = new Map(await Promise.all(all.map(async (p) => [p.id, await this.keyOnly(p)] as const)));
+    const providers: ProviderInfo[] = all.map((p) => {
+      const status = this.runtime.getProviderAuthStatus(p.id);
+      return {
+        id: text(p.id, 128),
+        name: text(p.name),
+        methods: [
+          ...(p.auth.apiKey
+            ? [
+                {
+                  type: "api_key" as const,
+                  label: text(p.auth.apiKey.name),
+                  interactive: !!p.auth.apiKey.login,
+                  ...(keyOnly.get(p.id) ? { keyOnly: true as const } : {}),
+                },
+              ]
+            : []),
+          ...(p.auth.oauth
+            ? [
+                {
+                  type: "oauth" as const,
+                  label: text(p.auth.oauth.loginLabel ?? p.auth.oauth.name),
+                  interactive: true,
+                },
+              ]
+            : []),
+        ],
+        configured: stored.has(p.id) || status.configured,
+        stored: stored.has(p.id),
+        source: stored.has(p.id) ? "stored" : fromSecrets[p.id] ? "secret" : status.configured ? "host" : "none",
+        ...(this.keys?.value[p.id] ? { secret: this.keys.value[p.id] } : {}),
+        ...(this.keys?.value[p.id] && !fromSecrets[p.id] ? { secretMissing: true as const } : {}),
+        models: this.runtime
+          .getModels(p.id)
+          .slice(0, 4096)
+          .map((m) => ({
+            id: text(m.id),
+            name: text(m.name),
+            input: m.input.filter((i) => i === "text" || i === "image"),
+            reasoning: m.reasoning === true,
+            contextWindow: Number.isFinite(m.contextWindow) ? m.contextWindow : 0,
+            available: this.allowed(p.id) && available.has(JSON.stringify([p.id, m.id])),
+          })),
+      };
+    });
     if (options.check) {
       const checked = await Promise.all(
         providers.map(async (p) => {

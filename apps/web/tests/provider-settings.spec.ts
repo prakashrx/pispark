@@ -4,8 +4,12 @@ import { test, expect } from "@playwright/test";
 
 const provider = "Local auth fixture";
 const id = "pispark-local-test";
+/** The secret a pasted Local auth fixture key is kept under. */
+const keyName = "LOCAL_AUTH_FIXTURE_API_KEY";
 test.beforeEach(async ({ request }) => {
   await request.post("/api/providers/logout", { data: { provider: id } });
+  await request.post("/api/providers/secret", { data: { provider: id, secret: null } });
+  await request.delete(`/api/secrets/${keyName}`);
   await request.post("/api/providers/default", { data: { model: null } });
 });
 test.afterEach(async ({ request, page }) => {
@@ -52,17 +56,18 @@ async function openLocal(page: import("@playwright/test").Page, by: "address" | 
   }
   await expect(yours(page)).toBeVisible();
 }
+/** Signs in with a key: pasted on the sign-in screen, kept in Secrets, never shown again. */
 async function login(page: import("@playwright/test").Page) {
   await expand(page);
   const dialog = signIn(page);
-  await dialog.getByRole("button", { name: /Local test key/ }).click();
-  const secret = dialog.getByLabel("Test key", { exact: true });
-  await expect(secret).toBeEditable();
-  await expect(secret).toHaveAttribute("type", "password");
-  await secret.fill("TEST-ONLY-NOT-REAL");
-  await secret.press("Enter");
-  await expect(dialog.getByRole("status")).toContainText("Sign-in saved");
-  await expect(dialog).not.toContainText("TEST-ONLY-NOT-REAL");
+  await dialog.getByRole("button", { name: "Use an API key instead" }).click();
+  const paste = dialog.getByRole("textbox", { name: `${provider} API key` });
+  await expect(paste).toBeFocused();
+  await expect(paste).toHaveAttribute("type", "password");
+  await paste.fill("TEST-ONLY-NOT-REAL");
+  await paste.press("Enter");
+  await expect(page.getByRole("dialog").getByText(keyName)).toBeVisible();
+  await expect(page.getByRole("dialog")).not.toContainText("TEST-ONLY-NOT-REAL");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(summary(page)).toBeVisible();
@@ -157,13 +162,9 @@ test("ProvidersPage: real native key persistence, shared Ask model, durable defa
   await page.reload();
   await expect(page.getByText("Second local model · Local auth fixture", { exact: true })).toBeVisible();
   await expand(page);
-  await page.getByRole("button", { name: `Disconnect ${provider}`, exact: true }).click();
-  await page
-    .getByRole("button", {
-      name: `Confirm disconnect ${provider}`,
-      exact: true,
-    })
-    .click();
+  // Stop using the key: the provider has none, and its saved default is kept but unavailable.
+  await page.getByRole("button", { name: `${provider} API key: ${keyName}` }).click();
+  await page.getByRole("button", { name: "Remove from this setting" }).click();
   await expect(page.getByText(/Second local model is unavailable; the saved choice is kept/)).toBeVisible();
   expect((await (await request.get(`/api/sessions/${a}`)).json()).model.id).toBe("deterministic");
   // Browser storage holds nothing of the session: the address says which one is open.
@@ -171,37 +172,25 @@ test("ProvidersPage: real native key persistence, shared Ask model, durable defa
   expect(external).toEqual([]);
 });
 
-test("ProviderConnection: native OAuth variants, safe links, Tab summary regression, Escape/cancel and return focus", async ({ page }) => {
+test("Sign-in: a provider's own steps, safe links, blank answers, a choice, Escape and return focus", async ({ page }) => {
   await openLocal(page);
   const trigger = add(page);
   await expand(page);
   const dialog = signIn(page);
-  await dialog.getByRole("button", { name: /Local test OAuth/ }).click();
-  await expect(dialog.getByLabel("Local project", { exact: true })).toBeFocused();
-  await expect(dialog.getByText("LOCAL-CODE", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: `Continue with ${provider} ↗` }).click();
+  // A device code shows as its characters, with one button that copies it and opens the page.
+  await expect(dialog.getByLabel("Code LOCAL-CODE")).toBeVisible();
   for (const link of await dialog.getByRole("link").all()) {
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(await link.getAttribute("href")).toMatch(/^https:/);
   }
-  // Native text prompts may intentionally accept blank (e.g. Copilot github.com).
-  await expect(dialog.getByRole("button", { name: "Continue" })).toBeEnabled();
-  await dialog.getByRole("button", { name: "Continue" }).click();
-  await dialog.getByLabel("Local region", { exact: true }).selectOption("local");
-  await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(dialog.getByLabel("Local manual code", { exact: true })).toBeFocused();
-  let reached = false;
-  for (let i = 0; i < 12; i++) {
-    await page.keyboard.press("Tab");
-    if (await dialog.locator("summary").evaluate((el) => el === document.activeElement)) {
-      reached = true;
-      break;
-    }
-  }
-  expect(reached).toBe(true);
+  // A question may be answered blank (Copilot's "blank for github.com").
+  await expect(dialog.getByLabel("Local project", { exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(dialog.locator("details")).toHaveAttribute("open", "");
-  await page.keyboard.press("Tab");
-  expect(await page.evaluate(() => document.activeElement?.closest(".provider-panel") !== null)).toBe(true);
+  const region = dialog.getByRole("group", { name: "Local region" });
+  await expect(region.getByRole("button", { name: "Local" })).toBeFocused();
+  await region.getByRole("button", { name: "Local" }).click();
+  await expect(dialog.getByLabel("Local manual code", { exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
@@ -227,9 +216,7 @@ for (const width of [1920, 3840, 390])
     });
     await expand(page, "Anthropic");
     await expect(signIn(page, "Anthropic")).toBeVisible();
-    await signIn(page, "Anthropic")
-      .getByRole("button", { name: /API key/ })
-      .click();
+    await signIn(page, "Anthropic").getByRole("button", { name: "Continue with Anthropic ↗" }).click();
     await expect(signIn(page, "Anthropic").getByRole("alert")).toContainText("security-patched Node");
     await page.screenshot({
       path: info.outputPath(`gate-dialog-${width}.png`),
@@ -263,7 +250,7 @@ test("ProvidersPage: unavailable catalog retry and delayed dialog start cannot l
   });
   await expand(page);
   await signIn(page)
-    .getByRole("button", { name: /Local test key/ })
+    .getByRole("button", { name: `Continue with ${provider} ↗` })
     .click();
   const cancelled = page.waitForResponse((response) => response.url().endsWith("/api/providers/auth/cancel"));
   await page.keyboard.press("Escape");
@@ -273,32 +260,23 @@ test("ProvidersPage: unavailable catalog retry and delayed dialog start cannot l
   await login(page); // Native provider lock must have been released by cancellation of the late response.
 });
 
-test("AuthPrompt: blank secret/text/manual responses preserve native validation with keyboard on mobile", async ({ page }, info) => {
+test("Sign-in on a phone: blank answers are accepted by keyboard and the sign-in saves", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openLocal(page);
   await expand(page);
-  let dialog = signIn(page);
-  await dialog.getByRole("button", { name: /Local test key/ }).click();
-  await expect(dialog.getByLabel("Test key", { exact: true })).toBeFocused();
-  await expect(dialog.getByRole("button", { name: "Continue" })).toBeEnabled();
-  await page.screenshot({ path: info.outputPath("blank-secret-390.png") });
-  await page.keyboard.press("Enter");
-  await expect(dialog.getByRole("status")).toContainText("Sign-in saved");
-  await page.keyboard.press("Escape");
-  await expand(page);
-  dialog = signIn(page);
-  await dialog.getByRole("button", { name: /Local test OAuth/ }).click();
+  const dialog = signIn(page);
+  await dialog.getByRole("button", { name: `Continue with ${provider} ↗` }).click();
   await expect(dialog.getByLabel("Local project", { exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(dialog.getByRole("button", { name: "Continue" })).toBeDisabled();
-  await dialog.getByLabel("Local region", { exact: true }).selectOption("local");
-  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByRole("group", { name: "Local region" }).getByRole("button", { name: "Local" }).click();
   await expect(dialog.getByLabel("Local manual code", { exact: true })).toBeFocused();
   await page.screenshot({ path: info.outputPath("blank-manual-390.png") });
   await page.keyboard.press("Enter");
-  await expect(dialog.getByRole("status")).toContainText("Sign-in saved");
+  await expect(page.getByRole("dialog")).toContainText("Signed in");
+  await expect(summary(page)).toBeVisible();
+  // Focus goes back to what opened the dialog.
   await page.keyboard.press("Escape");
-  await expect(summary(page)).toBeFocused();
+  await expect(add(page)).toBeFocused();
 });
 
 test("shared model radios preserve native keyboard grouping, disabled options, default save errors and focus return", async ({

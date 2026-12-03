@@ -14,7 +14,11 @@ export interface CatalogModel {
 export interface ProviderInfo {
   id: string;
   name: string;
-  methods: { type: "api_key" | "oauth"; label: string; interactive: boolean }[];
+  /**
+   * How it signs in. `keyOnly`: its API-key sign-in asks for the key and nothing else, so the key
+   * is kept in Secrets; otherwise Pi's own steps run (a key with an account or region, say).
+   */
+  methods: { type: "api_key" | "oauth"; label: string; interactive: boolean; keyOnly?: true }[];
   models: CatalogModel[];
   configured: boolean;
   stored: boolean;
