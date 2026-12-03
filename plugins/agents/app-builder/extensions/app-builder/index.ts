@@ -33,10 +33,10 @@ interface Api {
   app(agent: string): Promise<Standing>;
   startSession(fields: { brief: string; title?: string; agent?: string; folder?: string; collect?: boolean }): Promise<Answer>;
   wait(fields: { ids?: string[]; seconds?: number }, signal?: AbortSignal): Promise<Answer>;
+  /** Where this PiSpark is: the address the person opens it at. */
+  place: { address: string };
 }
 
-/** Where an app shows at its own address, on this PiSpark: the server listens where `PORT` says. */
-const address = (app: string) => `http://127.0.0.1:${process.env.PORT ?? "3000"}/#/app/${app}`;
 const said = (text: string) => ({ content: [{ type: "text" as const, text }], details: undefined });
 /** An app's files settle before the view reads them again. */
 const QUIET_MS = 400;
@@ -45,6 +45,8 @@ const RUN_SECONDS = 300;
 export default function appBuilder(pi: ExtensionAPI) {
   let host: Api | undefined;
   pi.events.emit("pispark:api", (api: Api) => (host = api));
+  /** Where an app shows at its own address, on this PiSpark (the address it says it is at). */
+  const address = (app: string) => `${host?.place.address || "http://127.0.0.1:3000"}/#/app/${app}`;
   /** The app this session builds; none when it works anywhere else. */
   let at: Places | undefined;
   let watching: FSWatcher[] = [];

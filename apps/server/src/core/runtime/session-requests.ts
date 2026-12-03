@@ -62,7 +62,14 @@ export class SessionRequests {
         API_CHANNEL,
         (take) =>
           typeof take === "function" &&
-          take({ ...verbs(bus), keys: keys(bus), app: app(bus), log: log(bus), signal: closing.signal } satisfies Api),
+          take({
+            ...verbs(bus),
+            keys: keys(bus),
+            app: app(bus),
+            log: log(bus),
+            signal: closing.signal,
+            place: this.host.place?.() ?? { address: "", home: "" },
+          } satisfies Api),
       ),
       bus.on(LOG_CHANNEL, (message) => this.log(message)),
       bus.on(KEYS_CHANNEL, (message) => this.keys(message)),
