@@ -579,6 +579,10 @@ test("ProviderSettings: a provider's API key from Secrets is given to Pi in memo
   const before = await readFile(f.authPath, "utf8").catch(() => "");
   await assert.rejects(f.settings.setSecretKey(id, "bad name"), /auth-invalid/);
 
+  // Its API-key sign-in is just the key, so the key can come from Secrets; probing it saved nothing.
+  const probed = (await f.settings.catalog()).providers.find((p) => p.id === id)!;
+  assert.deepEqual(probed.methods.find((m) => m.type === "api_key")?.keyOnly, true);
+  assert.equal(await readFile(f.authPath, "utf8").catch(() => ""), before);
   // Chosen before the secret exists: the provider says so and has no models.
   await f.settings.setSecretKey(id, "LOCAL_KEY");
   let info = (await f.settings.catalog()).providers.find((p) => p.id === id)!;

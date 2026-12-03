@@ -122,7 +122,13 @@ export class AuthProviderControl extends LocalProviderControl {
     };
   };
 }
-export async function localProviderSettings(root: string, control = new AuthProviderControl(), modelsPath: string | null = null) {
+/** `secretsDir`: the vault a PiSpark home keeps (`<home>/secrets`); by default the one of a home at `<root>/pispark`. */
+export async function localProviderSettings(
+  root: string,
+  control = new AuthProviderControl(),
+  modelsPath: string | null = null,
+  secretsDir = join(root, "pispark", "secrets"),
+) {
   await mkdir(root, { recursive: true });
   const stores = await providerStores(root);
   const defaults = new ModelDefaults(root);
@@ -130,7 +136,7 @@ export async function localProviderSettings(root: string, control = new AuthProv
   const keys = new SecretKeys(root);
   await keys.load();
   // The same vault a SessionRuntime with home `<root>/pispark` reads.
-  const secrets = new Secrets(join(root, "pispark", "secrets"), {});
+  const secrets = new Secrets(secretsDir, {});
   const allowed = (id: string) => id === "pispark-local-test";
   const runtime = await nativeModelRuntime({ ...stores, modelsPath });
   runtime.registerNativeProvider(control.native());

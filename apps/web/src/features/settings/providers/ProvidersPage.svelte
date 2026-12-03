@@ -157,7 +157,6 @@
   <Modal label="Add a provider" title="Add a provider" size="wide" onclose={closeAdding}>
     {#if chosen}
       <button type="button" class="back" onclick={() => (adding = true)}><Icon name="back" class="h-4 w-4" />All providers</button>
-      <p class="choose-title">Sign in to {chosen.name}</p>
       {@render panel(chosen)}
     {:else}
       <div class="search">
@@ -264,8 +263,5 @@
     color: var(--interactive-text);
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-  .choose-title {
-    font-weight: 600;
   }
 </style>

@@ -17,7 +17,7 @@
     onsaved,
   }: {
     client: SecretsClient;
-    /** What this box is for: the name and service to use when the paste isn't recognised. */
+    /** What this box is for: the name and service the key is kept under (recognition is used only without it). */
     expect?: { service?: string; name: string };
     placeholder?: string;
     autofocus?: boolean;
@@ -32,7 +32,8 @@
   let error = $state("");
   let input: HTMLInputElement | undefined = $state();
   let nameInput: HTMLInputElement | undefined = $state();
-  const shape = $derived(value ? (recognise(value) ?? expect) : undefined);
+  // What the box is for names the key; recognising the paste is for a box that isn't for anything in particular.
+  const shape = $derived(value ? (expect ?? recognise(value)) : undefined);
   const name = $derived(secretName(typed ?? shape?.name ?? ""));
   const ok = $derived(!!value.trim() && /^[A-Z][A-Z0-9_]{0,63}$/.test(name) && !busy);
   $effect(() => {
