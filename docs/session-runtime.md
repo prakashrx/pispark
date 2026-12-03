@@ -16,23 +16,23 @@ Every session gets a separate `ModelRuntime`, `SettingsManager`, `ResourceLoader
 
 ## Runtime API
 
-| Method | Meaning |
-| --- | --- |
-| `create({ folder, model?, agent? })` | Load a new session (above the backstop an idle session unloads first), check the absolute folder exists, resolve the agent (Default when omitted), choose the model, initialize/bind native extensions, return the session document. Unknown request fields are rejected. |
-| `ensure(id)` | Load a session that is not loaded, or wait for one that is loading; the HTTP layer calls it before every `start`. |
-| `open(id)` | Reopen a known session's native history (or an empty session) with its agent resolved now. Never accepts a session-file path. Never prompts/replays tools. |
-| `reload(id, model?)` | Stop the session and open it again from its transcript, so agent changes apply; with a model, the session runs that one from now on. While it works, the reload [waits until it is free](#setup-changes). |
-| `configure(id, {model?, thinking?})` | Another model or thinking level from the next reply on, through Pi's `setModel` and `setThinkingLevel`. While the session works, the change [waits until it is free](#setup-changes). |
-| `list()` | Stored metadata summaries, including empty/unloaded sessions, interrupted status and `lastActivity`. |
-| `session(id)` | The session document: status, model, queue, safe error and what extensions show; no history. |
-| `items(id, {before?, after?, limit?})` / `image(id, itemId, part)` / `text(id, itemId, part, offset)` | Finalized items on Pi's active branch read straight from the session, bounded by count and bytes; an image's bytes; a chunk of a clipped text part. Pi's entry ids are the cursors. |
-| `liveDoc(id)` | The live document: the session document, the items not yet saved (including the message being written) and what running tools reported. |
-| `observeLive(id)` | A per-connection live view (the document of unpersisted items and session state, diffed into operations on each tick) plus the invalidation iterator that says when to ask it. |
-| `start(id, text)` | Send a prompt to an idle session; returns `{ completion }`, which resolves to completed/cancelled/failed, not just acceptance. If a run slot is free the run starts now (the active marker is saved before execution); otherwise the session is `queued` and the prompt is saved in `session.json` until a slot frees. |
-| `queue(id, text, 'steer' or 'follow-up')` | Native queued-input hooks/semantics; resolves queued/handled or rejects busy when cancelled/superseded. Only while running, one input admission in flight. |
-| `cancel(id)` | A queued prompt leaves the queue. A run: prevent new inputs, clear both queues, abort/drain, clear again after outstanding input hooks. Cooperative; cannot undo tool effects. |
-| `stop(id)` | Stop admissions, abort/drain, await native `session_shutdown`, flush settings, dispose, release owner. History remains. |
-| `shutdown()` | Stop new sessions/inputs and drain all live sessions, including pending initialization. |
+| Method                                                                                                | Meaning                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create({ folder, model?, agent? })`                                                                  | Load a new session (above the backstop an idle session unloads first), check the absolute folder exists, resolve the agent (Default when omitted), choose the model, initialize/bind native extensions, return the session document. Unknown request fields are rejected.                                              |
+| `ensure(id)`                                                                                          | Load a session that is not loaded, or wait for one that is loading; the HTTP layer calls it before every `start`.                                                                                                                                                                                                      |
+| `open(id)`                                                                                            | Reopen a known session's native history (or an empty session) with its agent resolved now. Never accepts a session-file path. Never prompts/replays tools.                                                                                                                                                             |
+| `reload(id, model?)`                                                                                  | Stop the session and open it again from its transcript, so agent changes apply; with a model, the session runs that one from now on. While it works, the reload [waits until it is free](#setup-changes).                                                                                                              |
+| `configure(id, {model?, thinking?})`                                                                  | Another model or thinking level from the next reply on, through Pi's `setModel` and `setThinkingLevel`. While the session works, the change [waits until it is free](#setup-changes).                                                                                                                                  |
+| `list()`                                                                                              | Stored metadata summaries, including empty/unloaded sessions, interrupted status and `lastActivity`.                                                                                                                                                                                                                   |
+| `session(id)`                                                                                         | The session document: status, model, queue, safe error and what extensions show; no history.                                                                                                                                                                                                                           |
+| `items(id, {before?, after?, limit?})` / `image(id, itemId, part)` / `text(id, itemId, part, offset)` | Finalized items on Pi's active branch read straight from the session, bounded by count and bytes; an image's bytes; a chunk of a clipped text part. Pi's entry ids are the cursors.                                                                                                                                    |
+| `liveDoc(id)`                                                                                         | The live document: the session document, the items not yet saved (including the message being written) and what running tools reported.                                                                                                                                                                                |
+| `observeLive(id)`                                                                                     | A per-connection live view (the document of unpersisted items and session state, diffed into operations on each tick) plus the invalidation iterator that says when to ask it.                                                                                                                                         |
+| `start(id, text)`                                                                                     | Send a prompt to an idle session; returns `{ completion }`, which resolves to completed/cancelled/failed, not just acceptance. If a run slot is free the run starts now (the active marker is saved before execution); otherwise the session is `queued` and the prompt is saved in `session.json` until a slot frees. |
+| `queue(id, text, 'steer' or 'follow-up')`                                                             | Native queued-input hooks/semantics; resolves queued/handled or rejects busy when cancelled/superseded. Only while running, one input admission in flight.                                                                                                                                                             |
+| `cancel(id)`                                                                                          | A queued prompt leaves the queue. A run: prevent new inputs, clear both queues, abort/drain, clear again after outstanding input hooks. Cooperative; cannot undo tool effects.                                                                                                                                         |
+| `stop(id)`                                                                                            | Stop admissions, abort/drain, await native `session_shutdown`, flush settings, dispose, release owner. History remains.                                                                                                                                                                                                |
+| `shutdown()`                                                                                          | Stop new sessions/inputs and drain all live sessions, including pending initialization.                                                                                                                                                                                                                                |
 
 Steer and follow-up input belongs to the run it was sent to (see adaptation 3 below). Extension-originated inputs are not host RPC admissions.
 
@@ -111,18 +111,18 @@ A turn can run until it finishes, is stopped, or fails. Transport, setup, shutdo
 
 A session says ten things to PiSpark about what it started, one per word of the language (ask, tell, wait, look, stop, raise, note). A **child** is anything the session started, of any kind: a session, a process, a schedule. Every verb but a start works on any child.
 
-| Verb | Tool | What it does |
-|---|---|---|
-| `start_session` | `pispark_start_session` | Ask: hands work to a new [child session](#child-sessions). `brief`, optional `title`, `agent`, `folder`, `model`, `keep`. |
+| Verb            | Tool                    | What it does                                                                                                                              |
+| --------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `start_session` | `pispark_start_session` | Ask: hands work to a new [child session](#child-sessions). `brief`, optional `title`, `agent`, `folder`, `model`, `keep`.                 |
 | `start_process` | `pispark_start_process` | Ask: runs a command in the background ([processes](#processes)). `command`, optional `title`, `folder`, `stop_after_seconds`, `raise_on`. |
-| `schedule` | `pispark_schedule` | Ask, with a time: a [schedule](#schedules). `prompt`, one of `cron`, `in_minutes`, `at`, optional `run`. The person is asked first. |
-| `send` | `pispark_send` | Tell: `text` to a session, or a new `raise_on` for a process. `id`, optional `when` (`now` or `after`). |
-| `wait` | `pispark_wait` | Waits for children and takes their answers. Optional `ids`, `for` (`all` or `any`), `until`, `seconds`. |
-| `look` | `pispark_look` | Looks without disturbing: everything the session started, or one child (`id`, optional `find`). |
-| `stop` | `pispark_stop` | Stops a child: `id`. A session that was kept and is at rest is put away. |
-| `raise` | `pispark_raise` | Up, to whoever asked: "I need you". `text`. |
-| `note` | `pispark_note` | Up, to whoever asked: a line that never interrupts. `text`. |
-| `self` | `pispark_self` | The calling session itself: `action` `inspect` or `reload` ([setup changes](#setup-changes)). |
+| `schedule`      | `pispark_schedule`      | Ask, with a time: a [schedule](#schedules). `prompt`, one of `cron`, `in_minutes`, `at`, optional `run`. The person is asked first.       |
+| `send`          | `pispark_send`          | Tell: `text` to a session, or a new `raise_on` for a process. `id`, optional `when` (`now` or `after`).                                   |
+| `wait`          | `pispark_wait`          | Waits for children and takes their answers. Optional `ids`, `for` (`all` or `any`), `until`, `seconds`.                                   |
+| `look`          | `pispark_look`          | Looks without disturbing: everything the session started, or one child (`id`, optional `find`).                                           |
+| `stop`          | `pispark_stop`          | Stops a child: `id`. A session that was kept and is at rest is put away.                                                                  |
+| `raise`         | `pispark_raise`         | Up, to whoever asked: "I need you". `text`.                                                                                               |
+| `note`          | `pispark_note`          | Up, to whoever asked: a line that never interrupts. `text`.                                                                               |
+| `self`          | `pispark_self`          | The calling session itself: `action` `inspect` or `reload` ([setup changes](#setup-changes)).                                             |
 
 - **One contract, two callers:** a verb travels on the session's own Pi event bus as `pispark:verb {request: {verb, …fields}, reply, signal?}`, with the fields named as the tool's parameters (`contract/verbs.ts`). The built-in tools send exactly these: a tool is a schema and one call. An extension in the session may send the same, with the same rights: only what its own session started. `verbs(pi.events)` in `contract/verbs.ts` gives the ten as functions named after the tools (`startSession`, `wait`, …), and an extension gets them by asking on its bus: `pi.events.emit("pispark:api", (api) => …)` ([extensions](extensions.md#sessions-and-processes-from-code)). An answer carries `data` for code where it carries `text` for an agent. Outside PiSpark nothing answers, and a call says so.
 - **Checked once:** every request is checked the same way whoever sent it (`runtime/verbs.ts`). One that is not well formed is answered with why, not ignored.
@@ -216,16 +216,17 @@ Extensions get Pi's `rpc` mode with a real UI context; see [extensions](extensio
 ## Built-in PiSpark session integration
 
 **What every session is told.** Whatever its agent, the built-in extension adds a short paragraph to the system prompt (`pisparkContext` in `core/extensions/pispark.ts`):
+
 - it runs in PiSpark, a web workspace that the person often reads on a phone;
 - files made for the person go in the session's `files/` folder, with the path given, and project changes stay in the project;
 - the data folder's path;
 - which built-in skills say more.
 
 **PiSpark's own skills.** `apps/server/skills/pispark` covers presenting work and PiSpark's tools; `apps/server/skills/pispark-extensions` covers extensions with their own web components, where they live and how they load. They come in Pi's own skill format and are given to every session before the agent's own (`BUILT_IN_SKILLS`). Pi lists them by name and description, and the agent reads one when it is relevant. They are part of the system:
+
 - the agent editor doesn't list them;
 - an agent's switches don't turn them off;
 - a release ships them beside the server's build.
-
 
 Every created/reopened hosted session, with or without an agent, loads `src/core/extensions/pispark.ts` first through the existing explicit native module loader (source `.ts`, compiled `.js`). It is an ordinary Pi extension, not an agent resource, title-only framework or terminal installation. An agent extension that registers a tool of the same name as one of this extension's (`pispark_set_title` and the ten `pispark_…` verb tools) fails session setup instead of silently shadowing it.
 

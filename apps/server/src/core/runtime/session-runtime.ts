@@ -232,6 +232,7 @@ export class SessionRuntime {
       holds: (session) => this.live.get(session.id) === session,
       setup: (metadata) => resolveSetup(this.agents, this.target(metadata)),
       secret: (name) => this.secrets.field(name),
+      keepSecretSetting: (metadata, extension, flag, secret) => this.keepSecretSetting(metadata, extension, flag, secret),
       model: (metadata, setup) => this.model(metadata, setup),
       summary: (session) => this.summary(session.metadata, session),
       released: (session) => {
@@ -509,6 +510,25 @@ export class SessionRuntime {
       // Only while its agent is an app: an agent that stopped being one has ordinary sessions.
       ...(metadata.app && known?.home ? { app: true as const, ...(metadata.badge ? { badge: metadata.badge } : {}) } : {}),
     };
+  }
+  /**
+   * A secret chosen in a conversation for an extension's setting: kept on the session's agent if it
+   * sets that one itself, else on Default, so every agent has it. Not part of the setup's
+   * fingerprint, so no session is asked to reload for it.
+   */
+  private keepSecretSetting(metadata: SessionMetadata, extension: string, flag: string, secret: string) {
+    const own = { agent: metadata.agent };
+    const target = this.agents.read(own).definition.extensionSettings?.[extension]?.[flag] !== undefined ? own : { agent: "default" };
+    const { definition, revision } = this.agents.read(target);
+    const extensionSettings = {
+      ...definition.extensionSettings,
+      [extension]: { ...definition.extensionSettings?.[extension], [flag]: secret },
+    };
+    try {
+      this.agents.save(target, revision, { ...definition, extensionSettings });
+    } catch (error) {
+      this.host.logger.event("agent.save", { outcome: "failed", code: error instanceof Error ? error.message : "failed" }, "error");
+    }
   }
   private target(metadata: SessionMetadata): AgentTarget {
     return targetOf(this.agents, metadata);

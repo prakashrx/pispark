@@ -6,10 +6,10 @@ How a change becomes a version people install: what merging to main does, how a 
 
 `package.json` holds the version being built toward, such as `0.7.0`. There are two channels:
 
-| Channel | What it is | Version | Published when |
-| --- | --- | --- | --- |
-| Latest | Every change merged to main | `0.7.0-main.52` (the version, then the build number) | A push to main passes CI |
-| Stable | A release you chose to make | `0.7.0` | The tag `v0.7.0` is pushed |
+| Channel | What it is                  | Version                                              | Published when             |
+| ------- | --------------------------- | ---------------------------------------------------- | -------------------------- |
+| Latest  | Every change merged to main | `0.7.0-main.52` (the version, then the build number) | A push to main passes CI   |
+| Stable  | A release you chose to make | `0.7.0`                                              | The tag `v0.7.0` is pushed |
 
 An install follows one channel ([install](install.md)): Stable sees only Stable releases, Latest sees both and takes the newest.
 

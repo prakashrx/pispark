@@ -156,6 +156,8 @@ export interface SessionHost {
   setup(metadata: SessionMetadata): Setup;
   /** A secret's value, for an extension setting that points to it. */
   secret?(name: string): string | undefined;
+  /** The person chose a secret for an extension's setting in the conversation: keep it for the agent. */
+  keepSecretSetting?(metadata: SessionMetadata, extension: string, flag: string, secret: string): void;
   /** The model the session runs: a provider's (chosen as Ask, agent and defaults say) or the tests' fixed one. */
   model(metadata: SessionMetadata, setup: Setup): Promise<{ managed?: ModelSelection; fixed?: { provider: Provider; id: string } }>;
   /** The session as the list shows it. */
@@ -712,6 +714,26 @@ export class Session {
       },
       host: {
         secret: (name) => host.secret?.(name),
+        secretSettings: () => {
+          try {
+            return host.setup(metadata).secretSettings ?? [];
+          } catch {
+            return setup.secretSettings ?? [];
+          }
+        },
+        askSecret: async (setting) => {
+          const ui = this.ui;
+          if (!ui) return undefined;
+          const suggested =
+            setting.label
+              .toUpperCase()
+              .replace(/[^A-Z0-9]+/g, "_")
+              .replace(/^_+|_+$/g, "")
+              .replace(/^[^A-Z]+/, "") || "SECRET";
+          const chosen = await ui.askSecret({ extension: setting.extension, setting: setting.flag, label: setting.label, suggested });
+          if (chosen) host.keepSecretSetting?.(metadata, setting.extension, setting.flag, chosen);
+          return chosen;
+        },
         modelSelected: () => {
           const model = this.pi?.model;
           if (!model || this.configuringModel) return;

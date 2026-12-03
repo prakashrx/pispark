@@ -52,6 +52,12 @@ export interface Setup {
   extensionPaths: string[];
   /** Pi flag values from the extensions' declared settings; a secret's holds the secret's name, resolved at session start. */
   flags?: { name: string; value: string | boolean; secret?: true }[];
+  /**
+   * Its extensions' secret settings: which flag, the secret it points to (if any) and whether the
+   * extension needs it. Read when one of the extension's tools runs, so a secret chosen while a
+   * session is open is used at once; for that reason they are not part of the fingerprint.
+   */
+  secretSettings?: { extension: string; flag: string; label: string; required: boolean; secret?: string }[];
   /** Environment variables for its shell commands, nearest layer first per name. */
   env?: Record<string, string>;
   /** The same, with the layer that set each: for the agent page. */
@@ -288,9 +294,20 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
   });
   const skillDirs = [...of("skills").map((e) => e.item.location!), ...of("extensions").flatMap((e) => e.item.companions ?? [])];
   const extensionPaths = of("extensions").map((e) => e.item.location!);
+  const secretSettings = of("extensions").flatMap((e) =>
+    (e.resolved.settings ?? [])
+      .filter((s) => s.type === "secret")
+      .map((s) => ({
+        extension: e.item.name,
+        flag: s.name,
+        label: s.label ?? s.name,
+        required: s.required === true,
+        ...(typeof s.value === "string" ? { secret: s.value } : {}),
+      })),
+  );
   const flags = of("extensions").flatMap((e) =>
     (e.resolved.settings ?? [])
-      .filter((s) => s.value !== undefined)
+      .filter((s) => s.value !== undefined && s.type !== "secret")
       .map((s) => ({ name: s.name, value: flagValue(s.value!), ...(s.type === "secret" ? { secret: true as const } : {}) })),
   );
   const mcpServers = Object.fromEntries(of("mcp").map((e) => [e.item.name, e.item.config!]));
@@ -331,6 +348,7 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
     prompts,
     extensionPaths,
     flags,
+    secretSettings,
     env,
     envSources: [...envSet].map(([name, v]) => ({ name, ...v })),
     mcpServers,

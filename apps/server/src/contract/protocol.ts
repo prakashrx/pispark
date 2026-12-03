@@ -238,6 +238,12 @@ export type ExtensionDialog = {
   | { kind: "confirm"; message: string }
   | { kind: "input"; placeholder?: string }
   | { kind: "editor"; prefill?: string }
+  /**
+   * PiSpark asks for a secret an extension needs (a required secret setting that is empty), before
+   * its tool runs. The client saves the value to Secrets itself and answers with the secret's name
+   * only, so the value never passes through the session.
+   */
+  | { kind: "secret"; extension: string; setting: string; suggested: string }
 );
 /** What extensions currently show through Pi's `ctx.ui`. */
 /**

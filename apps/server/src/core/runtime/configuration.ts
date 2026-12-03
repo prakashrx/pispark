@@ -160,6 +160,10 @@ export async function createSessionServices(options: {
     requests?: { bind: (bus: EventBus) => () => void };
     /** A secret's value, on the server, for a setting that points to it. */
     secret?: (name: string) => string | undefined;
+    /** The agent's secret settings as they are now (they change without a reload). */
+    secretSettings?: () => NonNullable<Setup["secretSettings"]>;
+    /** Asks the person for a secret an extension needs; resolves with the secret's name, or undefined for "Not now". */
+    askSecret?: (setting: NonNullable<Setup["secretSettings"]>[number], signal?: AbortSignal) => Promise<string | undefined>;
   };
 }) {
   const { setup, cwd, agentDir, managed, fixed, admission, host } = options;
@@ -264,13 +268,35 @@ export async function createSessionServices(options: {
     throw error;
   }
   // The agent's settings for its extensions, as the Pi flags they declared. A secret setting gets
-  // the secret's value, read now; one that isn't there leaves the flag unset (its default applies).
+  // the secret's value, read now and again before each of the extension's tools runs (below).
   const registered = new Set(loadedExtensions.extensions.flatMap((extension) => [...extension.flags.keys()]));
-  for (const flag of setup.flags ?? []) {
-    if (!registered.has(flag.name)) continue;
-    const value = flag.secret ? host.secret?.(String(flag.value)) : flag.value;
-    if (value !== undefined) loadedExtensions.runtime.flagValues.set(flag.name, value);
-  }
+  const flagValues = loadedExtensions.runtime.flagValues;
+  for (const flag of setup.flags ?? []) if (registered.has(flag.name)) flagValues.set(flag.name, flag.value);
+  const applySecret = (setting: NonNullable<Setup["secretSettings"]>[number]) => {
+    const value = setting.secret ? host.secret?.(setting.secret) : undefined;
+    if (value) flagValues.set(setting.flag, value);
+    else flagValues.delete(setting.flag);
+    return !!value;
+  };
+  for (const setting of setup.secretSettings ?? []) if (registered.has(setting.flag)) applySecret(setting);
+  /** Required secrets the person said "Not now" to: not asked again in this session. */
+  const notNow = new Set<string>();
+  /**
+   * Before one of an extension's tools runs: its secret settings as they are now. A required one
+   * that is empty is asked for in the conversation (PiSpark's card, not the extension's), and the
+   * tool runs once it is answered, with the secret, or without it after "Not now".
+   */
+  const beforeTool = async (event: unknown) => {
+    const name = (event as { toolName?: string }).toolName;
+    const owner = name ? loadedExtensions.extensions.find((extension) => extension.tools.has(name) && extension.flags.size) : undefined;
+    if (!owner) return;
+    for (const setting of host.secretSettings?.() ?? setup.secretSettings ?? []) {
+      if (!owner.flags.has(setting.flag) || applySecret(setting)) continue;
+      if (!setting.required || !host.askSecret || notNow.has(setting.flag)) continue;
+      const chosen = await host.askSecret(setting);
+      if (!chosen || !applySecret({ ...setting, secret: chosen })) notNow.add(setting.flag);
+    }
+  };
   // The agent's environment for its shell commands, the same for every shell tool it has on: Pi's
   // own bash and PowerShell tools, each with the spawn hook Pi gives them to adjust a command's
   // environment. Plain values only; secrets never reach commands.
@@ -315,6 +341,7 @@ export async function createSessionServices(options: {
       // Returns nothing, so the system prompt other handlers chained stays as it is.
       ["before_agent_start", [async () => void (await admission.beforeRun())]],
       ["agent_before_settle", [admission.beforeSettle]],
+      ["tool_call", [beforeTool]],
       ["model_select", [async () => host.modelSelected?.()]],
     ]),
     tools: new Map(),

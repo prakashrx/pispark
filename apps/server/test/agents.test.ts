@@ -365,10 +365,13 @@ test("extension settings: declared in package.json, set per agent, nearest layer
   );
   assert.equal(settings[0]!.required, true);
   assert.deepEqual(setup.flags, [
-    { name: "api-key", value: "SEARCH_KEY", secret: true },
     { name: "results", value: "3" },
     { name: "depth", value: "basic" },
     { name: "safe-search", value: true },
+  ]);
+  // Secret settings are read when the extension's tools run, so they stay out of the fingerprint.
+  assert.deepEqual(setup.secretSettings, [
+    { extension: "search", flag: "api-key", label: "API key", required: true, secret: "SEARCH_KEY" },
   ]);
   const before = setup.fingerprint;
   await agent("dev", { name: "Dev", extensionSettings: { search: { results: 4 } } });
