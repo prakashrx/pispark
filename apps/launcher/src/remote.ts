@@ -38,8 +38,8 @@ function explain(status: RemoteStatus, command: string, say: Say): boolean {
   if (status.on) return true;
   const tailscale = status.tailscale;
   if (tailscale.state === "missing") {
-    say("To use PiSpark from your phone or laptop, PiSpark uses Tailscale, a private network between your");
-    say("devices. Set it up once (this asks for your password):");
+    say("To reach PiSpark from your phone or laptop, set up Tailscale, a private network between your");
+    say("devices. Once (this asks for your password):");
     say();
     say(`  ${TAILSCALE_INSTALL}`);
     say();

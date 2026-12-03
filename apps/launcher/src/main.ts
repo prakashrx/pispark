@@ -214,6 +214,12 @@ function purgeable(folder: string): string {
 async function uninstall(args: string[]) {
   const { install } = located();
   const data = flag(args, "purge") ? purgeable(install.choices().home ?? join(homedir(), ".pispark")) : undefined;
+  // Remote access first, while PiSpark still runs: otherwise Tailscale keeps serving an address with nothing behind it.
+  const now = await status(install);
+  if (now?.server === "running") {
+    const off = await remote(now.address, identity(install.choices().name).command, "off", () => {}).catch(() => undefined);
+    if (!off) console.log("Remote access may still be on in Tailscale; check with: tailscale serve status");
+  }
   if (underSystemdInstalled(install)) systemd(install, "stop");
   if (await status(install)) {
     await callControl(install.root, { cmd: "stop" });
