@@ -1,6 +1,5 @@
 import { expect, type Page } from "@playwright/test";
 import { hostedTest } from "./isolated-host";
-import { openAgent, openTab } from "./agent-journey";
 
 // Each test gets its own data folder. "Feed app" is an app agent with two pages (Today, its home,
 // and Saved), a badge, a routine and a question its own code asks; "Log app" is an app with one page.
