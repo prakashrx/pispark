@@ -5,6 +5,7 @@
 export const settingsSections = {
   appearance: { label: "Appearance", hint: "Theme, text size, fonts" },
   providers: { label: "Providers & models", hint: "Sign-ins and the default model" },
+  secrets: { label: "Secrets", hint: "Keys, tokens and passwords" },
   notifications: { label: "Notifications", hint: "On this device, when a session needs you" },
   remote: { label: "Remote access", hint: "Your phone and other devices" },
   about: { label: "About", hint: "Version and updates" },

@@ -8,6 +8,7 @@ import { attention } from "../../shell/attention.svelte";
 import { Session } from "./session.svelte";
 import { CommandFailed, CommandGone, CommandUncertainty, Transport } from "./transport";
 import { Attachments, BLOCKED } from "./attachments.svelte";
+import { SecretsClient } from "../secrets/secrets-client.svelte";
 import { ProviderClient } from "../settings/provider-client.svelte";
 import { AgentClient } from "../agent/agent-client.svelte";
 import { ScheduleClient } from "../schedules/schedule-client.svelte";
@@ -28,6 +29,8 @@ const KEPT = 8;
 export class SessionClient {
   readonly phoneList = { query: "", top: 0 };
   readonly providers = new ProviderClient();
+  /** Secrets by name, read when something shows them. */
+  readonly secrets = new SecretsClient();
   readonly agents = new AgentClient();
   catalog = $state<Catalog>({ home: "", recentFolders: [] });
   /** PiSpark's own settings; undefined until loaded. */
