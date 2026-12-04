@@ -120,6 +120,20 @@ export class AgentStore {
     return () => this.removals.delete(listener);
   }
 
+  /** Servers set up in Settings live in the shared library, one `mcp/<name>.json` each. */
+  saveLibraryMcp(name: string, config: Record<string, unknown>): void {
+    if (!validItemName(name)) fail("invalid-input");
+    const file = join(this.sharedDir, "mcp", `${name}.json`);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeAtomic(file, `${JSON.stringify(config, null, 2)}\n`);
+    this.changed({ agent: DEFAULT_AGENT });
+  }
+  removeLibraryMcp(name: string): void {
+    if (!validItemName(name)) fail("invalid-input");
+    rmSync(join(this.sharedDir, "mcp", `${name}.json`), { force: true });
+    this.changed({ agent: DEFAULT_AGENT });
+  }
+
   /** The values extension settings start from, set in Settings for every agent. */
   readonly extensionValues: ExtensionValues;
   /** Sets (or clears) one starting value; every agent's setup reads it again. */

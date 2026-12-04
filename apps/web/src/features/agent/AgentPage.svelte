@@ -17,6 +17,7 @@
   import { AgentPage, KINDS, type Kind } from "./agent-page.svelte";
   import InstructionsTab from "./InstructionsTab.svelte";
   import SkillsTab from "./SkillsTab.svelte";
+  import McpTab from "./McpTab.svelte";
   import PromptsTab from "./PromptsTab.svelte";
   import ExtensionsTab from "./ExtensionsTab.svelte";
   import SettingsTab from "./SettingsTab.svelte";
@@ -119,7 +120,11 @@
   let tab = $state<string>("instructions");
   const count = (k: Kind) => (view?.items ?? []).filter((item) => item.type === k && item.on).length;
   const tabs = $derived([
-    ...(["instructions", "skills", "prompts", "extensions"] as Kind[]).map((k) => ({ id: k, label: KINDS[k].title, count: count(k) })),
+    ...(["instructions", "skills", "prompts", "extensions", "mcp"] as Kind[]).map((k) => ({
+      id: k,
+      label: KINDS[k].title,
+      count: count(k),
+    })),
     { id: "settings", label: "Settings" },
   ]);
 </script>
@@ -226,6 +231,7 @@
             {:else if t === "skills"}<SkillsTab {page} {narrow} />
             {:else if t === "prompts"}<PromptsTab {page} {narrow} />
             {:else if t === "extensions"}<ExtensionsTab {page} />
+            {:else if t === "mcp"}<McpTab {page} />
             {:else}
               <SettingsTab {page} {id} />
             {/if}

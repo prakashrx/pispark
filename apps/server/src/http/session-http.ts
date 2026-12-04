@@ -1,4 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { McpHttp } from "./mcp-http.js";
+import { McpServers } from "../core/runtime/mcp-servers.js";
+import { SignIns } from "../core/sign-in/sign-in.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
@@ -91,6 +94,7 @@ export class SessionHttp {
   private readonly workspace: WorkspaceLive;
   private readonly notifications: Notifications;
   private readonly secrets: SecretsHttp;
+  private readonly mcp: McpHttp;
   private readonly untouch: () => void;
   private stopNotifying?: () => void;
 
@@ -118,6 +122,15 @@ export class SessionHttp {
     this.remote = remote && new RemoteHttp(remote, (device) => this.endRemote(device));
     this.commands = new Commands(runtime, this.logger);
     this.secrets = new SecretsHttp(runtime.secrets, this.logger);
+    this.mcp = new McpHttp(
+      new McpServers(
+        runtime.agents,
+        () => runtime.mcp(),
+        (name) => runtime.secrets.field(name),
+        providers?.auth.flows ?? new SignIns(),
+      ),
+      () => this.remote?.host,
+    );
     this.files = new SessionFiles(runtime);
     this.workspace = new WorkspaceLive({
       sessions: () => [listedForChanges(this.runtime.list()), this.runtime.archivedCount(), this.runtime.unreadableSessions],
@@ -170,7 +183,10 @@ export class SessionHttp {
     if (local && forwarded(request)) return;
     const origin = request.headers.origin;
     if (origin && origin !== (local ? `http://${host}` : `https://${host}`) && !(local && origin === this.developmentOrigin)) return;
-    if (request.headers["sec-fetch-site"] === "cross-site") return;
+    // The one page another site may send the browser to: where a service returns after a sign-in
+    // PiSpark started. It only finishes that sign-in, matched by its one-time state.
+    const callback = request.method === "GET" && request.url?.startsWith("/oauth/callback?");
+    if (request.headers["sec-fetch-site"] === "cross-site" && !callback) return;
     // Non-browser clients may omit Origin. Browser mutations must carry it.
     if (request.method !== "GET" && request.method !== "HEAD" && request.headers["sec-fetch-site"] && !origin) return;
     if (local) return { local: true };
@@ -212,6 +228,8 @@ export class SessionHttp {
     if (!who.local && !who.device && !(remotePath && ["/api/remote/me", "/api/remote/pair"].includes(path)))
       return sendJson(response, 401, { error: "unpaired" });
     if (remotePath && this.remote && plain) return this.remote.handle(request, response, path, who);
+    if (path === "/oauth/callback" && method === "GET") return this.mcp.callback(request, response);
+    if ((path === "/api/mcp" || path.startsWith("/api/mcp/")) && plain) return this.mcp.handle(request, response, path, who);
     if (path === "/api/agents" || path.startsWith("/api/agents/")) return this.agents.handle(request, response);
     if (path.startsWith("/api/notifications/") && plain && method === "POST")
       return this.notify(path, request, response, device ?? "local");
