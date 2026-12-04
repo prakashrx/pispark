@@ -1,3 +1,6 @@
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { defineConfig, type Plugin } from "vitest/config";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
@@ -38,8 +41,36 @@ function oneCopyEach(): Plugin {
   };
 }
 
+/**
+ * Writes a Brotli and a gzip copy beside each built file worth compressing, so the server sends the
+ * smaller one without compressing on every request (about a third of the size over a slow link).
+ */
+function compressedCopies(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "pispark:compressed-copies",
+    apply: "build",
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      const walk = (folder: string): string[] =>
+        readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
+          entry.isDirectory() ? walk(join(folder, entry.name)) : [join(folder, entry.name)],
+        );
+      for (const file of walk(outDir)) {
+        if (!/\.(js|css|html|svg|json|webmanifest|txt)$/.test(file)) continue;
+        const body = readFileSync(file);
+        if (body.length < 1024) continue;
+        writeFileSync(`${file}.br`, brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
+        writeFileSync(`${file}.gz`, gzipSync(body, { level: 9 }));
+      }
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [svelte(), oneCopyEach(), ...(mode === "test" ? [svelteTesting()] : [])],
+  plugins: [svelte(), oneCopyEach(), compressedCopies(), ...(mode === "test" ? [svelteTesting()] : [])],
   server: {
     host: "127.0.0.1",
     port: 5173,

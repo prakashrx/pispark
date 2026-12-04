@@ -79,19 +79,27 @@
     }
   }
   // Artifacts (design set 4/2): the files you attached and the ones the agent made for you, read
-  // again when the session has said or done something new.
+  // again when the session has said or done something new. Once it has opened, and once for changes
+  // that come together (its state and its history arrive at about the same time).
   let files = $state<SessionFile[]>([]);
-  const changes = $derived(`${session.items.length}:${doc?.status}`);
+  const changes = $derived(doc ? `${session.items.length}:${doc.status}` : "");
   $effect(() => {
-    void changes;
+    if (!changes) return;
     let stale = false;
-    void session
-      .files()
-      .then((list) => {
-        if (!stale) files = list;
-      })
-      .catch(() => {});
-    return () => (stale = true);
+    const timer = setTimeout(
+      () =>
+        void session
+          .files()
+          .then((list) => {
+            if (!stale) files = list;
+          })
+          .catch(() => {}),
+      250,
+    );
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   });
   // Panels the session's extensions add, each under its own title, built like PiSpark's own.
   const panels = $derived(contributionsFor(doc?.extensions, "session.details"));

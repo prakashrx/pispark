@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import type { SafeLogger } from "../core/logger.js";
 import { RuntimeError } from "../core/runtime/errors.js";
 import { ASSET_TYPES } from "../core/extensions/view-compiler.js";
@@ -9,11 +10,28 @@ import { ASSET_TYPES } from "../core/extensions/view-compiler.js";
 
 const MAX_FRAME = 256 * 1024;
 
+/** Answers smaller than this go as they are: compressing them saves less than it costs. */
+const COMPRESS_FROM = 1024;
+
 export function sendJson(response: ServerResponse, status: number, body: unknown, maximum = MAX_FRAME) {
   const text = JSON.stringify(body);
-  if (Buffer.byteLength(text) > maximum) throw new RuntimeError("limit");
-  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  response.end(text);
+  const size = Buffer.byteLength(text);
+  if (size > maximum) throw new RuntimeError("limit");
+  // Over a slow link the bytes are the cost: a larger answer goes compressed when the client takes it.
+  const accepted = String(response.req?.headers["accept-encoding"] ?? "");
+  const encoding = size < COMPRESS_FROM ? undefined : /\bbr\b/.test(accepted) ? "br" : /\bgzip\b/.test(accepted) ? "gzip" : undefined;
+  const headers = { "Content-Type": "application/json; charset=utf-8", Vary: "Accept-Encoding" };
+  if (!encoding) {
+    response.writeHead(status, headers);
+    response.end(text);
+    return;
+  }
+  const packed =
+    encoding === "br"
+      ? brotliCompressSync(text, { params: { [constants.BROTLI_PARAM_QUALITY]: 4, [constants.BROTLI_PARAM_SIZE_HINT]: size } })
+      : gzipSync(text);
+  response.writeHead(status, { ...headers, "Content-Encoding": encoding, "Content-Length": packed.length });
+  response.end(packed);
 }
 
 /** The code a failure answers with: a runtime error's own, else `execution`. */

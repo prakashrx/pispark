@@ -161,6 +161,8 @@ function followed(id: string, address?: string) {
   let sent = 0;
   return {
     session,
+    /** The page streams this test server holds. */
+    server,
     /** The view the address names now. */
     address: () => address,
     /** The server says which views are offered, as `key` or `key:attention`. */
@@ -218,6 +220,8 @@ test("the conversation shows alone until a view is opened; the address names the
   } finally {
     first.close();
   }
+  // Each test server is its own; the page lets the first one go before the next session reads.
+  await waitFor(() => expect(first.server.page).toBeUndefined());
 
   // Opened from an address that names a view (a reload, a link): it shows once it is offered.
   const again = followed("views-1", "log");

@@ -546,8 +546,9 @@ export class Session {
       let failures = 0;
       while (!source.signal.aborted && !this.transport.closed) {
         try {
-          // History is read once; a reconnect only catches up on what the session gained since.
-          if (!this.live.loaded) await this.live.load(id);
+          // History is read once, alongside the live view; a reconnect only catches up on what the
+          // session gained since.
+          this.live.prefetch(id);
           let end: "closed" | "unloaded" | "resync" = "closed";
           let received = false;
           for await (const event of liveEvents(id, source.signal, this.inView)) {

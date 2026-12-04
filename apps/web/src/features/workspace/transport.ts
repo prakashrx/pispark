@@ -1,5 +1,6 @@
 import type { Command, Receipt } from "../../../../server/src/contract/protocol";
 import { commandError, type CommandUncertaintyKind } from "./session-presentation";
+import { rememberPaired } from "../remote/paired";
 
 /** A command whose outcome is not known: it may or may not have been accepted or settled. */
 export class CommandUncertainty extends Error {
@@ -86,7 +87,10 @@ export async function requestJson<T>(
   }
   const result = JSON.parse(text + decoder.decode());
   // A device removed while open: start again, at the pairing screen.
-  if (response.status === 401 && result.error === "unpaired") location.reload();
+  if (response.status === 401 && result.error === "unpaired") {
+    rememberPaired(false);
+    location.reload();
+  }
   if (!response.ok)
     throw new RequestFailed(
       response.status,
@@ -150,7 +154,9 @@ export class Transport {
       if (this.closed) throw uncertain("Client closed");
       if (!longRunning && Date.now() - started > 310_000)
         throw uncertain(`Settlement unknown for ${receipt.commandId}; do not automatically retry.`);
-      await new Promise((resolve) => setTimeout(resolve, longRunning && Date.now() - started > 5_000 ? 2_000 : 250));
+      // A reply is refused at once if at all, and shows on the live stream while it runs: past its
+      // first second its receipt is read every 2 s, not four times a second for as long as it runs.
+      await new Promise((resolve) => setTimeout(resolve, longRunning && Date.now() - started > 1_000 ? 2_000 : 250));
       try {
         receipt = await this.json<Receipt>(`/api/receipts/${receipt.commandId}`);
         failed = 0;

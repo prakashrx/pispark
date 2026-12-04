@@ -1,6 +1,15 @@
 import { WORKSPACE_AREAS, type WorkspaceArea } from "../contract/protocol.js";
 
 /**
+ * The session list as the workspace stream compares it: a running reply touches its session's last
+ * activity with every piece it streams, and to the minute is enough for the list. Compared to the
+ * millisecond, every page would read the whole list again several times a second during a reply.
+ */
+export function listedForChanges<T extends { lastActivity?: string }>(rows: readonly T[]): T[] {
+  return rows.map((row) => (row.lastActivity ? { ...row, lastActivity: row.lastActivity.slice(0, 16) } : row));
+}
+
+/**
  * What the workspace stream (`GET /api/live`) watches: each area is read the way its endpoint reads
  * it, and a client is told only which areas changed, so it re-reads those instead of polling all of
  * them. A loaded session's change is looked at within ~0.1 s (`poke`); everything else (a schedule

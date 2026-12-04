@@ -151,6 +151,19 @@ test("SessionHttp: strict Host/Origin/JSON/identity, explicit failures, receipts
   assert.equal((await f.settle(await f.post({ type: "start", sessionId: id, text: "again" }))).outcome, "completed");
 });
 
+test("SessionHttp: a quick command is answered settled in one trip; a reply is answered accepted and runs on", async (t) => {
+  const f = await fixture(t);
+  const created = await f.post({ type: "create", folder: f.folders.a });
+  assert.equal(created.state, "settled");
+  assert.equal(created.outcome, "completed");
+  const renamed = await f.post({ type: "rename", sessionId: created.sessionId, title: "Quick" });
+  assert.equal(renamed.state, "settled");
+  const reply = await f.post({ type: "start", sessionId: created.sessionId, text: "hello" });
+  assert.equal(reply.state, "accepted", "a reply never holds its answer");
+  // Stopping it is quick: answered settled.
+  assert.equal((await f.post({ type: "cancel", sessionId: created.sessionId })).state, "settled");
+});
+
 test("SessionHttp: a loopback Host on another port is this computer (an SSH tunnel); look-alikes and cross-origin pages are not", async (t) => {
   const f = await fixture(t);
   const status = (headers: Record<string, string>, method = "GET") =>

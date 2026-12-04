@@ -76,7 +76,17 @@ interface Entry {
   /** `<session>:cancel` or `<session>:stop`: controls kept apart so ordinary saturation cannot block them. */
   lifecycle?: string;
   start?: boolean;
+  /** Ends when the command does. */
+  done?: Promise<void>;
 }
+
+/** How long an answer waits for a quick command to settle, so it needs no separate check. */
+const QUICK_MS = 1500;
+/**
+ * Commands that run on (a reply, an edit's reply, a compaction) or wait their turn behind the agent's
+ * own handling (a steer, a follow-up). Their answer never waits.
+ */
+const RUNS_ON = new Set(["start", "edit", "compact", "steer", "follow-up"]);
 
 /**
  * Commands and their receipts. A command is accepted at once and runs on; its receipt settles when it
@@ -95,6 +105,21 @@ export class Commands {
   receipt(commandId: string): Receipt | undefined {
     this.prune();
     return this.receipts.get(commandId)?.receipt;
+  }
+
+  /**
+   * Accepts a command and runs it, and answers once it settled if that is quick: over a slow link the
+   * separate check for its receipt costs a round trip and the client's pause before it. A command that
+   * runs on (a reply) or takes longer is answered as accepted, and its receipt is read as before.
+   */
+  async answer(command: Command, wait = QUICK_MS): Promise<Receipt> {
+    const receipt = this.submit(command);
+    const done = receipt.state === "accepted" && !RUNS_ON.has(command.type) ? this.receipts.get(command.commandId)?.done : undefined;
+    if (!done) return receipt;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([done, new Promise<void>((resolve) => (timer = setTimeout(resolve, wait)))]);
+    clearTimeout(timer);
+    return { ...(this.receipts.get(command.commandId)?.receipt ?? receipt) };
   }
 
   /** Accepts a command (or answers the retained receipt of the same one) and runs it. */
@@ -126,7 +151,7 @@ export class Commands {
     };
     const entry: Entry = { receipt, input, expires: Infinity, lifecycle, ...(command.type === "start" ? { start: true } : {}) };
     this.receipts.set(command.commandId, entry);
-    void correlated({ operationId: requestId() }, () => this.run(command, receipt))
+    entry.done = correlated({ operationId: requestId() }, () => this.run(command, receipt))
       .catch((error) => {
         receipt.outcome = "failed";
         receipt.error = failure(error);

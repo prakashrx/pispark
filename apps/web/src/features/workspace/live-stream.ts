@@ -123,9 +123,22 @@ export class LiveLine {
       yield* reader.events(signal);
     } finally {
       this.readers.delete(reader);
-      if (!this.readers.size) this.connection?.abort();
+      if (!this.readers.size) this.close();
       else if (reader.session) this.state();
     }
+  }
+
+  /**
+   * Nobody reads any more: the line is let go at once, so a reader that comes right after (the next
+   * session shown) opens a fresh one instead of joining one that is closing and ending with it.
+   */
+  private close() {
+    const connection = this.connection;
+    this.connection = undefined;
+    this.stream = undefined;
+    this.sent.clear();
+    this.renew.clear();
+    connection?.abort();
   }
 
   /** The sessions to follow: those on screen first, then in the order they were read, up to the maximum. */
@@ -145,12 +158,12 @@ export class LiveLine {
       } catch (error) {
         failure = connection.signal.aborted ? undefined : (error as Error);
       }
-      if (this.connection === connection) {
-        this.connection = undefined;
-        this.stream = undefined;
-        this.sent.clear();
-        this.renew.clear();
-      }
+      // A line let go on purpose has no readers left; readers since belong to the next one.
+      if (this.connection !== connection) return;
+      this.connection = undefined;
+      this.stream = undefined;
+      this.sent.clear();
+      this.renew.clear();
       // Every reader ends with it; those that follow on join the next line.
       for (const reader of this.readers) reader.end(failure);
       this.readers.clear();
