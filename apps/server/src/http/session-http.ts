@@ -208,7 +208,7 @@ export class SessionHttp {
     }
     if (path === "/api/host" && plain) return this.host.handle(request, response);
     if (path === "/api/host/notes" && plain && method === "GET") return this.host.notes(response);
-    if (path.startsWith("/api/providers") && this.providers) return this.providers.handle(request, response);
+    if (path.startsWith("/api/providers") && this.providers) return this.providers.handle(request, response, who.local);
     if ((path === "/api/secrets" || path.startsWith("/api/secrets/")) && plain) return this.secrets.handle(request, response, path);
     if (path === "/api/settings" && plain && (method === "GET" || method === "POST"))
       return sendJson(response, 200, method === "GET" ? this.runtime.settings() : this.runtime.updateSettings(await body(request)));

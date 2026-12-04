@@ -7,6 +7,9 @@ import { join } from "node:path";
 
 import { readStoredCredential } from "@earendil-works/pi-coding-agent";
 import { ProviderAuth, safeAuthUrl } from "../src/core/runtime/provider-auth.js";
+import { recommended } from "../src/core/sign-in/sign-in.js";
+import { quietAnswer } from "../src/core/sign-in/services.js";
+import { hasDesktop } from "../src/core/sign-in/where.js";
 import { ProviderSettings } from "../src/core/runtime/provider-settings.js";
 import { nativeModelRuntime, requireSupportedTransport } from "../src/core/runtime/native-model-runtime.js";
 import { ModelDefaults } from "../src/core/runtime/provider-storage.js";
@@ -36,7 +39,7 @@ async function current(auth: ProviderAuth, c: { id: string; token: string }, typ
 
 test("ProviderAuth: native API-key login persists native secret; owner-only current prompt, no replay and logout", async (t) => {
   const f = await fixture(t);
-  const c = f.auth.start(id, "api_key");
+  const c = await f.auth.start(id, "api_key");
   const prompt = await current(f.auth, c, "secret");
   assert.throws(() => f.auth.observe(c.id, "x".repeat(43)), /auth-invalid/);
   assert.throws(() => f.auth.respond(c.id, c.token, "stale", "test-key"), /auth-invalid/);
@@ -59,7 +62,7 @@ test("ProviderAuth: native API-key login persists native secret; owner-only curr
 
 test("ProviderAuth: actual native OAuth text/select/manual prompts and info/URL/device/progress, callback wins manual race", async (t) => {
   const f = await fixture(t);
-  const c = f.auth.start(id, "oauth");
+  const c = await f.auth.start(id, "oauth");
   let prompt = await current(f.auth, c, "text");
   assert.deepEqual(
     f.auth.observe(c.id, c.token).events.map((e) => e.type),
@@ -88,11 +91,11 @@ test("ProviderAuth: per-prompt pre-abort, whole-flow cancellation and error caus
       signal: AbortSignal.abort(),
     });
   };
-  let c = f.auth.start(id, "api_key");
+  let c = await f.auth.start(id, "api_key");
   await eventually(() => f.auth.observe(c.id, c.token).state === "failed");
   assert.equal(await readStoredCredential(id, f.authPath), undefined);
   f.control.customLogin = undefined;
-  c = f.auth.start(id, "api_key");
+  c = await f.auth.start(id, "api_key");
   await current(f.auth, c, "secret");
   f.auth.cancel(c.id, c.token);
   await eventually(() => f.auth.observe(c.id, c.token).state === "cancelled");
@@ -100,7 +103,7 @@ test("ProviderAuth: per-prompt pre-abort, whole-flow cancellation and error caus
   f.control.customLogin = async () => {
     throw Error("PRIVATE_ERROR_secret");
   };
-  c = f.auth.start(id, "api_key");
+  c = await f.auth.start(id, "api_key");
   await eventually(() => f.auth.observe(c.id, c.token).state === "failed");
   assert.doesNotMatch(JSON.stringify(f.auth.observe(c.id, c.token)), /PRIVATE_ERROR|secret/);
 });
@@ -117,14 +120,13 @@ test("ProviderAuth: finite no-client lease, whole deadline, capacity and termina
     capacity: 1,
   });
   f.owned.push(() => auth.shutdown());
-  let c = auth.start(id, "api_key");
+  let c = await auth.start(id, "api_key");
   await current(auth, c, "secret");
-  assert.throws(() => auth.start(id, "api_key"), /auth-limit/);
   now += 31;
   await eventually(() => auth.observe(c.id, c.token).state === "cancelled");
   now += 26;
   assert.throws(() => auth.observe(c.id, c.token), /auth-invalid/);
-  c = auth.start(id, "api_key");
+  c = await auth.start(id, "api_key");
   await current(auth, c, "secret");
   for (let i = 0; i < 3; i++) {
     now += 20;
@@ -132,11 +134,34 @@ test("ProviderAuth: finite no-client lease, whole deadline, capacity and termina
   }
   now += 21; // Whole deadline expires while the renewed lease is still valid.
   await eventually(() => auth.observe(c.id, c.token).state === "cancelled");
+  // Its finished state still holds the one slot until it is retained no longer.
+  await assert.rejects(auth.start(id, "api_key"), /auth-limit/);
+});
+
+test("sign-in: a new sign-in to the same provider ends the running one; questions read as sentences; the method that suits where the browser is is recommended", async (t) => {
+  const f = await fixture(t);
+  const first = await f.auth.start(id, "api_key");
+  await current(f.auth, first, "secret");
+  const second = await f.auth.start(id, "api_key");
+  assert.equal(f.auth.observe(first.id, first.token).state, "cancelled");
+  const p = await current(f.auth, second, "secret");
+  assert.doesNotMatch(p.message, /:\s*$/);
+  assert.equal(f.auth.observe(second.id, second.token).where, "here");
+  assert.equal(recommended([{ id: "browser" }, { id: "copy_code" }], "here"), "browser");
+  assert.equal(recommended([{ id: "browser" }, { id: "copy_code" }], "elsewhere"), "copy_code");
+  assert.equal(recommended([{ id: "a" }, { id: "b" }], "elsewhere"), undefined);
+  assert.deepEqual(quietAnswer("github-copilot", "GitHub Enterprise URL/domain (blank for github.com)"), {
+    link: "Using GitHub Enterprise?",
+    answer: "",
+  });
+  assert.equal(hasDesktop("linux", {}), false);
+  assert.equal(hasDesktop("linux", { WAYLAND_DISPLAY: "wayland-0" }), true);
+  assert.equal(hasDesktop("win32", {}), true);
 });
 
 test("ProviderAuth: native synchronization partial failures accurately distinguish committed login/logout", async (t) => {
   const f = await fixture(t);
-  const c = f.auth.start(id, "api_key");
+  const c = await f.auth.start(id, "api_key");
   const p = await current(f.auth, c, "secret");
   f.control.syncFails = true;
   f.auth.respond(c.id, c.token, p.id, "test-saved-key");
@@ -297,7 +322,7 @@ for (const type of ["text", "secret", "manual_code"] as const)
     f.control.customLogin = async (interaction) => {
       assert.equal(await interaction.prompt({ type, message: "Blank is valid" }), "");
     };
-    const c = f.auth.start(id, "api_key");
+    const c = await f.auth.start(id, "api_key");
     const p = await current(f.auth, c, type);
     f.auth.respond(c.id, c.token, p.id, "");
     const final = await current(f.auth, c, "secret");
@@ -314,7 +339,7 @@ test("ProviderAuth: empty select IDs are rejected and unoffered values cannot re
       options: [{ id: "", label: "Invalid identity" }],
     });
   };
-  const c = f.auth.start(id, "api_key");
+  const c = await f.auth.start(id, "api_key");
   await eventually(() => f.auth.observe(c.id, c.token).state === "failed");
 });
 
@@ -545,7 +570,7 @@ test("ProviderAuth: cancel after native credential commit preserves saved-sync-f
     finish = r;
   });
   t.after(() => finish());
-  const c = f.auth.start(id, "api_key");
+  const c = await f.auth.start(id, "api_key");
   const prompt = await current(f.auth, c, "secret");
   f.auth.respond(c.id, c.token, prompt.id, "test-committed-before-cancel");
   await eventually(() => f.control.checking);
@@ -559,7 +584,7 @@ test("ProviderAuth: cancel after native credential commit preserves saved-sync-f
 
 test("ProviderSettings: asked to check, a saved sign-in that no longer works says so; a working one doesn't", async (t) => {
   const f = await fixture(t);
-  const c = f.auth.start(id, "api_key");
+  const c = await f.auth.start(id, "api_key");
   const p = await current(f.auth, c, "secret");
   f.auth.respond(c.id, c.token, p.id, "test-saved-key");
   await eventually(() => f.auth.observe(c.id, c.token).state === "saved");

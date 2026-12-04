@@ -22,6 +22,7 @@
     ondefault,
     ondisconnect,
     onsecret,
+    ondone,
   }: {
     provider: ProviderInfo;
     defaultModel: string;
@@ -33,6 +34,8 @@
     ondisconnect: () => Promise<boolean>;
     /** Choose (or with undefined, stop using) a secret for its API key. */
     onsecret: (name: string | undefined) => void;
+    /** Closes the dialog (Done, after connecting). */
+    ondone?: () => void;
   } = $props();
   const keyMethod = $derived(provider.methods.find((m) => m.type === "api_key"));
   const oauth = $derived(provider.methods.some((m) => m.type === "oauth" && m.interactive));
@@ -44,14 +47,24 @@
   const signedIn = $derived(provider.configured && !provider.secretMissing && provider.health !== "expired");
   let again = $state(false);
   let auth = $state<AuthClient>();
+  /** How it was just connected, for the finish: shown once the catalog says it's signed in. */
+  let connected = $state<string>();
   function start(way: "browser" | "steps") {
     auth?.dispose();
-    auth = new AuthClient(() => {
+    const client = new AuthClient(() => {
       again = false;
+      if (client.view?.state === "saved" || client.view?.state === "saved-sync-failed")
+        connected = way === "browser" ? `Your ${provider.name} account` : "Signed in";
       onrefreshstatus();
     });
-    void auth.start(provider.id, way === "browser" ? "oauth" : "api_key");
+    auth = client;
+    void client.start(provider.id, way === "browser" ? "oauth" : "api_key");
   }
+  function cancel() {
+    auth?.dispose();
+    auth = undefined;
+  }
+  const firstModel = $derived(provider.models.find((m) => m.available) ?? provider.models[0]);
   onDestroy(() => auth?.dispose());
   let confirming = $state(false);
 </script>
@@ -63,17 +76,32 @@
   {#if provider.secretMissing}<p class="inline-note" data-tone="warning" role="status">
       ! {provider.secret} isn't in your Secrets any more. Paste the key again, or choose another.
     </p>{/if}
-  {#if ways.length && (!signedIn || again)}
+  {#if connected && signedIn}
+    <div class="done" role="status">
+      <span class="tick" aria-hidden="true">✓</span>
+      <p class="done-title">Connected to {provider.name}</p>
+      <p class="hint">{connected} · {provider.models.length} models</p>
+      <div class="done-actions">
+        <Button size="compact" variant="primary" onclick={() => (ondone ? ondone() : (connected = undefined))}>Done</Button>
+        {#if firstModel && !defaultModel}<button type="button" class="link" onclick={() => (ondefault(firstModel.id), ondone?.())}>
+            Make it the default model
+          </button>{/if}
+      </div>
+    </div>
+  {:else if ways.length && (!signedIn || again)}
     <SignIn
+      id={provider.id}
       service={provider.name}
       {ways}
       {keyName}
       flow={auth}
       onkey={(name) => {
         again = false;
+        connected = `API key · ${name}`;
         onsecret(name);
       }}
-      onbrowser={start}
+      onstart={start}
+      oncancel={cancel}
     />
   {:else if signedIn}
     <div class="signed">
@@ -94,7 +122,7 @@
     <p class="inline-note" data-tone="info">Set up this provider on the computer PiSpark runs on. Pi supplies no sign-in for it here.</p>
   {/if}
   <!-- Models matter once it is signed in; until then the sign-in is the whole page. -->
-  {#if signedIn || !ways.length}
+  {#if (signedIn && !connected) || !ways.length}
     <ProviderModels {provider} {defaultModel} {busy} {error} onrefresh={onrefreshmodels} {ondefault} />
   {/if}
   {#if provider.stored}
@@ -138,6 +166,38 @@
     display: flex;
     flex-direction: column;
     gap: 1.25rem;
+  }
+  .done {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0.375rem;
+    padding: 1.75rem 0 1rem;
+  }
+  .tick {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--success) 14%, transparent);
+    color: var(--success-foreground, var(--success));
+    font-size: 1.25rem;
+  }
+  .done-title {
+    font-size: var(--text-lg);
+    font-weight: 600;
+  }
+  .done-actions {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 0.75rem;
+  }
+  .hint {
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
   }
   .signed {
     display: flex;

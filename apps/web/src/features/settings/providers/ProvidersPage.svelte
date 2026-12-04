@@ -10,11 +10,12 @@
   import Card from "../../../lib/ui/Card.svelte";
   import CardRow from "../../../lib/ui/CardRow.svelte";
   import Icon from "../../../lib/ui/Icon.svelte";
-  import IdentityMark from "../../../lib/ui/IdentityMark.svelte";
   import Input from "../../../lib/ui/Input.svelte";
   import Modal from "../../../lib/ui/Modal.svelte";
   import Selector from "../../../lib/ui/Selector.svelte";
   import ProviderPanel from "./ProviderPanel.svelte";
+  import ServiceMark from "../../sign-in/ServiceMark.svelte";
+  import { offerOf } from "../../sign-in/services";
   import { useSessions } from "../../workspace/session-client.svelte";
   import { providerErrorMessages } from "../../../../../server/src/contract/provider-protocol";
   import type { ProviderInfo } from "./types";
@@ -77,6 +78,10 @@
     ondefault={(id) => void setDefault({ provider: provider.id, id })}
     ondisconnect={() => disconnect(provider.id)}
     onsecret={(secret) => void client.change("/secret", { provider: provider.id, secret: secret ?? null })}
+    ondone={() => {
+      open = undefined;
+      closeAdding();
+    }}
   />
 {/snippet}
 
@@ -125,7 +130,7 @@
   {/snippet}
   {#each yours as provider (provider.id)}
     <button type="button" class="provider" onclick={() => (open = provider.id)}>
-      <IdentityMark name={provider.name} />
+      <ServiceMark id={provider.id} name={provider.name} />
       <span class="name">{provider.name}</span>
       {#if provider.secretMissing}<span class="expired small">! {provider.secret} is missing</span>
       {:else if provider.health === "expired"}<span class="expired small">! Sign-in expired</span>
@@ -168,12 +173,10 @@
       <ul class="choices" aria-label="Providers">
         {#each others as provider (provider.id)}<li>
             <button type="button" class="provider" onclick={() => (adding = provider.id)}>
-              <IdentityMark name={provider.name} />
+              <ServiceMark id={provider.id} name={provider.name} />
               <span class="min-w-0 flex-1">
                 <span class="name block">{provider.name}</span>
-                <span class="muted small block truncate">
-                  {provider.models.length} models · {provider.methods.map((m) => m.label).join(" · ") || "Set up on the host"}
-                </span>
+                <span class="muted small block truncate">{offerOf(provider.id, provider.methods)}</span>
               </span>
               <Icon name="chevronRight" class="h-4 w-4 text-muted-foreground" />
             </button>

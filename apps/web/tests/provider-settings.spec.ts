@@ -66,7 +66,9 @@ async function login(page: import("@playwright/test").Page) {
   await expect(paste).toHaveAttribute("type", "password");
   await paste.fill("TEST-ONLY-NOT-REAL");
   await paste.press("Enter");
-  await expect(page.getByRole("dialog").getByText(keyName)).toBeVisible();
+  // It finishes on Connected, saying how.
+  await expect(page.getByRole("dialog").getByText(`Connected to ${provider}`)).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(new RegExp(`API key · ${keyName}`))).toBeVisible();
   await expect(page.getByRole("dialog")).not.toContainText("TEST-ONLY-NOT-REAL");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -177,7 +179,7 @@ test("Sign-in: a provider's own steps, safe links, blank answers, a choice, Esca
   const trigger = add(page);
   await expand(page);
   const dialog = signIn(page);
-  await dialog.getByRole("button", { name: `Continue with ${provider} ↗` }).click();
+  // The provider's own sign-in starts as soon as it shows.
   // A device code shows as its characters, with one button that copies it and opens the page.
   await expect(dialog.getByLabel("Code LOCAL-CODE")).toBeVisible();
   for (const link of await dialog.getByRole("link").all()) {
@@ -216,7 +218,6 @@ for (const width of [1920, 3840, 390])
     });
     await expand(page, "Anthropic");
     await expect(signIn(page, "Anthropic")).toBeVisible();
-    await signIn(page, "Anthropic").getByRole("button", { name: "Continue with Anthropic ↗" }).click();
     await expect(signIn(page, "Anthropic").getByRole("alert")).toContainText("security-patched Node");
     await page.screenshot({
       path: info.outputPath(`gate-dialog-${width}.png`),
@@ -248,10 +249,9 @@ test("ProvidersPage: unavailable catalog retry and delayed dialog start cannot l
     await delayed;
     await route.fulfill({ response });
   });
+  // Its own sign-in starts as soon as it shows; closing before the start answers cancels it.
   await expand(page);
-  await signIn(page)
-    .getByRole("button", { name: `Continue with ${provider} ↗` })
-    .click();
+  await expect(signIn(page)).toBeVisible();
   const cancelled = page.waitForResponse((response) => response.url().endsWith("/api/providers/auth/cancel"));
   await page.keyboard.press("Escape");
   release();
@@ -265,14 +265,13 @@ test("Sign-in on a phone: blank answers are accepted by keyboard and the sign-in
   await openLocal(page);
   await expand(page);
   const dialog = signIn(page);
-  await dialog.getByRole("button", { name: `Continue with ${provider} ↗` }).click();
   await expect(dialog.getByLabel("Local project", { exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await dialog.getByRole("group", { name: "Local region" }).getByRole("button", { name: "Local" }).click();
   await expect(dialog.getByLabel("Local manual code", { exact: true })).toBeFocused();
   await page.screenshot({ path: info.outputPath("blank-manual-390.png") });
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog")).toContainText("Signed in");
+  await expect(page.getByRole("dialog")).toContainText(`Connected to ${provider}`);
   await expect(summary(page)).toBeVisible();
   // Focus goes back to what opened the dialog.
   await page.keyboard.press("Escape");

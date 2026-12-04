@@ -35,11 +35,20 @@ export interface ProviderCatalog {
   defaultModel: ModelChoice | null;
   networkBlocked: boolean;
 }
+/** Where the person's browser is during a sign-in: on the PiSpark computer, or another device. */
+export type SignInWhere = "here" | "elsewhere";
 export type AuthPromptView = { id: string; message: string } & (
-  | { type: "text" | "secret" | "manual_code"; placeholder?: string }
+  | {
+      type: "text" | "secret" | "manual_code";
+      placeholder?: string;
+      /** A question most people answer the same way: shown as `link`, answered with `answer` unless opened. */
+      quiet?: { link: string; answer: string };
+    }
   | {
       type: "select";
       options: { id: string; label: string; description?: string }[];
+      /** The option that suits where the browser is (a choice of sign-in methods); a recommendation only. */
+      recommended?: string;
     }
 );
 export type AuthEventView =
@@ -59,6 +68,7 @@ export interface AuthView {
   id: string;
   provider: string;
   method: "api_key" | "oauth";
+  where: SignInWhere;
   state: "pending" | "saved" | "saved-sync-failed" | "cancelled" | "failed";
   prompt?: AuthPromptView;
   events: AuthEventView[];

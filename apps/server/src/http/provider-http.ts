@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { hasDesktop } from "../core/sign-in/where.js";
+import type { SignInWhere } from "../contract/provider-protocol.js";
 import { Type, type TProperties } from "typebox";
 import { body, logFailure, sendJson, statusOf } from "./io.js";
 import { exact, shaped } from "./shape.js";
@@ -31,7 +33,14 @@ export class ProviderHttp {
   ) {
     this.auth = new ProviderAuth(settings);
   }
-  async handle(request: IncomingMessage, response: ServerResponse) {
+  /**
+   * Where the asking browser is: on this computer only when the request is the computer's own and
+   * the computer has a desktop to show a browser (a server reached through a tunnel has none).
+   */
+  private where(local: boolean): SignInWhere {
+    return local && hasDesktop() ? "here" : "elsewhere";
+  }
+  async handle(request: IncomingMessage, response: ServerResponse, local = true) {
     try {
       const url = new URL(request.url!, "http://localhost");
       // `?check`: try each saved sign-in too (Settings → Providers asks when it opens).
@@ -66,7 +75,7 @@ export class ProviderHttp {
         }
         case "/api/providers/auth/start": {
           const { provider, method } = BODIES.start(input);
-          sendJson(response, 201, this.auth.start(provider, method));
+          sendJson(response, 201, await this.auth.start(provider, method, this.where(local)));
           return;
         }
         case "/api/providers/auth/observe":
