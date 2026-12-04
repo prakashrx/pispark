@@ -19,7 +19,7 @@ import {
   writeStartScript,
 } from "./desktop.ts";
 import { Install, NAME, ensureWindowless, identity, ownRelease, system32, windows, type Release } from "./install.ts";
-import { pair, remote } from "./remote.ts";
+import { pair, remote, setUp, terminal } from "./remote.ts";
 
 const HELP = `pispark: runs PiSpark in the background and keeps it up to date.
 
@@ -33,9 +33,14 @@ const HELP = `pispark: runs PiSpark in the background and keeps it up to date.
                       install that version (older or newer, any channel) and keep it there;
                       resume updates in Settings → About
   pispark logs        where the logs are, and the end of the server log
-  pispark remote [on|off]
-                      remote access through Tailscale: whether it is on, its address and the
-                      paired devices; or turn it on or off
+  pispark remote      remote access: Tailscale, your own addresses and the paired devices
+                      (numbered). With nothing set up, asks how you want to reach PiSpark.
+  pispark remote on | off
+                      Tailscale access on or off
+  pispark remote add <https://address> | drop <https://address> | check
+                      your own domain behind nginx or Caddy: accept it (and check it), stop
+  pispark remote rename <n> <name> | remove <n>
+                      a paired device, by its number in the list
   pispark pair        pair a phone or laptop: shows a code and a QR code, and waits
   pispark uninstall   remove PiSpark (keeps your data; --purge removes it too)
 
@@ -152,8 +157,10 @@ async function setup(args: string[]) {
 }
 
 /**
- * The end of setup on a computer without a desktop: keep PiSpark running after logout, turn remote
- * access on and pair the first device. Needs no admin rights; what does (Tailscale) is shown, not run.
+ * The end of setup on a computer without a desktop: keep PiSpark running after logout, then reach it
+ * from the person's devices. With Tailscale ready, it is turned on and the first device paired; else
+ * the person is asked how (Tailscale, their own domain, or only this computer for now). Needs no admin
+ * rights; what does (setting up Tailscale) is shown, not run.
  */
 async function serverWelcome(address: string, command: string) {
   const lingering = linger();
@@ -164,21 +171,17 @@ async function serverWelcome(address: string, command: string) {
       : `PiSpark is running. To keep it running after you log out, run once: sudo loginctl enable-linger $USER`,
   );
   console.log();
+  const io = { say: (line = "") => console.log(line), ask: terminal() };
   try {
-    const on = await remote(address, command, "on", () => {});
-    if (!on) {
-      // Not on: say why and what to do, once.
-      await remote(address, command, undefined);
-      console.log();
-      console.log(`Or reach it from your own computer through SSH:  ssh -N -L 3300:127.0.0.1:${new URL(address).port} you@<server>`);
-      console.log("then open http://127.0.0.1:3300");
+    const on = await remote(address, command, ["on"], { say: () => {} }).catch(() => undefined);
+    const open = on ?? (await remote(address, command, [], { say: () => {} }));
+    // Installed again (a repair or an update by hand): its devices are already paired.
+    if (open?.devices.length) {
+      await remote(address, command, [], io);
       return;
     }
-    // Installed again (a repair or an update by hand): its devices are already paired.
-    if (on.devices.length > 0) {
-      await remote(address, command, undefined);
-      console.log(`Pair another device with: ${command} pair`);
-    } else await pair(address, command);
+    if (open) await pair(address, command, io);
+    else await setUp(address, command, io);
   } catch (error) {
     console.log(`Remote access: ${(error as Error).message}. See: ${command} remote`);
   }
@@ -217,7 +220,7 @@ async function uninstall(args: string[]) {
   // Remote access first, while PiSpark still runs: otherwise Tailscale keeps serving an address with nothing behind it.
   const now = await status(install);
   if (now?.server === "running") {
-    const off = await remote(now.address, identity(install.choices().name).command, "off", () => {}).catch(() => undefined);
+    const off = await remote(now.address, identity(install.choices().name).command, ["off"], { say: () => {} }).catch(() => undefined);
     if (!off) console.log("Remote access may still be on in Tailscale; check with: tailscale serve status");
   }
   if (underSystemdInstalled(install)) systemd(install, "stop");
@@ -331,13 +334,15 @@ async function main(args: string[]) {
     case "remote": {
       const { install } = located();
       const command = identity(install.choices().name).command;
-      if (!(await remote(await running(install, command), command, rest[0]))) process.exitCode = 1;
+      const io = { say: (line = "") => console.log(line), ask: terminal() };
+      await remote(await running(install, command), command, rest, io);
       return;
     }
     case "pair": {
       const { install } = located();
       const command = identity(install.choices().name).command;
-      if (!(await pair(await running(install, command), command))) process.exitCode = 1;
+      if (!(await pair(await running(install, command), command, { say: (line = "") => console.log(line), ask: terminal() })))
+        process.exitCode = 1;
       return;
     }
     case "setup":

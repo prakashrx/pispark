@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { theComputer } from "../../lib/where";
   /**
    * One sign-in, wherever one is needed (a model provider now, an MCP server next): the service's
    * mark, one line saying what happens, one action, other ways a quiet link away. It draws what the
@@ -82,7 +83,7 @@
     way === "key"
       ? `Paste your ${service} API key.`
       : way === "steps"
-        ? `${service} asks for a few details. They stay on this computer.`
+        ? `${service} asks for a few details. They stay on ${theComputer()}.`
         : device
           ? `Enter this code on ${service}'s page. This finishes by itself.`
           : carryBack && (elsewhere || pasteInstead)

@@ -1388,8 +1388,9 @@ export class SessionRuntime {
     this.sessionProcesses.stopByPerson(sessionId, id);
   }
   /**
-   * The address the person opens PiSpark at, set once the server listens (the development web
-   * server's, when there is one). Extensions get it as `place.address`.
+   * The address PiSpark reaches itself at on its own computer, set once the server listens (the
+   * development web server's, when there is one). Extensions get it as `place.address`; the person
+   * may be elsewhere, and links to it are pointed at their address when they follow one.
    */
   address = "";
   /** The data folder this runtime reads and writes. */

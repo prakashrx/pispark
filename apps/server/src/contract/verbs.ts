@@ -141,7 +141,8 @@ export type Verbs = ReturnType<typeof verbs>;
  * a request, a long poll or a timer, and it stops with the copy.
  */
 /**
- * Where this PiSpark is: the address the person opens it at (for links to an app or a page), and
+ * Where this PiSpark is: the address it reaches itself at on its own computer (for a browser or a
+ * request made there; the person may be elsewhere, so a link for them is relative, `/#/app/<id>`), and
  * its data folder (where agents, the Shared library and apps live). Use these, not `PORT` or
  * `PISPARK_HOME`: behind a development server or another port those say something else.
  */

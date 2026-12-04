@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { theComputer } from "../../lib/where";
   /**
    * Settings › Secrets: anything that must not be shared, listed by where it lives. PiSpark's own,
    * encrypted on this computer, can be added (by pasting), replaced and deleted; the server's
@@ -18,7 +19,7 @@
   onMount(() => void client.refresh());
   const compact = $derived(layout.size === "compact");
   const GROUPS: { id: SecretProviderId; label: string; note: string }[] = [
-    { id: "pispark", label: "PiSpark", note: "Encrypted on this computer" },
+    { id: "pispark", label: "PiSpark", note: `Encrypted on ${theComputer()}` },
     { id: "env", label: "Environment", note: "Read-only, from the server's environment variables" },
   ];
   const groups = $derived(

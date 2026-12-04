@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { writeAtomic } from "../files.js";
 import { RuntimeError } from "../runtime/errors.js";
-import type { RemoteDevice, RemotePairing } from "../../contract/remote-protocol.js";
+import { MAX_OWN_ADDRESSES, ownAddress, type RemoteDevice, type RemotePairing } from "../../contract/remote-protocol.js";
 
 /** How long a pairing code works, and how many wrong tries end it. */
 export const PAIRING_MS = 5 * 60_000;
@@ -18,14 +18,17 @@ interface StoredDevice extends RemoteDevice {
 interface Stored {
   /** The remote address PiSpark accepts, while remote access is on. */
   address?: string;
+  /** The owner's own addresses (a domain behind their proxy), accepted while listed. */
+  own?: string[];
   devices: StoredDevice[];
 }
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /**
- * Remote access's own state, in `<home>/remote.json`: the address PiSpark accepts and the devices
- * paired with it. The pairing code lives in memory only; restarting PiSpark ends it.
+ * Remote access's own state, in `<home>/remote.json`: the addresses PiSpark accepts (Tailscale's while
+ * it is on, and the owner's own) and the devices paired with it. The pairing code lives in memory only;
+ * restarting PiSpark ends it.
  */
 export class RemoteDevices {
   private stored: Stored;
@@ -42,12 +45,28 @@ export class RemoteDevices {
   get address(): string | undefined {
     return this.stored.address;
   }
-  /** The Host header requests at the address carry. */
-  get host(): string | undefined {
-    return this.stored.address ? new URL(this.stored.address).host : undefined;
+  /** The owner's own addresses. */
+  get own(): string[] {
+    return this.stored.own ?? [];
+  }
+  /** Whether requests carrying this Host header are at an address PiSpark accepts. */
+  accepts(host: string | undefined): boolean {
+    if (!host) return false;
+    return [this.stored.address, ...this.own].some((address) => !!address && new URL(address).host === host);
   }
   setAddress(address: string | undefined) {
     this.stored = { ...this.stored, address };
+    this.save();
+  }
+  addOwn(address: string) {
+    if (this.own.includes(address)) return;
+    if (this.own.length >= MAX_OWN_ADDRESSES) throw new RuntimeError("limit");
+    this.stored = { ...this.stored, own: [...this.own, address] };
+    this.save();
+  }
+  dropOwn(address: string) {
+    if (!this.own.includes(address)) throw new RuntimeError("not-found");
+    this.stored = { ...this.stored, own: this.own.filter((each) => each !== address) };
     this.save();
   }
 
@@ -104,6 +123,13 @@ export class RemoteDevices {
     return { device: visible, token };
   }
 
+  rename(id: string, name: string) {
+    const device = this.stored.devices.find((d) => d.id === id);
+    if (!device) throw new RuntimeError("not-found");
+    device.name = name;
+    this.save();
+  }
+
   remove(id: string) {
     if (!this.stored.devices.some((d) => d.id === id)) throw new RuntimeError("not-found");
     this.stored = { ...this.stored, devices: this.stored.devices.filter((d) => d.id !== id) };
@@ -139,7 +165,13 @@ function read(file: string): Stored {
             (d.lastUsed === undefined || typeof d.lastUsed === "string"),
         )
       : [];
-    return { ...(address ? { address } : {}), devices };
+    const own = Array.isArray(value.own)
+      ? value.own
+          .map(ownAddress)
+          .filter((a): a is string => !!a)
+          .slice(0, MAX_OWN_ADDRESSES)
+      : [];
+    return { ...(address ? { address } : {}), ...(own.length ? { own } : {}), devices };
   } catch {
     return { devices: [] };
   }

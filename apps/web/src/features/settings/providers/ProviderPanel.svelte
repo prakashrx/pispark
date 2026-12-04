@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { theComputer } from "../../../lib/where";
   /**
    * One provider's sign-in, models and saved sign-in, as shown in its dialog. Not signed in: the one
    * sign-in screen (a key goes to Secrets; a sign-in on the provider's page follows Pi's steps).
@@ -110,8 +111,8 @@
         <SecretField label={`${provider.name} API key`} value={provider.secret} suggested={keyName} disabled={busy} onpick={onsecret} />
       {:else}
         <span class="text">
-          <span class="label">{provider.source === "host" ? "Set up on this computer" : "Signed in"}</span>
-          <span class="hint">{provider.source === "host" ? "From the server's own configuration." : "Saved on this computer."}</span>
+          <span class="label">{provider.source === "host" ? `Set up on ${theComputer()}` : "Signed in"}</span>
+          <span class="hint">{provider.source === "host" ? "From the server's own configuration." : `Saved on ${theComputer()}.`}</span>
         </span>
         {#if ways.length && provider.source !== "host"}<button type="button" class="link" onclick={() => (again = true)}>
             Sign in again

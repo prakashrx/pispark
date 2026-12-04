@@ -5,21 +5,36 @@
   import Toggle from "../../lib/ui/Toggle.svelte";
   import Button from "../../lib/ui/Button.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
+  import Input from "../../lib/ui/Input.svelte";
+  import InlineEdit from "../../lib/ui/InlineEdit.svelte";
+  import Modal from "../../lib/ui/Modal.svelte";
+  import ConfirmDialog from "../../lib/ui/ConfirmDialog.svelte";
   import Qr from "./Qr.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
   import { copyText } from "../../lib/clipboard";
-  import type { RemoteAction, RemoteDevice } from "../../../../server/src/contract/remote-protocol";
+  import { onTheComputer, theComputer } from "../../lib/where";
+  import { ownAddress, proxyLines, type RemoteAction, type RemoteDevice } from "../../../../server/src/contract/remote-protocol";
   import { useNow } from "../../lib/clock.svelte";
   /**
-   * Settings → Remote access (set 6): serve this PiSpark to your own devices through Tailscale, and
-   * pair them. Pairing opens inside the Devices card (QR, code, countdown, Cancel), not a dialog.
+   * Settings → Remote access (set 6): serve this PiSpark to your own devices, through Tailscale or your
+   * own address behind nginx or Caddy, and pair them. Every paired device is yours: it manages this as
+   * the computer does. Pairing opens inside the Devices card (QR, code, countdown, Cancel), not a dialog.
    */
   const remote = useSessions().remote;
   const status = $derived(remote.status);
   const tailscale = $derived(status?.tailscale);
+  const computer = theComputer();
+  const local = onTheComputer();
   let error = $state("");
   let acting = $state<RemoteAction["action"]>();
   let copied = $state("");
+  let adding = $state("");
+  let addError = $state("");
+  let renaming = $state<string>();
+  /** The proxy lines are open for this address. */
+  let showing = $state<string>();
+  /** A change that would cut this device off, waiting to be confirmed. */
+  let asked = $state<{ action: RemoteAction; title: string; text: string; label: string }>();
   const time = useNow();
 
   $effect(() => {
@@ -35,6 +50,9 @@
   $effect(() => {
     if (status?.pairing && left === 0) void remote.refresh().catch(() => {});
   });
+  /** Devices can pair while some address accepts them: Tailscale on, or an own address. */
+  const open = $derived(!!status && (status.on || status.own.length > 0));
+  const pairingAt = $derived(status?.pairing ? new URL(status.pairing.url).host : "");
 
   async function load() {
     error = "";
@@ -62,8 +80,41 @@
     await tick();
     document.getElementById(target)?.focus();
   }
-  async function copy(text: string) {
-    copied = await copyText(text);
+  /** This device reaches PiSpark at this address: changing it cuts the device off. */
+  const here = (address: string | undefined) => !!address && new URL(address).host === location.host;
+  function turnTailscale(on: boolean) {
+    if (!on && here(status?.address))
+      asked = {
+        action: { action: "off" },
+        title: "Turn off Tailscale access?",
+        text: `This device reaches PiSpark through Tailscale, so it’s disconnected too. To turn it back on, run pispark remote on on ${computer}.`,
+        label: "Turn off",
+      };
+    else void act({ action: on ? "on" : "off" });
+  }
+  function drop(address: string) {
+    if (here(address))
+      asked = {
+        action: { action: "drop", address },
+        title: "Remove this address?",
+        text: "This device reaches PiSpark at this address, so it’s disconnected too.",
+        label: "Remove address",
+      };
+    else void act({ action: "drop", address });
+  }
+  async function add(event: SubmitEvent) {
+    event.preventDefault();
+    addError = "";
+    const address = ownAddress(adding.includes("://") ? adding : `https://${adding}`);
+    if (!address) return void (addError = "An https:// address with a host name, such as https://pi.example.com.");
+    await act({ action: "add", address });
+    if (!error) adding = "";
+  }
+  async function rename(device: RemoteDevice, name: string) {
+    await remote.act({ action: "rename", device: device.id, name });
+  }
+  async function copy(text: string, what = "Copied") {
+    copied = (await copyText(text)) ? what : "";
     setTimeout(() => (copied = ""), 3000);
   }
   function when(at: string) {
@@ -82,7 +133,6 @@
     `Paired ${when(device.pairedAt)}${device.lastUsed ? ` · last used ${ago(device.lastUsed)}` : " · not used yet"}`;
   const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
   const spaced = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
-  const bare = (address: string) => address.replace(/^https:\/\//, "");
 </script>
 
 {#snippet setup(title: string, text: string, steps?: boolean)}
@@ -91,14 +141,8 @@
       <p class="flex items-center gap-2"><Icon name="alert" class="w-4 h-4 shrink-0" /><strong>{title}</strong></p>
       {#if steps}<ol class="steps">
           <li>
-            Install Tailscale on this computer and on your phone: <a
-              class="link"
-              href="https://tailscale.com/download"
-              target="_blank"
-              rel="noreferrer"
-            >
-              tailscale.com/download
-            </a>
+            Install Tailscale on {computer} and on your phone:
+            <a class="link" href="https://tailscale.com/download" target="_blank" rel="noreferrer"> tailscale.com/download </a>
           </li>
           <li>Sign both in to the same account.</li>
         </ol>{:else}<p class="mt-1">{text}</p>{/if}
@@ -107,23 +151,95 @@
   </CardRow>
 {/snippet}
 
-<Card title="Remote access">
+<span class="sr-only" role="status">{copied}</span>
+
+{#if status && (open || status.devices.length)}
+  <Card title="Devices" count={String(status.devices.length + 1)}>
+    {#if open && status.pairing}
+      <div class="pair" id="pairing" tabindex="-1" role="group" aria-labelledby="pair-title">
+        <Qr text={status.pairing.url} label="Pairing link as a QR code" />
+        <div class="grow-line">
+          <p id="pair-title" class="text-sm font-medium">Scan with the device’s camera</p>
+          <p class="text-xs text-muted-foreground mt-0.5">
+            Or open <span class="mono">{pairingAt}</span> on the device and type the code.
+          </p>
+          <p class="code mt-2" aria-label={`Code ${status.pairing.code.split("").join(" ")}`}>{spaced(status.pairing.code)}</p>
+          <p class="text-xs text-muted-foreground mt-1">Waiting for the device · works once · expires in {clock(left)}</p>
+          <div class="mt-2">
+            <Button size="compact" disabled={!!acting} onclick={() => void actAndFocus({ action: "cancel-pairing" }, "pair-device")}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      </div>
+    {/if}
+    <div class="device" id="devices-card" tabindex="-1">
+      <Icon name="laptop" class="w-4 h-4 text-muted-foreground shrink-0" />
+      <div class="min-w-0 flex-1">
+        <p class="font-medium">{local ? "This computer" : "The server itself"}</p>
+        <p class="text-xs text-muted-foreground">Always allowed{local ? " · you’re here" : ""}</p>
+      </div>
+    </div>
+    {#each status.devices as device (device.id)}
+      <div class="device">
+        <Icon name="phone" class="w-4 h-4 text-muted-foreground shrink-0" />
+        {#if renaming === device.id}
+          <InlineEdit
+            value={device.name}
+            label={`Name for ${device.name}`}
+            maxlength={60}
+            onsave={(name) => rename(device, name)}
+            ondone={() => (renaming = undefined)}
+            class="flex-1"
+          />
+        {:else}
+          <div class="min-w-0 flex-1">
+            <p class="font-medium truncate">{device.name}</p>
+            <p class="text-xs text-muted-foreground truncate">
+              {device.id === status.self ? "This device · " : ""}{used(device)}
+            </p>
+          </div>
+          <button type="button" class="text-action" aria-label={`Rename ${device.name}`} onclick={() => (renaming = device.id)}>
+            Rename
+          </button>
+          <button
+            type="button"
+            class="text-action"
+            aria-label={`Remove ${device.name}`}
+            disabled={!!acting}
+            onclick={() => void actAndFocus({ action: "remove", device: device.id }, "devices-card")}
+          >
+            Remove
+          </button>
+        {/if}
+      </div>
+    {/each}
+    {#if open && !status.pairing}
+      <CardRow>
+        <Button
+          id="pair-device"
+          size="compact"
+          loading={acting === "pair"}
+          disabled={!!acting}
+          onclick={() => void actAndFocus({ action: "pair" }, "pairing")}
+        >
+          Pair a device
+        </Button>
+      </CardRow>
+    {/if}
+  </Card>
+{/if}
+
+<Card title="Tailscale">
   {#snippet action()}
-    {#if status && tailscale?.state === "ready" && status.address && !remote.elsewhere}<Toggle
-        label="Remote access"
+    {#if status && tailscale?.state === "ready" && status.address}<Toggle
+        label="Remote access through Tailscale"
         checked={status.on}
         disabled={!!acting}
-        onchange={(event) => void act({ action: (event.currentTarget as HTMLInputElement).checked ? "on" : "off" })}
+        onchange={(event) => turnTailscale((event.currentTarget as HTMLInputElement).checked)}
       />{/if}
   {/snippet}
-  {#if remote.elsewhere}
-    <CardRow>
-      <p class="flex items-start gap-2 text-sm" role="status">
-        <Icon name="laptop" class="mt-0.5 w-4 h-4 shrink-0" />Remote access and paired devices are managed in PiSpark on the computer it
-        runs on, not from a paired device.
-      </p>
-    </CardRow>
-  {:else if !status || !tailscale}
+  {#if !status || !tailscale}
     <CardRow>
       {#if error}<p class="flex items-center gap-2 text-sm" role="alert">
           <Icon name="alert" class="w-4 h-4 shrink-0" /><span class="flex-1">{error}</span>
@@ -131,22 +247,21 @@
         </p>{:else}<p class="text-sm text-muted-foreground" role="status">Checking Tailscale…</p>{/if}
     </CardRow>
   {:else if tailscale.state === "missing"}
-    {@render setup("Tailscale isn’t installed on this computer", "", true)}
+    {@render setup(`Tailscale isn’t installed on ${computer}`, "", true)}
   {:else if tailscale.state === "stopped"}
-    {@render setup("Tailscale isn’t running or signed in", "Open Tailscale on this computer and sign in, then check again.")}
+    {@render setup("Tailscale isn’t running or signed in", `Open Tailscale on ${computer} and sign in, then check again.`)}
   {:else if !status.address}
-    {@render setup("Tailscale has no name for this computer", "Switch on MagicDNS in your Tailscale admin (DNS page), then check again.")}
+    {@render setup(`Tailscale has no name for ${computer}`, "Switch on MagicDNS in your Tailscale admin (DNS page), then check again.")}
   {:else}
     <CardRow label="Address">
       <span class="mono flex-1">{status.address}</span>
       <button type="button" class="icon" aria-label="Copy address" title="Copy" onclick={() => void copy(status.address!)}>
         <Icon name="copy" class="w-4 h-4" />
       </button>
-      <span class="sr-only" role="status">{copied}</span>
     </CardRow>
-    <CardRow label="Tailscale">
+    <CardRow label="Signed in">
       <span class="text-muted-foreground">
-        Signed in{tailscale.account ? ` as ${tailscale.account}` : ""} · this computer is “{tailscale.machine}”
+        {tailscale.account || "Yes"} · {local ? "this computer" : "the server"} is “{tailscale.machine}”
       </span>
     </CardRow>
     {#if status.enableUrl && !status.on}
@@ -170,70 +285,101 @@
         </div>
       </CardRow>
     {:else if !status.on}
-      <CardRow><p class="text-muted-foreground">Off. PiSpark answers only on this computer.</p></CardRow>
+      <CardRow><p class="text-muted-foreground">Off.</p></CardRow>
     {/if}
-    {#if status.error || error}<CardRow>
-        {#if status.error}<p role="alert" class="text-[var(--danger-foreground)]">{status.error}</p>{/if}
-        {#if error}<p role="alert" class="text-[var(--danger-foreground)]">{error}</p>{/if}
-      </CardRow>{/if}
+    {#if status.error}<CardRow><p role="alert" class="text-[var(--danger-foreground)]">{status.error}</p></CardRow>{/if}
   {/if}
 </Card>
 
-{#if status && !remote.elsewhere && tailscale?.state === "ready" && (status.on || status.devices.length)}
-  <Card title="Devices" count={String(status.devices.length + 1)}>
-    {#if status.on && status.pairing && status.address}
-      <div class="pair" id="pairing" tabindex="-1" role="group" aria-labelledby="pair-title">
-        <Qr text={status.pairing.url} label="Pairing link as a QR code" />
-        <div class="grow-line">
-          <p id="pair-title" class="text-sm font-medium">Scan with the device’s camera</p>
-          <p class="text-xs text-muted-foreground mt-0.5">
-            It must be signed in to your Tailscale. Or open <span class="mono">{bare(status.address)}</span> on the device and type the code.
-          </p>
-          <p class="code mt-2" aria-label={`Code ${status.pairing.code.split("").join(" ")}`}>{spaced(status.pairing.code)}</p>
-          <p class="text-xs text-muted-foreground mt-1">Waiting for the device · works once · expires in {clock(left)}</p>
-          <div class="mt-2">
-            <Button size="compact" disabled={!!acting} onclick={() => void actAndFocus({ action: "cancel-pairing" }, "pair-device")}>
-              Cancel
-            </Button>
-          </div>
+{#if status}
+  <Card title="Your own address">
+    {#each status.own as address (address)}
+      {@const checked = status.checked?.address === address ? status.checked : undefined}
+      <div class="line">
+        <div class="min-w-0 flex-1">
+          <p class="mono">{address}</p>
+          {#if checked?.ok}<p class="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
+              <Icon name="check" class="w-3.5 h-3.5" />Reaches PiSpark
+            </p>{:else if checked}<p class="text-xs mt-0.5 text-[var(--danger-foreground)]" role="alert">{checked.problem}</p>{/if}
         </div>
-      </div>
-    {/if}
-    <div class="device" id="devices-card" tabindex="-1">
-      <Icon name="laptop" class="w-4 h-4 text-muted-foreground shrink-0" />
-      <span class="font-medium">This computer</span><span class="text-xs text-muted-foreground">always allowed</span>
-    </div>
-    {#each status.devices as device (device.id)}
-      <div class="device">
-        <Icon name="phone" class="w-4 h-4 text-muted-foreground shrink-0" />
-        <span class="font-medium">{device.name}</span>
-        <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{used(device)}</span>
+        <button type="button" class="text-action" aria-label={`Proxy settings for ${address}`} onclick={() => (showing = address)}>
+          Proxy
+        </button>
         <button
           type="button"
-          class="icon"
-          aria-label={`Remove ${device.name}`}
-          title="Remove"
+          class="text-action"
+          aria-label={`Check ${address}`}
           disabled={!!acting}
-          onclick={() => void actAndFocus({ action: "remove", device: device.id }, "devices-card")}
+          onclick={() => void act({ action: "check", address })}
         >
-          <Icon name="close" class="w-4 h-4" />
+          {acting === "check" ? "Checking…" : "Check"}
+        </button>
+        <button type="button" class="text-action" aria-label={`Remove ${address}`} disabled={!!acting} onclick={() => drop(address)}>
+          Remove
         </button>
       </div>
     {/each}
-    {#if status.on && !status.pairing}
-      <CardRow>
-        <Button
-          id="pair-device"
-          size="compact"
-          loading={acting === "pair"}
-          disabled={!!acting}
-          onclick={() => void actAndFocus({ action: "pair" }, "pairing")}
-        >
-          Pair a device
-        </Button>
-      </CardRow>
-    {/if}
+    <CardRow>
+      <form class="add" onsubmit={add} novalidate>
+        <Input
+          label={status.own.length ? "Another address" : "Address"}
+          placeholder="https://pi.example.com"
+          density="compact"
+          bind:value={adding}
+          autocomplete="off"
+          inputmode="url"
+          class="flex-1"
+        />
+        <Button type="submit" size="compact" loading={acting === "add"} disabled={!!acting || !adding.trim()}>Add</Button>
+      </form>
+      <p class="text-xs text-muted-foreground mt-1.5">
+        {addError || "Your own domain, behind nginx or Caddy on " + computer + ". PiSpark accepts it from now on, and checks it."}
+      </p>
+    </CardRow>
+    {#if error && !status.error}<CardRow><p role="alert" class="text-[var(--danger-foreground)]">{error}</p></CardRow>{/if}
   </Card>
+{/if}
+
+{#if showing && status}
+  {@const lines = proxyLines(showing, status.port)}
+  <Modal label="Proxy settings" title="Proxy settings" size="wide" onclose={() => (showing = undefined)}>
+    <div class="space-y-3 text-sm">
+      <p class="text-muted-foreground">
+        Your proxy on {computer} forwards <span class="mono">{showing}</span> to PiSpark. In nginx, inside the address’s server block:
+      </p>
+      <div class="snippet">
+        <pre>{lines.nginx}</pre>
+        <button type="button" class="icon" aria-label="Copy nginx settings" title="Copy" onclick={() => void copy(lines.nginx)}>
+          <Icon name="copy" class="w-4 h-4" />
+        </button>
+      </div>
+      <p class="text-muted-foreground">Or Caddy, which gets the certificate itself:</p>
+      <div class="snippet">
+        <pre>{lines.caddy}</pre>
+        <button type="button" class="icon" aria-label="Copy Caddy settings" title="Copy" onclick={() => void copy(lines.caddy)}>
+          <Icon name="copy" class="w-4 h-4" />
+        </button>
+      </div>
+      <p class="text-muted-foreground">
+        Then press Check: PiSpark asks the address, through your proxy, and says what to change if it doesn’t reach.
+      </p>
+    </div>
+  </Modal>
+{/if}
+
+{#if asked}
+  <ConfirmDialog
+    title={asked.title}
+    text={asked.text}
+    action={asked.label}
+    busy={!!acting}
+    onconfirm={() => {
+      const action = asked!.action;
+      asked = undefined;
+      void act(action);
+    }}
+    oncancel={() => (asked = undefined)}
+  />
 {/if}
 
 <style>
@@ -274,7 +420,23 @@
     background: var(--accent);
     color: var(--foreground);
   }
-  .device {
+  .text-action {
+    flex-shrink: 0;
+    min-height: 2rem;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
+  }
+  .text-action:hover:not(:disabled) {
+    color: var(--foreground);
+    background: var(--accent);
+  }
+  .text-action:disabled {
+    opacity: 0.5;
+  }
+  .device,
+  .line {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -285,6 +447,30 @@
   .device:focus,
   .pair:focus {
     outline: none;
+  }
+  .add {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    width: 100%;
+  }
+  .snippet {
+    position: relative;
+    display: flex;
+    gap: 0.25rem;
+    align-items: flex-start;
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+  }
+  .snippet pre {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 0.625rem 0.75rem;
+    overflow-x: auto;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--text-xs);
+    line-height: 1.6;
   }
   .pair {
     display: flex;
