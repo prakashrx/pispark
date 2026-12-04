@@ -49,6 +49,39 @@ test("history loads by cursor; the snapshot only adds what the client lacks", as
   expect(live.history.map((i) => i.id)).toEqual(["z", "a", "b", "c"]);
 });
 
+test("history asked for alongside the live view: a snapshot arriving first waits for it instead of asking again", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const get = vi.fn(async (path: string) => {
+    if (path !== "/api/sessions/s/items?limit=40") throw new Error("unexpected " + path);
+    await gate;
+    return page([item("a", "one")], "a") as never;
+  });
+  const live = new LiveSession(get);
+  live.prefetch("s");
+  live.prefetch("s");
+  const applied = live.apply("s", snapshot("a"));
+  release();
+  expect(await applied).toBe(true);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(live.items.map((i) => i.id)).toEqual(["a"]);
+  // Loaded once: a later prefetch (a reconnect) asks nothing.
+  live.prefetch("s");
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+test("a history read that failed alongside the live view is read again from the snapshot", async () => {
+  let calls = 0;
+  const get = vi.fn(async () => {
+    if (++calls === 1) throw new Error("lost");
+    return page([item("a", "one")], "a") as never;
+  });
+  const live = new LiveSession(get);
+  live.prefetch("s");
+  expect(await live.apply("s", snapshot("a"))).toBe(true);
+  expect(live.items.map((i) => i.id)).toEqual(["a"]);
+});
+
 test("operations grow the tail in place and a commit moves finished items into history", async () => {
   const { live } = follow({ "?limit=40": page([item("a", "hi", "user")], "a") });
   await live.load("s");

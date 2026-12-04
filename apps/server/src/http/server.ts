@@ -26,7 +26,19 @@ function json(response: ServerResponse, status: number, body: unknown) {
   response.end(JSON.stringify(body));
 }
 
-async function serveStatic(path: string, webRoot: string, response: ServerResponse, head: boolean) {
+/**
+ * The encoding to answer a static file with: the build writes a Brotli and a gzip copy beside each
+ * larger file (`<file>.br`, `<file>.gz`).
+ */
+function encodingFor(accepted: string | string[] | undefined): { suffix: string; name: string }[] {
+  const header = String(accepted ?? "");
+  const ways: { suffix: string; name: string }[] = [];
+  if (/\bbr\b/.test(header)) ways.push({ suffix: ".br", name: "br" });
+  if (/\bgzip\b/.test(header)) ways.push({ suffix: ".gz", name: "gzip" });
+  return ways;
+}
+
+async function serveStatic(path: string, webRoot: string, response: ServerResponse, head: boolean, accepted?: string | string[]) {
   // Only the built entry, icon, and assets are served directly.
   if (path !== "/" && !ROOT_FILES.has(path) && !path.startsWith("/assets/")) return false;
   const file = resolve(webRoot, path === "/" ? "index.html" : `.${path}`);
@@ -38,10 +50,23 @@ async function serveStatic(path: string, webRoot: string, response: ServerRespon
     const [root, canonicalFile] = await Promise.all([realpath(webRoot), realpath(file)]);
     // Containment must hold after resolving symlinks as well as before.
     if (!isInside(root, canonicalFile) || !(await stat(canonicalFile)).isFile()) return false;
-    const body = await readFile(canonicalFile);
+    let body: Buffer | undefined;
+    let encoding: string | undefined;
+    for (const way of encodingFor(accepted)) {
+      body = await readFile(canonicalFile + way.suffix).catch(() => undefined);
+      if (body) {
+        encoding = way.name;
+        break;
+      }
+    }
+    body ??= await readFile(canonicalFile);
     response.writeHead(200, {
       "Content-Type": contentType,
       "Content-Length": body.length,
+      Vary: "Accept-Encoding",
+      ...(encoding ? { "Content-Encoding": encoding } : {}),
+      // Build files are named by their content: they never change, so a browser keeps them.
+      ...(path.startsWith("/assets/") ? { "Cache-Control": "public, max-age=31536000, immutable" } : {}),
     });
     response.end(head ? undefined : body);
     return true;
@@ -95,14 +120,15 @@ export function createAppServer({
         json(response, 405, { error: "invalid-input" });
         return;
       }
-      if (root && (await serveStatic(path, root, response, request.method === "HEAD"))) return;
+      const accepted = request.headers["accept-encoding"];
+      if (root && (await serveStatic(path, root, response, request.method === "HEAD", accepted))) return;
       // SPA fallback for non-asset, non-API GET requests.
       if (
         root &&
         request.method === "GET" &&
         !path.startsWith("/api/") &&
         !path.startsWith("/assets/") &&
-        (await serveStatic("/", root, response, false))
+        (await serveStatic("/", root, response, false, accepted))
       )
         return;
       json(response, 404, { error: "not-found" });

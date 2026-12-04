@@ -151,6 +151,27 @@ test("when the line ends every reader ends; the next one to follow on opens it a
   again.forEach((each) => each.stop());
 });
 
+test("the last reader gone, the line is let go at once: the next session shown opens a fresh one and keeps it", async () => {
+  const server = liveServer(undefined, (page, added) => added.forEach((id) => page.send(snapshot(id))));
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
+  const line = new LiveLine();
+  const first = keep((signal) => line.session("a", signal));
+  await waitFor(() => expect(first.values).toHaveLength(1));
+  // Switching sessions: one has left (the line is closing) and the next comes before it has closed.
+  first.stop();
+  await first.done;
+  const next = keep((signal) => line.session("b", signal));
+  await waitFor(() => expect(next.values[0]?.type).toBe("snapshot"));
+  expect(server.pages).toHaveLength(2);
+  expect(server.pages[0]!.signal.aborted).toBe(true);
+  expect(server.page?.following).toEqual(["b"]);
+  // The old line closing afterwards doesn't end the reader on the new one.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  server.page!.send({ type: "ops", sessionId: "b", seq: 1, ops: [] });
+  await waitFor(() => expect(next.values).toHaveLength(2));
+  next.stop();
+});
+
 test("a session read afresh while the server still sends it is left out once and stated again, so it starts with a snapshot", async () => {
   const server = liveServer(undefined, (page, added) => added.forEach((id) => page.send(snapshot(id))));
   vi.stubGlobal("fetch", vi.fn(server.fetch));

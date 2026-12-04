@@ -24,7 +24,7 @@ import { SecretsHttp } from "./secrets-http.js";
 import { validEndpoint } from "./push.js";
 import { RemoteHttp, type Admission } from "./remote-http.js";
 import { SessionFiles } from "./session-files.js";
-import { WorkspaceLive } from "./workspace-live.js";
+import { WorkspaceLive, listedForChanges } from "./workspace-live.js";
 
 /** A history page may carry one large item. */
 const ITEMS_FRAME = 1024 * 1024;
@@ -104,7 +104,7 @@ export class SessionHttp {
     this.secrets = new SecretsHttp(runtime.secrets, this.logger);
     this.files = new SessionFiles(runtime);
     this.workspace = new WorkspaceLive({
-      sessions: () => [this.runtime.list(), this.runtime.archivedCount(), this.runtime.unreadableSessions],
+      sessions: () => [listedForChanges(this.runtime.list()), this.runtime.archivedCount(), this.runtime.unreadableSessions],
       // Which agents there are and what each is (an app or not): an app made or removed shows without a reload.
       agents: () => this.runtime.agentsListed().map(({ id, name, home, valid }) => [id, name, home, valid]),
       schedules: () => this.runtime.listSchedules(),
@@ -215,7 +215,7 @@ export class SessionHttp {
     if (await this.background(request, response, path, url)) return;
 
     if (method === "POST" && path === "/api/commands" && plain)
-      return sendJson(response, 202, this.commands.submit(validCommand(await body(request))));
+      return sendJson(response, 202, await this.commands.answer(validCommand(await body(request))));
     if (method === "GET" && /^\/api\/receipts\/[\w-]+$/.test(path) && plain) {
       const receipt = this.commands.receipt(path.split("/").at(-1)!);
       return sendJson(response, receipt ? 200 : 404, receipt ?? { error: "unknown-receipt" });

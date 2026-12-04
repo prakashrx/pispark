@@ -107,6 +107,8 @@ export class SessionClient {
   private refreshTimer?: ReturnType<typeof setInterval>;
   private following?: AbortController;
   private refreshing = false;
+  /** The first reads are on their way: the stream's first `ready` needn't read again. */
+  private fresh = false;
   private mounting = false;
   private offline = () => this.current?.offline();
   private online = () => this.reconnect();
@@ -137,26 +139,32 @@ export class SessionClient {
     this.backend = "Loading";
     this.error = "";
     this.errorKind = undefined;
-    void this.providers.refresh();
+    // Everything the workspace needs is asked for at once: over a slow link each wait costs a round trip.
+    void this.providers.refresh({ usable: true });
     void this.agents.refresh();
     window.addEventListener("beforeunload", this.beforeUnload);
     window.addEventListener("offline", this.offline);
     window.addEventListener("online", this.online);
     this.catalogLoading = true;
     this.catalogError = false;
+    // The live stream opens before the first reads, so what changes while they are on their way is
+    // told; its first `ready` then doesn't read it all again.
+    this.fresh = true;
+    this.follow();
     try {
-      this.catalog = await this.transport.json<Catalog>("/api/catalog");
       void this.transport
         .json<HostSettings>("/api/settings")
         .then((settings) => (this.settings = settings))
         .catch(() => {});
+      const [catalog] = await Promise.all([this.transport.json<Catalog>("/api/catalog"), this.refresh()]);
+      this.catalog = catalog;
       this.catalogLoading = false;
-      await this.refresh();
       this.listedDone();
       this.backend = "Connected";
       this.refreshTimer ??= setInterval(() => void this.poll(), 60_000);
-      this.follow();
     } catch {
+      this.following?.abort();
+      this.following = undefined;
       this.listedDone();
       if (!this.disposed) {
         this.backend = "Disconnected";
@@ -171,11 +179,8 @@ export class SessionClient {
   }
   /** Everything the workspace shows: the session list, then schedules, routines, processes and the host. */
   async refresh() {
+    for (const store of [this.schedules, this.routines, this.processes, this.host]) void store.refresh().catch(() => {});
     await this.refreshList();
-    void this.schedules.refresh().catch(() => {});
-    void this.routines.refresh().catch(() => {});
-    void this.processes.refresh().catch(() => {});
-    void this.host.refresh().catch(() => {});
   }
   /**
    * Follows the workspace stream: on `ready` everything is read once, then only what changed. If the
@@ -194,12 +199,15 @@ export class SessionClient {
             if (source.signal.aborted) return;
             received = true;
             failures = 0;
-            if (event.type === "ready") await this.poll();
+            if (event.type === "ready" && this.fresh) this.fresh = false;
+            else if (event.type === "ready") await this.poll();
             else await this.changed(event.areas);
           }
         } catch {
           /* lost: read once below to say whether the server is there, then follow on */
         }
+        // A stream that ended before its `ready`: the next one reads everything.
+        this.fresh = false;
         if (source.signal.aborted || this.disposed) return;
         // The server ends the stream after a while on purpose: follow on at once.
         if (received) continue;

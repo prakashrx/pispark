@@ -5,6 +5,7 @@ import { request, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { SafeLogger } from "../src/core/logger.js";
 import { createAppServer } from "../src/http/server.js";
 import type { SessionHttp } from "../src/http/session-http.js";
@@ -109,6 +110,40 @@ test("serves built HTML and assets with types, HEAD, and method boundaries", asy
   assert.equal(await head.text(), "");
   assert(Number(head.headers.get("content-length")) > 0);
   assert.equal((await fetch(base, { method: "POST" })).status, 405);
+});
+
+test("build files go compressed when the browser takes it, and are kept for good; the entry is read fresh", async (t) => {
+  const { webRoot } = await fixture(t);
+  const source = "console.log('" + "x".repeat(4000) + "');";
+  await writeFile(join(webRoot, "assets", "big.js"), source);
+  await writeFile(join(webRoot, "assets", "big.js.br"), brotliCompressSync(source));
+  await writeFile(join(webRoot, "assets", "big.js.gz"), gzipSync(source));
+  const base = await listen(t, createAppServer({ webRoot }));
+  const get = (path: string, encoding?: string) =>
+    new Promise<{ headers: Record<string, string | string[] | undefined>; body: Buffer }>((resolve, reject) => {
+      const req = request(base, { path, headers: encoding ? { "Accept-Encoding": encoding } : {} }, (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  const br = await get("/assets/big.js", "gzip, deflate, br");
+  assert.equal(br.headers["content-encoding"], "br");
+  assert.equal(brotliDecompressSync(br.body).toString(), source);
+  assert.match(String(br.headers["cache-control"]), /immutable/);
+  assert.equal(br.headers.vary, "Accept-Encoding");
+  const gz = await get("/assets/big.js", "gzip");
+  assert.equal(gz.headers["content-encoding"], "gzip");
+  assert.equal(gunzipSync(gz.body).toString(), source);
+  const plain = await get("/assets/big.js");
+  assert.equal(plain.headers["content-encoding"], undefined);
+  assert.equal(plain.body.toString(), source);
+  // A file without compressed copies goes as it is.
+  assert.equal((await get("/assets/app.js", "br")).headers["content-encoding"], undefined);
+  // The entry names the current build files: never kept.
+  assert.equal((await get("/", "br")).headers["cache-control"], "no-store");
 });
 
 test("rejects raw/encoded traversal, hidden files, backslashes and malformed paths", async (t) => {

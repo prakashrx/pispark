@@ -107,6 +107,27 @@ test("ProviderHttp: two clients cannot observe/respond/cancel each other's trans
   assert.deepEqual((await (await fetch(h.origin + "/api/sessions")).json()).sessions, []);
 });
 
+test("ProviderHttp: ?usable lists every provider with only the models that can be chosen now, and goes compressed", async (t) => {
+  const h = await host(t);
+  const whole = await fetch(h.origin + "/api/providers");
+  // fetch asks for compressed answers and unpacks them; the whole catalogue comes compressed.
+  assert.match(whole.headers.get("content-encoding") ?? "", /^(br|gzip)$/);
+  const full = (await whole.json()) as { providers: { id: string; models: { available: boolean }[] }[] };
+  const response = await fetch(h.origin + "/api/providers?usable");
+  assert.equal(response.status, 200);
+  const usable = (await response.json()) as typeof full;
+  assert.deepEqual(
+    usable.providers.map((p) => p.id),
+    full.providers.map((p) => p.id),
+  );
+  assert(usable.providers.every((p) => p.models.every((m) => m.available)));
+  assert.equal(
+    usable.providers.reduce((n, p) => n + p.models.length, 0),
+    full.providers.reduce((n, p) => n + p.models.filter((m) => m.available).length, 0),
+  );
+  assert.equal((await fetch(h.origin + "/api/providers?usable&check")).status, 400);
+});
+
 test("ProviderHttp: strict payloads, no query capabilities, unsupported methods, bounded response/request", async (t) => {
   const h = await host(t);
   const catalog = await fetch(h.origin + "/api/providers");

@@ -43,9 +43,15 @@ export class ProviderHttp {
   async handle(request: IncomingMessage, response: ServerResponse, local = true) {
     try {
       const url = new URL(request.url!, "http://localhost");
-      // `?check`: try each saved sign-in too (Settings → Providers asks when it opens).
-      if (request.method === "GET" && url.pathname === "/api/providers" && (!url.search || url.search === "?check")) {
-        sendJson(response, 200, await this.settings.catalog({ check: url.search === "?check" }), 2 * 1024 * 1024);
+      // `?check`: try each saved sign-in too (Settings → Providers asks when it opens). `?usable`: each
+      // provider with only the models that can be chosen now, what the workspace needs when it opens.
+      if (request.method === "GET" && url.pathname === "/api/providers" && ["", "?check", "?usable"].includes(url.search)) {
+        const catalog = await this.settings.catalog({ check: url.search === "?check" });
+        const answer =
+          url.search === "?usable"
+            ? { ...catalog, providers: catalog.providers.map((p) => ({ ...p, models: p.models.filter((m) => m.available) })) }
+            : catalog;
+        sendJson(response, 200, answer, 2 * 1024 * 1024);
         return;
       }
       if (url.search) throw new ProviderError("auth-invalid");

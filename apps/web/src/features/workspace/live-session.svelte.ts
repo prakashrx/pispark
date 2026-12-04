@@ -18,6 +18,8 @@ export class LiveSession {
   /** The session's last entry id as far as `history` goes; `undefined` until history is loaded. */
   private head: string | null | undefined;
   private seq = 0;
+  /** The newest items, asked for alongside the live view rather than after its snapshot. */
+  private loading?: Promise<void>;
 
   constructor(private readonly get: Get) {}
 
@@ -40,6 +42,16 @@ export class LiveSession {
     this.more = false;
     this.head = undefined;
     this.seq = 0;
+  }
+  /**
+   * Starts reading the newest items now, for a session not shown before: the snapshot that follows
+   * then finds them on their way instead of asking for them after it, a round trip saved.
+   */
+  prefetch(id: string) {
+    if (this.loaded || this.loading) return;
+    this.loading = this.load(id)
+      .catch(() => {})
+      .finally(() => (this.loading = undefined));
   }
   /** The newest items. */
   async load(id: string) {
@@ -85,6 +97,7 @@ export class LiveSession {
   /** Applies one event; `false` means the stream is out of step and must be opened again. */
   async apply(id: string, event: LiveEvent): Promise<boolean> {
     if (event.type === "snapshot") {
+      if (this.loading) await this.loading;
       this.doc = event.doc;
       this.seq = 0;
       if (event.head !== this.head) await this.catchUp(id);
