@@ -2,13 +2,12 @@
   /**
    * Settings › Extensions & MCP, the MCP part: servers set up once, for every agent. One quiet line
    * each, with what the last check found in words and a switch to use it. Opening a line shows its
-   * address, how agents reach its tools, the tools, and Sign in / Check again / Remove. Paste an
+   * address, the tools, and Sign in / Check again / Remove. Paste an
    * address or another app's JSON to add one; a server that needs a sign-in opens on it.
    */
   import { onDestroy, onMount } from "svelte";
   import Icon from "../../lib/ui/Icon.svelte";
   import Toggle from "../../lib/ui/Toggle.svelte";
-  import Segmented from "../../lib/ui/Segmented.svelte";
   import type { McpServerInfo } from "../../../../server/src/contract/mcp-protocol";
   import { AuthClient } from "../settings/provider-client.svelte";
   import SignIn from "../sign-in/SignIn.svelte";
@@ -147,18 +146,6 @@
               {:else}
                 <p class="address mono">{s.url ?? s.command}</p>
                 {#if s.description}<p class="about">{s.description}</p>{/if}
-                <div class="setting">
-                  <span class="label">Agents reach its tools</span>
-                  <Segmented
-                    label={`How agents reach ${s.name}'s tools`}
-                    options={[
-                      { value: "code", label: "Through code" },
-                      { value: "direct", label: "Directly" },
-                    ]}
-                    value={s.exposure}
-                    onchange={(exposure) => void run("exposure", { name: s.name, exposure })}
-                  />
-                </div>
                 {#if s.state.kind === "ready" && s.state.tools.length}
                   <p class="tools"><span class="label">Tools</span> {s.state.tools.join(" · ")}</p>
                 {/if}
@@ -308,13 +295,6 @@
   }
   .about {
     font-size: var(--text-sm);
-  }
-  .setting {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 1rem;
   }
   .label {
     font-size: var(--text-xs);

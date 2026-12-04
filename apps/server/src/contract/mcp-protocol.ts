@@ -10,8 +10,6 @@ export interface McpServerInfo {
   url?: string;
   /** A server PiSpark starts on this computer: its command line. */
   command?: string;
-  /** How agents reach its tools: through code (Pi's codemode, the default) or directly. */
-  exposure: "code" | "direct";
   /** Every agent uses it. */
   on: boolean;
   state: McpServerState;

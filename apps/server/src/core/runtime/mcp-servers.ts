@@ -86,7 +86,6 @@ export class McpServers {
           ...(typeof config.description === "string" ? { description: config.description } : {}),
           ...(typeof config.url === "string" ? { url: config.url } : {}),
           ...(typeof config.command === "string" ? { command: [config.command, ...((config.args as string[]) ?? [])].join(" ") } : {}),
-          exposure: config.exposure === "direct" ? "direct" : "code",
           on: used.has(`shared:${item.name}`),
           state: this.states.get(item.name) ?? { kind: "unchecked" },
         } satisfies McpServerInfo;
@@ -111,14 +110,6 @@ export class McpServers {
     this.agents.removeLibraryMcp(name);
     this.states.delete(name);
     if (typeof server.url === "string") (await this.home()).credentials.remove(name, server.url);
-  }
-
-  /** How agents reach its tools: through code (Pi's default, `exposure` left out) or declared directly. */
-  setExposure(name: string, exposure: "code" | "direct"): void {
-    const config = { ...this.find(name) };
-    if (exposure === "direct") config.exposure = "direct";
-    else delete config.exposure;
-    this.agents.saveLibraryMcp(name, config);
   }
 
   /** Every agent uses it (Default selects it), or none does unless an agent selects it itself. */

@@ -102,7 +102,8 @@ export function createAppServer({
         json(response, 400, { error: "invalid-input" });
         return;
       }
-      if (path === "/api" || path.startsWith("/api/")) {
+      // A service returns the browser to /oauth/callback after a sign-in PiSpark started.
+      if (path === "/api" || path.startsWith("/api/") || path === "/oauth/callback") {
         if (sessions && path !== "/api/health") {
           await sessions.handle(request, response);
         } else if (path !== "/api/health") {

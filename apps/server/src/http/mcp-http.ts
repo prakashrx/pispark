@@ -14,7 +14,6 @@ const BODIES = {
   named: taking({ name }),
   add: taking({ source: Type.String({ minLength: 1, maxLength: 16_384 }), name: Type.Optional(name) }),
   use: taking({ name, on: Type.Boolean() }),
-  exposure: taking({ name, exposure: Type.Enum(["code", "direct"]) }),
 };
 
 /** The page the service sends the browser back to: says how it went, in plain words. */
@@ -70,11 +69,6 @@ export class McpHttp {
       case "/api/mcp/use": {
         const { name, on } = BODIES.use(input);
         servers.use(name, on);
-        break;
-      }
-      case "/api/mcp/exposure": {
-        const { name, exposure } = BODIES.exposure(input);
-        servers.setExposure(name, exposure);
         break;
       }
       case "/api/mcp/check":

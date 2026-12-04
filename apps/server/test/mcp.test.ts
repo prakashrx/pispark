@@ -52,8 +52,8 @@ test("a server set up in Settings is used by every agent until switched off; Pi 
   const { store, servers, removed } = await fixture(t);
   servers.save("docs", { url: "https://docs.example/mcp", headers: { Authorization: "Bearer ${DOCS_TOKEN}" } });
   assert.deepEqual(
-    servers.list().map((s) => [s.name, s.on, s.exposure, s.state.kind]),
-    [["docs", true, "code", "unchecked"]],
+    servers.list().map((s) => [s.name, s.on, s.state.kind]),
+    [["docs", true, "unchecked"]],
   );
   // Every agent's setup has it, with the key still a reference until the session fills it in.
   const setup = resolveSetup(store, { agent: "default" });
@@ -62,8 +62,6 @@ test("a server set up in Settings is used by every agent until switched off; Pi 
   // A session gets the secret filled in, in memory.
   const filled = mcpConfig(setup.mcpServers, (name) => (name === "DOCS_TOKEN" ? "s3cret" : undefined)).servers[0]!;
   assert.equal((filled.config as { headers: Record<string, string> }).headers.Authorization, "Bearer s3cret");
-  servers.setExposure("docs", "direct");
-  assert.equal(servers.list()[0]!.exposure, "direct");
   servers.use("docs", false);
   assert.equal(servers.list()[0]!.on, false);
   assert.deepEqual(Object.keys(resolveSetup(store, { agent: "default" }).mcpServers), []);
