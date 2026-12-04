@@ -43,6 +43,11 @@ export interface HostStatus {
   managed: boolean;
   version: string;
   address: string;
+  /**
+   * Where the server reaches itself (`http://127.0.0.1:<port>`): what agents and extensions on it use.
+   * A link to it in a reply or a view opens at `address` instead, wherever the person is.
+   */
+  self?: string;
   data: string;
   launcher?: Omit<LauncherStatus, "version">;
   /** What would be interrupted by a restart now. */

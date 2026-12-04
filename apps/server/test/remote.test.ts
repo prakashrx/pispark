@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { once } from "node:events";
 import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +19,32 @@ import { localProviderSettings } from "./fixtures/provider-settings.js";
 test("remote actions and pair requests: only the known shapes pass", () => {
   assert.deepEqual(validRemoteAction({ action: "on" }), { action: "on" });
   assert.deepEqual(validRemoteAction({ action: "remove", device: "a-1" }), { action: "remove", device: "a-1" });
-  for (const bad of [null, [], { action: "on", x: 1 }, { action: "remove" }, { action: "remove", device: "../x" }, { action: "reset" }])
+  assert.deepEqual(validRemoteAction({ action: "rename", device: "a-1", name: "  S21 " }), {
+    action: "rename",
+    device: "a-1",
+    name: "S21",
+  });
+  assert.deepEqual(validRemoteAction({ action: "add", address: "HTTPS://Pi.Example.com/" }), {
+    action: "add",
+    address: "https://pi.example.com",
+  });
+  assert.deepEqual(validRemoteAction({ action: "check", address: "https://pi.example.com:8443" }), {
+    action: "check",
+    address: "https://pi.example.com:8443",
+  });
+  for (const bad of [
+    null,
+    [],
+    { action: "on", x: 1 },
+    { action: "remove" },
+    { action: "remove", device: "../x" },
+    { action: "reset" },
+    { action: "rename", device: "a-1", name: "" },
+    { action: "add", address: "http://pi.example.com" },
+    { action: "add", address: "https://localhost" },
+    { action: "add", address: "https://pi.example.com/path" },
+    { action: "add", address: "https://user@pi.example.com" },
+  ])
     assert.equal(validRemoteAction(bad), undefined, JSON.stringify(bad));
   assert.deepEqual(validPairRequest({ code: "012345", name: "  My   phone " }), { code: "012345", name: "My phone" });
   for (const bad of [
@@ -94,7 +120,7 @@ class FakeTailscale implements TailscaleCli {
   }
 }
 
-test("remote access: only paired devices at the address, managed only from this computer", async (t) => {
+test("remote access: only paired devices at the address, and every paired device manages it", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "pispark-remote-http-"));
   const f = await localProviderSettings(root);
   const runtime = new SessionRuntime({ home: join(root, "pispark") }, f.settings);
@@ -191,12 +217,20 @@ test("remote access: only paired devices at the address, managed only from this 
   const cookie = paired.cookie!.split(";")[0]!;
   assert.equal((await call("/api/remote/pair", { ...remote, body: { code, name: "Again" } })).status, 403, "a code works once");
 
-  // Paired: the app works; the settings don't.
+  // Paired: the app works, and so do the settings: every paired device is the owner's. It sees
+  // itself marked, renames itself, and pairs the next device at its own address.
   assert.equal((await call("/api/sessions", { ...remote, cookie })).status, 200);
-  assert.equal((await call("/api/remote", { ...remote, cookie })).status, 403);
-  assert.equal((await call("/api/remote", { ...remote, cookie, body: { action: "pair" } })).status, 403);
+  const seen = (await call("/api/remote", { ...remote, cookie })).body;
+  assert.equal(seen.self, paired.body.device.id);
+  status = (await call("/api/remote", { ...remote, cookie, body: { action: "rename", device: seen.self, name: "S21" } })).body;
+  assert.equal(status.devices[0].name, "S21");
+  status = (await call("/api/remote", { ...remote, cookie, body: { action: "pair" } })).body;
+  assert.equal(status.pairing.url, `https://${remoteHost}/pair#${status.pairing.code}`);
+  await call("/api/remote", { ...remote, cookie, body: { action: "cancel-pairing" } });
+  // A device that isn't paired manages nothing.
+  assert.equal((await call("/api/remote", remote)).status, 401);
   const me = await call("/api/remote/me", { ...remote, cookie });
-  assert.equal(me.body.device.name, "Phone");
+  assert.equal(me.body.device.name, "S21");
   assert.ok(me.cookie?.startsWith(cookie), "opening the app renews the cookie");
   status = (await call("/api/remote")).body;
   assert.equal(status.devices.length, 1);
@@ -240,4 +274,102 @@ test("remote access: only paired devices at the address, managed only from this 
   // A forwarded request is never this computer, even with a loopback Host.
   assert.equal((await call("/api/sessions", { headers: { "X-Forwarded-For": "100.64.0.2" } })).status, 403);
   assert.equal((await call("/api/sessions", { headers: { "Tailscale-User-Login": "me@example.com" } })).status, 403);
+  for (const header of ["Via", "X-Real-IP", "Forwarded", "X-Forwarded-Proto", "X-Forwarded-Host"])
+    assert.equal((await call("/api/sessions", { headers: { [header]: "x" } })).status, 403, header);
+  // nginx left as it comes speaks HTTP/1.0 to the server behind it, passing a loopback Host and no
+  // mark: that is never this computer either.
+  const old = await new Promise<string>((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1", () => socket.end(`GET /api/sessions HTTP/1.0\r\nHost: 127.0.0.1:${port}\r\n\r\n`));
+    let text = "";
+    socket.on("data", (chunk) => (text += chunk));
+    socket.on("end", () => resolve(text));
+    socket.on("error", reject);
+  });
+  assert.match(old, /^HTTP\/1\.1 403/);
+});
+
+test("own addresses: accepted while listed, checked through the proxy, and dropped", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "pispark-remote-own-"));
+  const f = await localProviderSettings(root);
+  const runtime = new SessionRuntime({ home: join(root, "pispark") }, f.settings);
+  let answer: () => Response = () => new Response(JSON.stringify({ remote: true }));
+  const probed: string[] = [];
+  const access = new RemoteAccess(join(root, "remote.json"), new FakeTailscale(), undefined, async (url) => {
+    probed.push(url);
+    return answer();
+  });
+  const handlers = new SessionHttp(runtime, undefined, undefined, undefined, undefined, access);
+  const server = createAppServer({ sessions: handlers });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = (server.address() as { port: number }).port;
+  t.after(async () => {
+    await handlers.shutdown();
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+    await rm(root, { recursive: true, force: true });
+  });
+  const call = (path: string, options: { host?: string; body?: unknown; headers?: Record<string, string> } = {}) =>
+    new Promise<{ status: number; body: any }>((resolve, reject) => {
+      const data = options.body === undefined ? undefined : JSON.stringify(options.body);
+      const host = options.host ?? `127.0.0.1:${port}`;
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port,
+          path,
+          method: data ? "POST" : "GET",
+          headers: {
+            Host: host,
+            ...(data ? { Origin: options.host ? `https://${host}` : `http://${host}`, "Content-Type": "application/json" } : {}),
+            ...options.headers,
+          },
+        },
+        (res) => {
+          let text = "";
+          res.on("data", (c) => (text += c));
+          res.on("end", () => resolve({ status: res.statusCode!, body: text ? JSON.parse(text) : undefined }));
+        },
+      );
+      req.on("error", reject);
+      req.end(data);
+    });
+  const own = { host: "pi.example.com", headers: { "X-Forwarded-For": "203.0.113.9" } };
+  // Not listed: refused like any other name.
+  assert.equal((await call("/api/remote/me", own)).status, 403);
+  let status = (await call("/api/remote", { body: { action: "add", address: "https://Pi.Example.com/" } })).body;
+  assert.equal((await call("/api/remote", { body: { action: "add", address: "http://pi.example.com" } })).status, 400, "HTTPS only");
+  assert.deepEqual(status.own, ["https://pi.example.com"]);
+  assert.deepEqual(status.checked, { address: "https://pi.example.com", ok: true });
+  assert.deepEqual(probed, ["https://pi.example.com/api/remote/me"]);
+  assert.equal(status.port, port);
+  // Listed: devices pair there, without Tailscale.
+  assert.deepEqual((await call("/api/remote/me", own)).body, { remote: true });
+  assert.equal((await call("/api/sessions", own)).status, 401);
+  status = (await call("/api/remote", { body: { action: "pair" } })).body;
+  assert.equal(status.pairing.url, `https://pi.example.com/pair#${status.pairing.code}`);
+  // What a check finds says what to change.
+  for (const [response, problem] of [
+    [() => new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }), /proxy_set_header Host \$host/],
+    [() => new Response("Bad Gateway", { status: 502 }), new RegExp(`point it at http://127\\.0\\.0\\.1:${port}`)],
+    [() => new Response(JSON.stringify({ remote: false })), /as this computer’s own/],
+    [() => new Response("<html>"), /Something else answers/],
+    [
+      () => {
+        throw new Error("ENOTFOUND");
+      },
+      /couldn’t reach this address/,
+    ],
+  ] as const) {
+    answer = response;
+    status = (await call("/api/remote", { body: { action: "check", address: "https://pi.example.com" } })).body;
+    assert.equal(status.checked.ok, false);
+    assert.match(status.checked.problem, problem);
+  }
+  // Dropped: refused again, and the code showing goes with the last way in.
+  status = (await call("/api/remote", { body: { action: "drop", address: "https://pi.example.com" } })).body;
+  assert.deepEqual(status.own, []);
+  assert.equal(status.pairing, undefined);
+  assert.equal((await call("/api/remote/me", own)).status, 403);
+  assert.equal((await call("/api/remote", { body: { action: "drop", address: "https://pi.example.com" } })).status, 404);
 });

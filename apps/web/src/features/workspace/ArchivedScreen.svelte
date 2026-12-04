@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { theComputer } from "../../lib/where";
   import { onMount, tick } from "svelte";
   import Button from "../../lib/ui/Button.svelte";
   import ConfirmDialog from "../../lib/ui/ConfirmDialog.svelte";
@@ -89,7 +90,7 @@
 {#if asked}
   <ConfirmDialog
     title="Delete this session?"
-    text={`“${sessionName(asked)}” and its messages are deleted from this computer. This can’t be undone.`}
+    text={`“${sessionName(asked)}” and its messages are deleted from ${theComputer()}. This can’t be undone.`}
     action="Delete session"
     busy={deleting}
     onconfirm={() => void act(asked.id, "delete")}

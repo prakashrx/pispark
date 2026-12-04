@@ -43,53 +43,76 @@ The installer:
 
 ## On a server (VPS)
 
-The same install line works on a server, as your own user (not root). PiSpark has no login of its own and never listens on the internet: you reach it from your own devices through [Tailscale](https://tailscale.com), a private network between them.
-
-**1. Set up Tailscale on the server, once.** Skip this if it is already there. It is the only step that needs your password:
-
-```sh
-curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up --operator=$USER
-```
-
-Open the link it prints and sign in. `--operator=$USER` lets PiSpark, running as you, publish itself on Tailscale. If Tailscale was already set up without it, run `sudo tailscale set --operator=$USER`.
-
-**2. Install PiSpark:**
+The same install line works on a server, as your own user (not root):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.sh | sh
 ```
 
-With no desktop to open, the installer:
+PiSpark keeps running after you log out (no password needed). It has no login of its own and listens only on the server itself; you open it from your own devices, which pair with a code. With no desktop to open, the installer asks how:
 
-- keeps PiSpark running after you log out (no password needed for that);
-- turns on remote access, at `https://<server>.<tailnet>.ts.net`;
-- shows a 6-digit code and a QR code, and waits.
-
-**3. Pair your phone.** Install Tailscale on the phone and sign in to the same account. Scan the QR code, or open the address and type the code, give the device a name and press **Pair**. In the phone's browser menu, choose **Add to Home screen** to use PiSpark like an app.
-
-The first time, Tailscale may say Serve isn't switched on for your tailnet: the installer shows the Tailscale admin link that switches it on. Open it, then run `pispark remote on`.
-
-If something is missing, the installer says what to run and carries on; nothing fails. Afterwards:
-
-```sh
-pispark remote          # on or off, the address, the paired devices
-pispark remote on       # or off
-pispark pair            # pair another phone or computer
+```text
+How will you open PiSpark from your phone or laptop?
+  1  Tailscale: a private network between your devices
+  2  My own domain, behind nginx or Caddy on this computer
+  3  Only from this computer for now, through SSH
 ```
 
-**Without Tailscale**, reach PiSpark from your own computer through SSH, then open <http://127.0.0.1:3300>:
+It then shows a 6-digit code and a QR code. Scan it with your phone (or open the address and type the code), give the device a name and press **Pair**. In the phone's browser menu, choose **Add to Home screen** to use PiSpark like an app. Every paired device can manage PiSpark: pair the next one, rename or remove devices, under Settings → Remote access.
+
+If Tailscale is already set up and lets you serve, the installer skips the question and goes straight to the code.
+
+**1. Tailscale.** Setting it up is the one step that needs your password, and the installer shows it:
+
+```sh
+curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up --operator=$USER
+```
+
+`--operator=$USER` lets PiSpark, running as you, publish itself on your tailnet at `https://<server>.<tailnet>.ts.net`. Then run `pispark remote on`. The first time, Tailscale may say Serve isn't switched on for your tailnet, with a link to the admin page that switches it on.
+
+**2. Your own domain.** Give the address (such as `https://pi.example.com`). PiSpark shows the lines for nginx or Caddy and checks the address once your proxy answers:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+```
+
+The address must be HTTPS. The proxy must pass the address on (`Host`) and mark the request as forwarded: PiSpark accepts only addresses it knows, and a request the proxy forwards is never treated as the server itself. Caddy does both by itself, and gets the certificate too: `pi.example.com { reverse_proxy 127.0.0.1:3000 }`.
+
+**3. Only this computer for now.** Open PiSpark from your own computer through SSH, then <http://127.0.0.1:3300> (any free local port works in place of 3300):
 
 ```sh
 ssh -N -L 3300:127.0.0.1:3000 you@your-server
 ```
 
-Any free local port works in place of 3300. Don't open PiSpark's port to the internet, or put it behind a reverse proxy: PiSpark refuses requests addressed to any other name.
+Through the tunnel you are the server itself, with Settings → Remote access too. Set up Tailscale or a domain later with `pispark remote`, which asks the same question.
+
+**From the server's terminal:**
+
+```sh
+pispark remote                       # how it stands; the paired devices, numbered
+pispark pair                         # pair another phone or computer
+pispark remote on | off              # Tailscale
+pispark remote add https://pi.example.com   # your own address (drop to stop, check to check it)
+pispark remote rename 2 "Work laptop"
+pispark remote remove 2              # a lost phone
+```
+
+`pispark pair` always works from the server's terminal, even if every device was removed.
 
 ## On your phone or another computer
 
-On a computer with a desktop, use Settings → Remote access. Install [Tailscale](https://tailscale.com/download) on that computer and on your phone, and sign both in to the same account. Then press **Turn on**: PiSpark asks Tailscale to serve it at `https://<computer>.<tailnet>.ts.net` (with the install's port, such as `:3100`, when it isn't on port 3000). The first time, Tailscale may say Serve isn't switched on for your tailnet; the page links to the Tailscale admin page that switches it on.
+On a computer with a desktop, use Settings → Remote access. With Tailscale: install [Tailscale](https://tailscale.com/download) on that computer and on your phone, sign both in to the same account, and switch Tailscale on there: PiSpark asks Tailscale to serve it at `https://<computer>.<tailnet>.ts.net` (with the install's port, such as `:3100`, when it isn't on port 3000). Or add your own address, behind nginx or Caddy, as on a server.
 
-Press **Pair a device** and scan the QR code with the phone (or open the address on it and type the 6-digit code), name the device and press Pair. In the phone's browser menu, choose Add to Home screen to use PiSpark like an app. Remove a device on the same page; [security](../SECURITY.md) has the details. `pispark remote` and `pispark pair` do the same from a terminal.
+Press **Pair a device** and scan the QR code with the phone (or open the address on it and type the 6-digit code), name the device and press Pair. In the phone's browser menu, choose Add to Home screen to use PiSpark like an app. A paired device manages PiSpark like the computer itself: it can pair the next device, and rename or remove devices on the same page. [Security](../SECURITY.md) has the details. `pispark remote` and `pispark pair` do the same from a terminal.
+
+Links to PiSpark itself that agents or extensions pass on (`http://127.0.0.1:3000/…`) open at the address you are using.
 
 ## Server environment
 

@@ -52,7 +52,12 @@ const sessions = new SessionHttp(
   developmentOrigin,
   new ProviderHttp(providers, logger),
   logger,
-  new HostHttp(link, paths.root, () => runtime.runningWork()),
+  new HostHttp(
+    link,
+    paths.root,
+    () => runtime.runningWork(),
+    () => runtime.address,
+  ),
   new RemoteAccess(paths.remote),
 );
 const server = createAppServer({ webRoot, sessions, logger });

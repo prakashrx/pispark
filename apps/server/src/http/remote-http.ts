@@ -11,9 +11,9 @@ export type Admission = { local: true } | { local: false; device?: RemoteDevice 
 const COOKIE_AGE = 400 * 24 * 60 * 60;
 
 /**
- * `/api/remote`: remote access settings and pairing (this computer only); `/api/remote/me`: what
- * the asking browser is; `/api/remote/pair`: a device at the remote address pairs with a code.
- * Invoked only inside SessionHttp's guard.
+ * `/api/remote`: remote access settings and pairing (this computer and every paired device: they are
+ * all the owner's); `/api/remote/me`: what the asking browser is; `/api/remote/pair`: a device at a
+ * remote address pairs with a code. Invoked only inside SessionHttp's guard.
  */
 export class RemoteHttp {
   constructor(
@@ -22,9 +22,9 @@ export class RemoteHttp {
     private readonly ended: (device?: string) => void = () => {},
   ) {}
 
-  /** The Host header PiSpark accepts besides its loopback addresses, while remote access is on. */
-  get host(): string | undefined {
-    return this.access.devices.host;
+  /** Whether PiSpark accepts this Host header besides its loopback addresses: an address remote access serves at. */
+  accepts(host: string | undefined): boolean {
+    return this.access.devices.accepts(host);
   }
 
   /** Each install has its own cookie: cookies are shared across ports of one host. */
@@ -79,11 +79,13 @@ export class RemoteHttp {
         return sendJson(response, code === "limit" ? 409 : 403, { error: code === "limit" ? "limit" : "invalid-code" });
       }
     }
-    // Everything else is the computer's own settings: never from a device, paired or not.
-    if (!who.local) return sendJson(response, 403, { error: "forbidden" });
+    // Everything else is managing remote access: this computer or a paired device, never one that isn't.
+    if (!who.local && !who.device) return sendJson(response, 403, { error: "forbidden" });
     if (path !== "/api/remote") return sendJson(response, 404, { error: "not-found" });
     const port = request.socket.localPort!;
-    if (request.method === "GET") return sendJson(response, 200, await this.access.status(port, this.target(request)));
+    // A device sees itself marked, and pairs the next one at the address it uses.
+    const asking = who.local ? undefined : { origin: `https://${request.headers.host}`, device: who.device!.id };
+    if (request.method === "GET") return sendJson(response, 200, await this.access.status(port, this.target(request), asking));
     if (request.method !== "POST") return sendJson(response, 405, { error: "invalid-input" });
     const action = validRemoteAction(await body(request, 4096));
     if (!action) return sendJson(response, 400, { error: "invalid-input" });
@@ -105,7 +107,21 @@ export class RemoteHttp {
         this.access.devices.remove(action.device);
         this.ended(action.device);
         break;
+      case "rename":
+        this.access.devices.rename(action.device, action.name);
+        break;
+      case "add":
+        await this.access.addOwn(action.address, port);
+        break;
+      case "drop":
+        this.access.dropOwn(action.address);
+        // Devices at that address go with it: their streams end, and their next request is refused.
+        this.ended();
+        break;
+      case "check":
+        await this.access.check(action.address, port);
+        break;
     }
-    sendJson(response, 200, await this.access.status(port, this.target(request)));
+    sendJson(response, 200, await this.access.status(port, this.target(request), asking));
   }
 }

@@ -26,6 +26,21 @@ import { RemoteHttp, type Admission } from "./remote-http.js";
 import { SessionFiles } from "./session-files.js";
 import { WorkspaceLive, listedForChanges } from "./workspace-live.js";
 
+/**
+ * Whether a proxy forwarded the request: proxies (Tailscale Serve, nginx, Caddy) mark what they forward,
+ * and nginx left as it comes speaks HTTP/1.0 to the server behind it, which no browser does. Without
+ * this, a proxy that passes neither the address nor a mark would make the internet look like this computer.
+ */
+function forwarded(request: IncomingMessage): boolean {
+  const headers = request.headers;
+  return (
+    request.httpVersion === "1.0" ||
+    ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "via", "tailscale-user-login"].some(
+      (name) => headers[name] !== undefined,
+    )
+  );
+}
+
 /** A history page may carry one large item. */
 const ITEMS_FRAME = 1024 * 1024;
 /** A loopback Host, on any port (or none): this computer, possibly through an SSH tunnel. */
@@ -97,6 +112,7 @@ export class SessionHttp {
         ),
         runtime.dataFolder,
         () => runtime.runningWork(),
+        () => runtime.address,
       );
     this.agents = new AgentHttp(runtime.agents, (target) => runtime.discoverTools(target));
     this.remote = remote && new RemoteHttp(remote, (device) => this.endRemote(device));
@@ -137,8 +153,8 @@ export class SessionHttp {
   }
 
   /**
-   * Only requests on a loopback socket, for a loopback Host, or for the remote address while remote
-   * access is on (Tailscale Serve proxies it to loopback). Same-origin only.
+   * Only requests on a loopback socket, for a loopback Host, or for an address remote access accepts
+   * (Tailscale's while it is on, the owner's own behind their proxy). Same-origin only.
    *
    * A loopback Host may name any port: an SSH tunnel (`ssh -L 3300:127.0.0.1:3000`) reaches this
    * server as `127.0.0.1:3300`. The Host check is there against DNS rebinding, which a literal
@@ -149,10 +165,9 @@ export class SessionHttp {
     if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(socket ?? "")) return;
     const host = request.headers.host;
     const local = !!host && LOOPBACK_HOST.test(host);
-    if (!host || (!local && host !== this.remote?.host)) return;
-    // Proxies (Tailscale Serve among them) mark what they forward. A forwarded request is never this
-    // computer, even if a proxy rewrote its Host to a loopback one.
-    if (local && (request.headers["x-forwarded-for"] || request.headers["tailscale-user-login"])) return;
+    if (!host || (!local && !this.remote?.accepts(host))) return;
+    // A forwarded request is never this computer, even if a proxy rewrote its Host to a loopback one.
+    if (local && forwarded(request)) return;
     const origin = request.headers.origin;
     if (origin && origin !== (local ? `http://${host}` : `https://${host}`) && !(local && origin === this.developmentOrigin)) return;
     if (request.headers["sec-fetch-site"] === "cross-site") return;

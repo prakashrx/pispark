@@ -12,6 +12,8 @@
   let name = $state(guessName());
   let error = $state("");
   let pairing = $state(false);
+  /** The code was refused: say where a new one comes from. */
+  let expired = $state(false);
   // The code stays out of the address bar and history once read.
   if (scanned) history.replaceState(null, "", location.pathname);
 
@@ -27,7 +29,7 @@
     event.preventDefault();
     error = "";
     const clean = deviceName(name);
-    if (!PAIRING_CODE.test(digits)) return void (error = "Enter the 6-digit code shown on your computer.");
+    if (!PAIRING_CODE.test(digits)) return void (error = "Enter the 6-digit code.");
     if (!clean) return void (error = "Give this device a name, up to 60 characters.");
     pairing = true;
     try {
@@ -44,12 +46,13 @@
       codeShown = true;
       error =
         reason === "limit"
-          ? "PiSpark has as many paired devices as it allows. Remove one on your computer first."
+          ? "PiSpark has as many paired devices as it allows. Remove one from a paired device first."
           : reason === "forbidden"
-            ? "Remote access is off on your computer."
-            : "That code didn’t work. It may have expired or been used: make a new one on your computer.";
+            ? "Remote access is off for this address."
+            : "That code didn’t work. Codes last 5 minutes and work once.";
+      expired = reason !== "limit" && reason !== "forbidden";
     } catch {
-      error = "Couldn’t reach PiSpark. Check this device is connected to your Tailscale.";
+      error = "Couldn’t reach PiSpark. Check this device is online (and on your Tailscale, if that is how you reach it).";
     } finally {
       pairing = false;
     }
@@ -63,8 +66,8 @@
     <div>
       <h1 id="pair-heading">Pair this device</h1>
       <p class="text-sm text-muted-foreground mt-1">
-        {#if codeShown}On your computer, open PiSpark → Settings → Remote access → Pair a device, then scan the code with this device’s
-          camera, or type the code here.{:else}The code came with the QR code. Give this device a name so you can recognise it in PiSpark.{/if}
+        {#if codeShown}Type the 6-digit code, or scan its QR code with this device’s camera.{:else}The code came with the QR code. Give this
+          device a name so you can recognise it in PiSpark.{/if}
       </p>
     </div>
     {#if codeShown}
@@ -87,14 +90,37 @@
       <Input bind:value={name} maxlength={60} autocomplete="off" />
     </label>
     {#if error}<p id="pair-error" role="alert" class="text-sm text-[var(--danger-foreground)]">{error}</p>{/if}
+    {#if codeShown}
+      <div class="where text-sm" class:attention={expired}>
+        <p class="font-medium">{expired ? "Get a new code" : "Where codes come from"}</p>
+        <ul>
+          <li>On a device that’s already paired: Settings → Remote access → <strong>Pair a device</strong></li>
+          <li>On the computer running PiSpark, in its terminal: <code>pispark pair</code></li>
+        </ul>
+      </div>
+    {/if}
     <Button type="submit" variant="primary" class="big" loading={pairing}>Pair</Button>
-    <p class="text-[0.8125rem] text-muted-foreground">
-      Only devices on your Tailscale can open this page. Pairing lets this one use PiSpark until you remove it.
-    </p>
+    <p class="text-[0.8125rem] text-muted-foreground">Pairing lets this device use and manage PiSpark until you remove it.</p>
   </form>
 </main>
 
 <style>
+  .where {
+    color: var(--muted-foreground);
+  }
+  .where.attention {
+    color: var(--foreground);
+  }
+  .where ul {
+    margin: 0.25rem 0 0;
+    padding-left: 1.1rem;
+    list-style: disc;
+    line-height: 1.6;
+  }
+  .where code {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--text-xs);
+  }
   .pair-page {
     min-height: 100dvh;
     display: flex;

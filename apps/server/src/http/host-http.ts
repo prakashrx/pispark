@@ -16,6 +16,7 @@ export class HostHttp {
     private readonly link: HostLink,
     private readonly data: string,
     private readonly running: () => RunningWork,
+    private readonly self: () => string = () => "",
   ) {}
   status(request: IncomingMessage): HostStatus {
     const launcher = this.link.launcher();
@@ -25,6 +26,7 @@ export class HostHttp {
       version,
       // A loopback Host is plain HTTP; the remote address (Tailscale Serve) is HTTPS.
       address: `${/^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(request.headers.host ?? "") ? "http" : "https"}://${request.headers.host}`,
+      ...(this.self() ? { self: this.self() } : {}),
       data: this.data,
       ...(launcher ? { launcher: rest as HostStatus["launcher"] } : {}),
       running: this.running(),

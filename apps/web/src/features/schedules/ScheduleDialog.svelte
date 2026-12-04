@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { theComputer } from "../../lib/where";
   /**
    * A schedule in a dialog (set 7): when it runs, read back in words; the prompt; how each run is
    * kept; its last run with Run now and the earlier runs; Delete, Cancel, Save. Adding one is the
@@ -199,7 +200,7 @@
       <Textarea id="{id}-prompt" rows={3} bind:value={prompt} aria-describedby="{id}-prompt-help" class="w-full" />
       <p id="{id}-prompt-help" class="note">
         {run === "new" ? "Sent as the first message of each run’s session. " : ""}Runs while you’re away use this session’s agent and tools,
-        with this computer’s permissions.
+        with {theComputer()}’s permissions.
       </p>
     </div>
     {#if current}

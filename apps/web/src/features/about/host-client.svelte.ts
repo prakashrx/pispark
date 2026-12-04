@@ -1,5 +1,6 @@
 import type { HostAction, HostStatus, ReleaseNotes, UpdateState } from "../../../../server/src/contract/host-protocol";
 import { CommandFailed, type Transport } from "../workspace/transport";
+import { setSelf } from "../../lib/own-links";
 
 /**
  * This PiSpark's version, where it runs and its updates (`/api/host`), read with the session list.
@@ -34,6 +35,7 @@ export class HostClient {
   async refresh(): Promise<void> {
     try {
       const status = await this.transport.json<HostStatus>("/api/host");
+      setSelf(status.self);
       this.seen(status);
       const u = status.launcher?.update;
       if (u?.phase === "restarting") this.away(u.version);

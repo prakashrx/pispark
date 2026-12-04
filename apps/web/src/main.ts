@@ -3,6 +3,7 @@ import App from "./App.svelte";
 import PairPage from "./features/remote/PairPage.svelte";
 import type { RemoteSelf } from "../../server/src/contract/remote-protocol";
 import { rememberPaired, wasPaired } from "./features/remote/paired";
+import { followOwnLinks } from "./lib/own-links";
 import "@fontsource-variable/inter";
 import "./lib/theme/themes.css";
 import "./app.css";
@@ -29,6 +30,7 @@ async function unpaired(): Promise<boolean> {
   }
 }
 function app() {
+  followOwnLinks();
   // A paired device that opens a pairing link again just goes to the app.
   if (location.pathname === "/pair") history.replaceState(null, "", "/");
   mount(App, { target: target! });

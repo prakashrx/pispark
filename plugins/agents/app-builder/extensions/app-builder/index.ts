@@ -33,7 +33,7 @@ interface Api {
   app(agent: string): Promise<Standing>;
   startSession(fields: { brief: string; title?: string; agent?: string; folder?: string; collect?: boolean }): Promise<Answer>;
   wait(fields: { ids?: string[]; seconds?: number }, signal?: AbortSignal): Promise<Answer>;
-  /** Where this PiSpark is: the address the person opens it at. */
+  /** Where this PiSpark reaches itself, on its own computer. */
   place: { address: string };
 }
 
@@ -45,8 +45,11 @@ const RUN_SECONDS = 300;
 export default function appBuilder(pi: ExtensionAPI) {
   let host: Api | undefined;
   pi.events.emit("pispark:api", (api: Api) => (host = api));
-  /** Where an app shows at its own address, on this PiSpark (the address it says it is at). */
-  const address = (app: string) => `${host?.place.address || "http://127.0.0.1:3000"}/#/app/${app}`;
+  /**
+   * Where the agent's own browser, on the server, opens an app: PiSpark's address as it reaches itself
+   * (`place.address`). Not the person's: they may be on a phone. Unset outside PiSpark.
+   */
+  const address = (app: string) => (host?.place.address ? `${host.place.address}/#/app/${app}` : undefined);
   /** The app this session builds; none when it works anywhere else. */
   let at: Places | undefined;
   let watching: FSWatcher[] = [];
@@ -305,7 +308,11 @@ export default function appBuilder(pi: ExtensionAPI) {
           "PiSpark loads your change when you call app_check, and once more when your turn ends; not at every file you write. When your turn ends, the person can undo what it changed in one click; only the newest turn's change can be undone.",
           `The app's data is ${at.data}: its real data. The app's code finds it as its working folder (ctx.cwd). Anything you add there to try something, take out again before you finish.`,
           "The person sees the app running in the Preview view (beside this conversation, or a screen of its own on a phone), at phone and desktop size, and on Home. It comes forward by itself when you finish work that changed the app: no need to tell them to open it.",
-          `To look at the app yourself, open ${address(at.app)} in the browser, at phone size and at desktop size.`,
+          ...(address(at.app)
+            ? [
+                `To look at the app yourself, open ${address(at.app)} in the browser, at phone size and at desktop size. That address is for your browser on the server; to point the person at the app, link /#/app/${at.app} (it opens wherever they are).`,
+              ]
+            : []),
           "Never switch a routine on or let the app stay awake yourself (`routine:` and `hold:` in agent.json's on and off): those are the person's, in App info.",
           ...(earlier.length
             ? [

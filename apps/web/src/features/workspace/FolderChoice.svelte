@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { theComputer } from "../../lib/where";
   import Button from "../../lib/ui/Button.svelte";
   import Input from "../../lib/ui/Input.svelte";
   import Selector from "../../lib/ui/Selector.svelte";
@@ -54,7 +55,7 @@
         }}
       >
         <div class="flex-1 min-w-0">
-          <Input label="Another folder" placeholder="Full path on this computer" density="compact" bind:value={other} />
+          <Input label="Another folder" placeholder={`Full path on ${theComputer()}`} density="compact" bind:value={other} />
         </div>
         <Button size="compact" type="submit">Use</Button>
       </form>
