@@ -1,4 +1,6 @@
 import { DependencyPreparationError } from "./extension-dependencies.js";
+import { mcpCredentials } from "./pi-boundary.js";
+import type { McpHome } from "./mcp.js";
 import { THINKING_LEVELS, type ThinkingLevel } from "../../contract/agent-protocol.js";
 import { sessionTitle } from "../../contract/session-title.js";
 import { randomUUID } from "node:crypto";
@@ -232,6 +234,7 @@ export class SessionRuntime {
       holds: (session) => this.live.get(session.id) === session,
       setup: (metadata) => resolveSetup(this.agents, this.target(metadata)),
       secret: (name) => this.secrets.field(name),
+      mcp: () => this.mcp(),
       keepSecretSetting: (metadata, extension, flag, secret) => this.keepSecretSetting(metadata, extension, flag, secret),
       model: (metadata, setup) => this.model(metadata, setup),
       summary: (session) => this.summary(session.metadata, session),
@@ -1394,6 +1397,16 @@ export class SessionRuntime {
    */
   address = "";
   /** The data folder this runtime reads and writes. */
+  private mcpHome?: Promise<McpHome>;
+  /** MCP sign-ins and log, one for every session: `mcp-auth.json` and `logs/mcp.log` in PiSpark's home. */
+  mcp(): Promise<McpHome> {
+    this.mcpHome ??= mcpCredentials(join(this.dataFolder, "mcp-auth.json"), this.dataFolder).then((credentials) => ({
+      credentials,
+      logPath: join(this.dataFolder, "logs", "mcp.log"),
+    }));
+    this.mcpHome.catch(() => (this.mcpHome = undefined));
+    return this.mcpHome;
+  }
   get dataFolder(): string {
     return homePaths(this.configuration.home).root;
   }
