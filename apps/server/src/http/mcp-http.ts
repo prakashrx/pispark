@@ -30,11 +30,7 @@ const page = (done: boolean) =>
  * routes (`/api/providers/auth/observe|cancel`), which answer for any sign-in by its own token.
  */
 export class McpHttp {
-  constructor(
-    readonly servers: McpServers,
-    /** The address remote devices reach this server at, while remote access is on. */
-    private readonly remoteHost: () => string | undefined,
-  ) {}
+  constructor(readonly servers: McpServers) {}
 
   async callback(request: IncomingMessage, response: ServerResponse) {
     const host = request.headers.host ?? "localhost";
@@ -82,14 +78,8 @@ export class McpHttp {
         break;
       case "/api/mcp/sign-in": {
         const { name } = BODIES.named(input);
-        // The service sends the browser back to the address it reached PiSpark at.
-        const remote = this.remoteHost();
-        const redirect = who.local
-          ? `http://${request.headers.host}/oauth/callback`
-          : remote
-            ? `https://${remote}/oauth/callback`
-            : undefined;
-        if (!redirect) throw new RuntimeError("invalid-input");
+        // The service sends the browser back to the address it reached PiSpark at (admitted, so ours).
+        const redirect = `${who.local ? "http" : "https"}://${request.headers.host}/oauth/callback`;
         return sendJson(response, 201, await servers.signIn(name, redirect, who.local && hasDesktop() ? "here" : "elsewhere"));
       }
       default:

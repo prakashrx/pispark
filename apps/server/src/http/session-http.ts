@@ -129,7 +129,6 @@ export class SessionHttp {
         (name) => runtime.secrets.field(name),
         providers?.auth.flows ?? new SignIns(),
       ),
-      () => this.remote?.host,
     );
     this.files = new SessionFiles(runtime);
     this.workspace = new WorkspaceLive({
