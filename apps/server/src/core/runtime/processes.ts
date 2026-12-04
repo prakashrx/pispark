@@ -580,12 +580,20 @@ async function descendants(root: number, groupFile?: string): Promise<number[]> 
     "-NoProfile",
     "-NonInteractive",
     "-Command",
-    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
+    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks)" }',
   ]);
-  for (const line of table.split(/\r?\n/)) {
-    const [id, parent] = line.trim().split(/\s+/).map(Number);
-    if (!id || parent === undefined || Number.isNaN(parent)) continue;
-    children.set(parent, [...(children.get(parent) ?? []), id]);
+  const rows = table
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([id, parent, started]) => id && parent !== undefined && !Number.isNaN(parent) && !Number.isNaN(started));
+  const startedAt = new Map(rows.map(([id, , started]) => [id!, started!]));
+  for (const [id, parent, started] of rows) {
+    // Windows keeps a process's parent id after the parent exits, and gives that id to new
+    // processes. A "parent" that started after the child is such a newcomer, not its parent:
+    // without this check, ending a command could end an unrelated process (PiSpark itself).
+    const parentStarted = startedAt.get(parent!);
+    if (parentStarted === undefined || parentStarted > started!) continue;
+    children.set(parent!, [...(children.get(parent!) ?? []), id!]);
   }
   const found = new Set<number>();
   const visit = (id: number) => {
