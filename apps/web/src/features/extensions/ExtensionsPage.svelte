@@ -1,6 +1,7 @@
 <script lang="ts">
   /**
-   * Settings › Extensions: what's set up once for every agent. Each extension that has
+   * Settings › Extensions & MCP: what's set up once for every agent. MCP servers come first
+   * (`McpServers`). Each extension that has
    * settings is a quiet line; opening it shows its settings, the values every agent starts from.
    * An agent changes one for itself on its own Extensions tab ("from Settings" there).
    */
@@ -10,6 +11,7 @@
   import { agentRequest } from "../agent/agent-client.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
   import SettingLines from "./SettingLines.svelte";
+  import McpServers from "../mcp/McpServers.svelte";
 
   const secrets = useSessions().secrets;
   let extensions = $state<ExtensionCatalogEntry[]>();
@@ -40,6 +42,7 @@
 </script>
 
 <div class="extensions">
+  <McpServers />
   <section aria-labelledby="extensions-title">
     <div class="head">
       <h2 id="extensions-title">Extensions</h2>

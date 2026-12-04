@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mcpExtension, type McpHome } from "./mcp.js";
 import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,6 +161,8 @@ export async function createSessionServices(options: {
     requests?: { bind: (bus: EventBus) => () => void };
     /** A secret's value, on the server, for a setting that points to it. */
     secret?: (name: string) => string | undefined;
+    /** Where the agent's MCP servers keep their sign-ins; without it, MCP servers don't load. */
+    mcp?: McpHome;
     /** The agent's secret settings as they are now (they change without a reload). */
     secretSettings?: () => NonNullable<Setup["secretSettings"]>;
     /** Asks the person for a secret an extension needs; resolves with the secret's name, or undefined for "Not now". */
@@ -248,7 +251,12 @@ export async function createSessionServices(options: {
   const unbindRequests = host.requests?.bind(eventBus);
   let loadedExtensions;
   try {
-    loadedExtensions = await loadExplicitExtensions([builtIn, ...setup.extensionPaths], cwd, eventBus);
+    // Pi's MCP extension, on the agent's servers, only when it has some.
+    const mcp =
+      host.mcp && Object.keys(setup.mcpServers).length
+        ? [{ name: "mcp", factory: mcpExtension(setup.mcpServers, (name) => host.secret?.(name), host.mcp) }]
+        : [];
+    loadedExtensions = await loadExplicitExtensions([builtIn, ...setup.extensionPaths], cwd, eventBus, mcp);
     // PiSpark's own tools are reserved: an agent extension may not shadow them.
     const reserved = [...(loadedExtensions.extensions[0]?.tools.keys() ?? [])];
     if (

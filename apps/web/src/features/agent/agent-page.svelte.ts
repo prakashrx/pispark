@@ -7,12 +7,13 @@ import type { AgentTarget, ItemType, ResolvedItem } from "../../../../server/src
 import type { AgentClient } from "./agent-client.svelte";
 import { withField } from "./frontmatter";
 
-export type Kind = "instructions" | "skills" | "prompts" | "extensions";
+export type Kind = "instructions" | "skills" | "prompts" | "extensions" | "mcp";
 export const KINDS: Record<Kind, { title: string; one: string }> = {
   instructions: { title: "Instructions", one: "instruction" },
   skills: { title: "Skills", one: "skill" },
   prompts: { title: "Prompts", one: "prompt" },
   extensions: { title: "Extensions", one: "extension" },
+  mcp: { title: "MCP", one: "server" },
 };
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 

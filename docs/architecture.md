@@ -72,4 +72,4 @@ Static paths are decoded once, refuse dot segments, hidden files, nulls and back
 
 ## Not built yet
 
-Sources (finding and connecting agents and extensions), styles, connecting an agent's MCP servers, reaching PiSpark by name from other devices, isolating extension code, and extension places beyond a session. New backend work starts as [VISION.md §11](../VISION.md#11-direction-for-the-next-development-phase) says: look at what Pi already provides, propose the smallest design, agree on it, then build.
+Sources (finding and connecting agents and extensions), styles, reaching PiSpark by name from other devices, isolating extension code, and extension places beyond a session. New backend work starts as [VISION.md §11](../VISION.md#11-direction-for-the-next-development-phase) says: look at what Pi already provides, propose the smallest design, agree on it, then build.

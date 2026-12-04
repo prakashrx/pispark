@@ -115,11 +115,18 @@ export class AuthClient {
   private timer?: ReturnType<typeof setTimeout>;
   constructor(private readonly changed: () => void) {}
   async start(provider: string, method: "api_key" | "oauth") {
+    return this.begin(() => providerRequest<{ id: string; token: string }>("/auth/start", { provider, method }));
+  }
+  /**
+   * Follows a sign-in another route started (an MCP server's): any sign-in the server runs is
+   * observed, answered and cancelled the same way, by its own token.
+   */
+  async begin(starting: () => Promise<{ id: string; token: string }>) {
     if (this.busy || this.capability) return;
     this.busy = true;
     this.error = "";
     try {
-      const capability = await providerRequest<{ id: string; token: string }>("/auth/start", { provider, method });
+      const capability = await starting();
       this.capability = capability;
       this.expires = Date.now() + 600_000;
       this.lastObserved = Date.now();

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { McpHome } from "./mcp.js";
 import type { LogLevel } from "../../contract/log.js";
 import { basename, dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -156,6 +157,8 @@ export interface SessionHost {
   setup(metadata: SessionMetadata): Setup;
   /** A secret's value, for an extension setting that points to it. */
   secret?(name: string): string | undefined;
+  /** Where MCP servers keep their sign-ins and log, for a session whose agent has servers. */
+  mcp?(): Promise<McpHome>;
   /** The person chose a secret for an extension's setting in the conversation: keep it for the agent. */
   keepSecretSetting?(metadata: SessionMetadata, extension: string, flag: string, secret: string): void;
   /** The model the session runs: a provider's (chosen as Ask, agent and defaults say) or the tests' fixed one. */
@@ -579,7 +582,8 @@ export class Session {
     // Before extensions load: they may place components and raise notices while loading.
     const ui = this.createUi(cwd);
     const { extensionPaths, views } = this.loadExtensions(setup, ui);
-    const services = await this.services(setup, extensionPaths, views, cwd, dir, model);
+    const mcp = Object.keys(setup.mcpServers).length ? await this.host.mcp?.() : undefined;
+    const services = await this.services(setup, extensionPaths, views, cwd, dir, model, mcp);
     const session = await this.createPi(services, manager, setup, cwd, dir, reopening);
     this.unsubscribe = session.subscribe((event) => this.onEvent(event));
     const rendering = new ExtensionRendering(session, () => this.changed());
@@ -689,6 +693,7 @@ export class Session {
     cwd: string,
     dir: string,
     { managed, fixed }: Awaited<ReturnType<SessionHost["model"]>>,
+    mcp?: McpHome,
   ) {
     const { metadata, host } = this;
     const development = !setup.toolsOff.includes(EXTENSION_TOOL);
@@ -718,6 +723,7 @@ export class Session {
       },
       host: {
         secret: (name) => host.secret?.(name),
+        mcp,
         secretSettings: () => {
           try {
             return host.setup(metadata).secretSettings ?? [];

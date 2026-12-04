@@ -48,7 +48,13 @@ const PI_BUILT_INS: { name: string; factory: ExtensionFactory }[] = [
  * whole resource loader (settings, packages, project trust), but not the explicit loader both use. No
  * discovery fallback.
  */
-export async function loadExplicitExtensions(paths: string[], cwd: string, bus: EventBus): Promise<LoadExtensionsResult> {
+export async function loadExplicitExtensions(
+  paths: string[],
+  cwd: string,
+  bus: EventBus,
+  /** More of Pi's own extensions for this session (its MCP servers), loaded like the built-ins. */
+  more: { name: string; factory: ExtensionFactory }[] = [],
+): Promise<LoadExtensionsResult> {
   let loader: ExplicitLoader;
   let fromFactory: FactoryLoader;
   try {
@@ -68,7 +74,7 @@ export async function loadExplicitExtensions(paths: string[], cwd: string, bus: 
   } catch {
     throw new RuntimeError("resources");
   }
-  for (const { name, factory } of PI_BUILT_INS) {
+  for (const { name, factory } of [...PI_BUILT_INS, ...more]) {
     const path = `builtin:${name}`;
     try {
       const extension = await fromFactory(factory, cwd, bus, result.runtime, path);
@@ -82,4 +88,34 @@ export async function loadExplicitExtensions(paths: string[], cwd: string, bus: 
   const taken = new Set(result.extensions.filter((e) => !e.replaceable).flatMap((e) => [...e.tools.keys()]));
   result.extensions = result.extensions.filter((e) => !e.replaceable || ![...e.tools.keys()].some((tool) => taken.has(tool)));
   return result;
+}
+
+/** The store of MCP sign-ins Pi's MCP extension reads, kept in one file PiSpark chooses. */
+export interface McpCredentials {
+  forServer(name: string, serverUrl: string): unknown;
+  tokens(name: string, serverUrl: string): unknown;
+  remove(name: string, serverUrl: string): boolean;
+}
+/**
+ * Compatibility debt: Pi's MCP extension takes a credential store, but Pi exports neither the store
+ * nor the file backend it is built on. Both are reached inside the pinned SDK, as the loader is.
+ */
+export async function mcpCredentials(file: string, lockDir: string): Promise<McpCredentials> {
+  try {
+    const [{ McpOAuthCredentialStore }, { FileAuthStorageBackend }] = (await Promise.all([
+      import(new URL("./extensions/mcp/oauth.js", packageEntry).href),
+      import(new URL("./core/auth-storage.js", packageEntry).href),
+    ])) as [{ McpOAuthCredentialStore?: unknown }, { FileAuthStorageBackend?: unknown }];
+    if (
+      (await pinnedVersion()) !== PINNED_PI ||
+      typeof McpOAuthCredentialStore !== "function" ||
+      typeof FileAuthStorageBackend !== "function"
+    )
+      throw new RuntimeError("sdk-version");
+    const Store = McpOAuthCredentialStore as new (backend: unknown, lockDir: string) => McpCredentials;
+    const Backend = FileAuthStorageBackend as new (path: string) => unknown;
+    return new Store(new Backend(file), lockDir);
+  } catch {
+    throw new RuntimeError("sdk-version");
+  }
 }

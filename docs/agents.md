@@ -33,9 +33,9 @@
 - **Customizing** an inherited item means adding one with the same name; the later layer wins.
 - `agent.json` is strict: unknown keys, malformed switches and `"default"` in `base` are refused, so typos never silently do nothing.
 - `"folder"` makes it a [project agent](#project-agents); `"home"` makes it an [app agent](#app-agents).
-- `"extensionSettings"` changes, for this agent, the settings an extension declares (its Pi flags, see [extensions](extensions.md#settings-keys-and-options-an-extension-needs)); the values every agent starts from are set in Settings › Extensions. A secret setting holds a secret's name, never its value.
+- `"extensionSettings"` changes, for this agent, the settings an extension declares (its Pi flags, see [extensions](extensions.md#settings-keys-and-options-an-extension-needs)); the values every agent starts from are set in Settings › Extensions & MCP. A secret setting holds a secret's name, never its value.
 - `"env"` gives the agent's shell commands environment variables, the same for every shell tool it has on (Pi's `bash` and `powershell`, through the spawn hook each takes). Plain values only: a value that points to a secret (`${NAME}`) is refused, since commands never see secrets.
-- **MCP servers** are part of the format and resolution, but are **not connected to sessions yet**; the editor says so.
+- **MCP servers** connect in the agent's sessions through Pi's own MCP client: `mcpServers` in `agent.json` (or a server from the Shared library, `mcp/<name>.json`) in Pi's `mcpServers` format. `${NAME}` in `env`, `headers` and `oauth.clientSecret` is filled from [Secrets](secrets.md) in memory when a session starts; other names stay for Pi to read from the environment. Pi's `mcp.json` is never read. Tools are reached through `codemode` unless a server says `"exposure": "direct"`. Sign-ins are kept in `mcp-auth.json` and server log lines in `logs/mcp.log`, in PiSpark's data folder, shared by every session.
 
 ## Resource sources
 
@@ -77,7 +77,7 @@ Default → parents (flattened) → this agent → the session's own layer, if a
 ```
 
 1. **Flatten:** walk `base` in order, ancestors before each agent; every agent appears once, even when two parents share it.
-2. **Apply in order:** extension settings start from Settings › Extensions; then each layer adds its items (a same-name item replaces the earlier one), applies its `on`/`off` switches and merges `settings`, `extensionSettings` (per setting) and `env` (per variable) key by key. Later layers win.
+2. **Apply in order:** extension settings start from Settings › Extensions & MCP; then each layer adds its items (a same-name item replaces the earlier one), applies its `on`/`off` switches and merges `settings`, `extensionSettings` (per setting) and `env` (per variable) key by key. Later layers win.
 
 Cycles and a missing parent are reported (`cycle`, `missing-parent`); at most 16 layers.
 
@@ -162,7 +162,7 @@ Agents lists every agent that is not an [app](#app-agents), Default first. An ag
 - **Extensions** list PiSpark's own tools first (**Built in**: Pi's built-in tools, including `codemode` and `tool_search`, on unless switched off, and those of PiSpark's own extension), then each extension with where it comes from and its tools. Opening one lists the tools it gives the agent, each with a switch. Tools are found by loading the agent's extensions without starting a session (cached by the setup's fingerprint); commands and views exist only while a session runs, so they aren't listed. Installing extensions from npm or git is not offered yet.
 - **Settings:** what it builds on (Default always first, then the parents; add or remove), its environment, where it's stored, and delete (not Default, not an agent another one builds on).
 - **Routines:** `routines: [{id, name, cron, prompt}]` in `agent.json` offers runs on a schedule, each a new session of the agent; inherited like the folder. Each is off until switched on with `routine:<id>` (on Background, or in Details of one of its sessions). `hold:<extension>` allows that extension to keep the agent's sessions loaded while no one watches ([hold](session-runtime.md#hold)). Both are ordinary `on`/`off` switches and are off unless switched on.
-- MCP servers are part of the format but aren't shown or connected yet.
+- **MCP** lists the servers the agent uses, each with where it comes from ("From Settings" for one set up in **Settings › Extensions & MCP**, which every agent uses while it's on there) and a switch for this agent. Addresses, sign-in and how tools are reached are set in Settings.
 
 Switches and settings save immediately; text saves from the save bar. Saves are revision-checked against the file's hash: if the file changed elsewhere, the save is refused and the latest version is shown. A session's own layer (Details ⋯ → Edit agent for this session) is edited with the same tabs, saving to that session only ("Only this session", "Make it this session's own"); it has no profile or settings.
 
