@@ -46,7 +46,13 @@ const quiet = () => {
 };
 const ready = { state: "ready", account: "me@example.com", machine: "box" } as const;
 const ADDRESS = "https://box.tail1234.ts.net";
-const base = { port: 3000, own: [] as string[], devices: [] as RemoteStatus["devices"] };
+const base = {
+  port: 3000,
+  own: [] as string[],
+  devices: [] as RemoteStatus["devices"],
+  forwarding: true,
+  forwards: [] as RemoteStatus["forwards"],
+};
 const pairing = (code: string, at = ADDRESS) => ({
   code,
   expiresAt: new Date(Date.now() + 300_000).toISOString(),

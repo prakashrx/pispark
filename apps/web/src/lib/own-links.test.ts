@@ -43,3 +43,14 @@ test("the computer is named for where the person is", () => {
   expect(theComputer(new URL("http://localhost:3000/"))).toBe("this computer");
   expect(theComputer(phone)).toBe("the server");
 });
+
+test("another program on the server is offered to open on this device, from another device only", async () => {
+  const { serverPort } = await import("./own-links");
+  setSelf("http://127.0.0.1:3000");
+  expect(serverPort("http://127.0.0.1:5173/src/App.tsx?x=1#top", phone)).toEqual({ port: 5173, rest: "/src/App.tsx?x=1#top" });
+  expect(serverPort("http://localhost:8000/", phone)).toEqual({ port: 8000, rest: "/" });
+  // PiSpark itself goes the other way (ownLink); the web and the computer itself are left alone.
+  expect(serverPort("http://127.0.0.1:3000/#/app/notes", phone)).toBeUndefined();
+  expect(serverPort("https://example.com/", phone)).toBeUndefined();
+  expect(serverPort("http://127.0.0.1:5173/", new URL("http://127.0.0.1:3000/"))).toBeUndefined();
+});

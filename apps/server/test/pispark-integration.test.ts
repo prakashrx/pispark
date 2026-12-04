@@ -1,4 +1,5 @@
 import { EXTENSION_TOOL } from "../src/core/runtime/extension-tool.js";
+import { FORWARD_TOOL } from "../src/core/runtime/forward-tool.js";
 import { RuntimeError } from "../src/core/runtime/errors.js";
 import { toolOf, VERBS } from "../src/contract/verbs.js";
 /** Pi's built-in extensions every session loads; their tools are on unless switched off. */
@@ -71,7 +72,7 @@ test("PiSpark integration: real native title-only calls, agent/no-agent isolatio
         request.context.messages.flatMap((message) =>
           message.role === "system" ? (message.toolsAdded ?? []).map((tool) => tool.name) : [],
         ),
-        [EXTENSION_TOOL, TITLE_TOOL, ...VERBS.map(toolOf), ...PI_BUILT_IN_TOOLS],
+        [EXTENSION_TOOL, FORWARD_TOOL, TITLE_TOOL, ...VERBS.map(toolOf), ...PI_BUILT_IN_TOOLS],
       );
     const prompts = JSON.stringify(f.control.requests.map((request) => request.context.messages.filter((m) => m.role === "system")));
     assert(prompts.includes("PRESERVE-HOST-PROMPT"));
@@ -89,7 +90,7 @@ test("PiSpark integration: real native title-only calls, agent/no-agent isolatio
       f.control.requests
         .at(-1)!
         .context.messages.flatMap((message) => (message.role === "system" ? (message.toolsAdded ?? []).map((tool) => tool.name) : [])),
-      [EXTENSION_TOOL, TITLE_TOOL, ...VERBS.map(toolOf), ...PI_BUILT_IN_TOOLS],
+      [EXTENSION_TOOL, FORWARD_TOOL, TITLE_TOOL, ...VERBS.map(toolOf), ...PI_BUILT_IN_TOOLS],
     );
     observer.events.close();
     other.events.close();
@@ -263,7 +264,7 @@ test("PiSpark integration: legacy unmentioned tool activates on reopen; explicit
     assert(JSON.stringify(latest).includes("when its purpose is clear"));
     assert.deepEqual(
       [...new Set(latest.flatMap((m) => m.toolsAdded?.map((tool) => tool.name) ?? []))].sort(),
-      [EXTENSION_TOOL, TITLE_TOOL, ...VERBS.map(toolOf), ...PI_BUILT_IN_TOOLS].sort(),
+      [EXTENSION_TOOL, FORWARD_TOOL, TITLE_TOOL, ...VERBS.map(toolOf), ...PI_BUILT_IN_TOOLS].sort(),
     );
   } finally {
     await f.cleanup();

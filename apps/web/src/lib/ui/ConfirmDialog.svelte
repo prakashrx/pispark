@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * Asks before something that can't be undone (design language §3.4, set 7): a short question, what
-   * happens, Cancel first and focused, then the action in its own words. A sheet on a phone.
+   * happens, Cancel first and focused, then the action in its own words. A sheet on a phone. An action
+   * that only opens something (`primary`) isn't drawn as a danger.
    */
   import Button from "./Button.svelte";
   import Modal from "./Modal.svelte";
@@ -10,6 +11,7 @@
     text,
     action,
     busy = false,
+    tone = "destructive",
     onconfirm,
     oncancel,
   }: {
@@ -18,6 +20,7 @@
     /** The action's own words: "Delete session", not "OK". */
     action: string;
     busy?: boolean;
+    tone?: "destructive" | "primary";
     onconfirm: () => void;
     oncancel: () => void;
   } = $props();
@@ -27,6 +30,6 @@
   <p class="text-sm">{text}</p>
   {#snippet footer()}
     <Button data-cancel disabled={busy} onclick={oncancel}>Cancel</Button>
-    <Button variant="destructive" loading={busy} onclick={onconfirm}>{action}</Button>
+    <Button variant={tone} loading={busy} onclick={onconfirm}>{action}</Button>
   {/snippet}
 </Modal>

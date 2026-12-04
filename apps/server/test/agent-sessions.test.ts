@@ -1,4 +1,5 @@
 import { EXTENSION_TOOL } from "../src/core/runtime/extension-tool.js";
+import { FORWARD_TOOL } from "../src/core/runtime/forward-tool.js";
 import { viewAgent } from "../src/core/agents/resolve.js";
 import { BUILT_IN_SKILLS } from "../src/core/runtime/configuration.js";
 import { toolOf, VERBS } from "../src/contract/verbs.js";
@@ -68,7 +69,7 @@ test("a fresh data root needs no setup: Default gives every session Pi's built-i
     await f.runtime.start(session.id, "read:value.txt").completion;
     assert.deepEqual(
       toolsOf(f.provider.requests[0]!).sort(),
-      [...DEFAULT_TOOLS, "codemode", "tool_search", EXTENSION_TOOL, TITLE_TOOL, ...VERBS.map(toolOf)].sort(),
+      [...DEFAULT_TOOLS, "codemode", "tool_search", EXTENSION_TOOL, FORWARD_TOOL, TITLE_TOOL, ...VERBS.map(toolOf)].sort(),
     );
     assert.match(sessionText(f.runtime, session.id), /WORK-FILE/);
   } finally {

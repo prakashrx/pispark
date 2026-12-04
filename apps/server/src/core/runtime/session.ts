@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { McpHome } from "./mcp.js";
+import type { Forwarding } from "../remote/remote-access.js";
 import type { LogLevel } from "../../contract/log.js";
 import { basename, dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -34,6 +35,7 @@ import type { SetupChange } from "./setup-changes.js";
 import type { AppAnswer } from "../../contract/app.js";
 import type { KeysAnswer } from "../../contract/keys.js";
 import { EXTENSION_TOOL } from "./extension-tool.js";
+import { FORWARD_TOOL } from "./forward-tool.js";
 import { createSessionServices, resolveFolder } from "./configuration.js";
 import { providerMessage, providerUsageLimited, deadline, replyFailure, RuntimeError, runtimeError, unsupported } from "./errors.js";
 import type { RuntimeErrorCode } from "./errors.js";
@@ -52,10 +54,11 @@ import { HEARD_CHANNEL, toolOf, type Answer, type Heard, type Place, type Verb }
 
 /**
  * A session started by another one is a worker. It keeps the six verbs a worker needs (start a
- * process, wait, look, stop, raise, note) and has none of these: it starts no sessions, and it is
- * named by its parent or from its brief, so it does not name itself.
+ * process, wait, look, stop, raise, note) and has none of these: it starts no sessions, it is
+ * named by its parent or from its brief, so it does not name itself, and it opens no ports (the person
+ * would be asked in a session they don't see; the parent opens one if they need it).
  */
-const NOT_FOR_CHILDREN = [TITLE_TOOL, ...(["start_session", "schedule", "send", "self"] as const).map(toolOf)];
+const NOT_FOR_CHILDREN = [TITLE_TOOL, FORWARD_TOOL, ...(["start_session", "schedule", "send", "self"] as const).map(toolOf)];
 
 export type SessionStatus =
   | "starting"
@@ -209,6 +212,8 @@ export interface SessionHost {
   keys?(session: Session, request: unknown): KeysAnswer;
   /** Where this PiSpark is: its address and data folder, for an extension's `place`. */
   place?(): Place;
+  /** Opening ports to the person's devices (`pispark_forward`), when remote access can. */
+  forwarding?(): Forwarding | undefined;
   /** How an app stands, opened and brought up to date first (`contract/app.ts`). */
   app?(agent: string): Promise<AppAnswer>;
   /** The staged extension revision a reload will activate, or is activating. */

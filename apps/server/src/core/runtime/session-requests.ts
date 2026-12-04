@@ -20,6 +20,7 @@ import type { ExtensionUI } from "../extensions/extension-ui.js";
 import { runtimeError } from "./errors.js";
 import { extensionNameValid } from "./extension-revisions.js";
 import { EXTENSION_CHANNEL, type ExtensionMessage } from "./extension-tool.js";
+import { FORWARD_CHANNEL, type ForwardMessage } from "./forward-tool.js";
 import { validResultData, validVerb } from "./verbs.js";
 import type { Session, SessionHost } from "./session.js";
 
@@ -76,6 +77,7 @@ export class SessionRequests {
       bus.on(APP_CHANNEL, (message) => this.app(message)),
       ...(development ? [bus.on(EXTENSION_CHANNEL, (message) => void this.extension(message))] : []),
       bus.on(HOLD_CHANNEL, (message) => this.hold(message)),
+      bus.on(FORWARD_CHANNEL, (message) => void this.forward(message)),
       bus.on(RESULT_CHANNEL, (message) => {
         const data = (message as { data?: unknown } | undefined)?.data;
         if (validResultData(data)) this.session.resultData = structuredClone(data);
@@ -85,6 +87,41 @@ export class SessionRequests {
       off.forEach((each) => each());
       closing.abort();
     };
+  }
+
+  /**
+   * `pispark_forward`: opens a port to the person's devices, or closes it. The person is asked each
+   * time a port isn't open yet; only their yes opens it.
+   */
+  private async forward(value: unknown): Promise<void> {
+    const message = value as ForwardMessage | undefined;
+    if (!message || typeof message !== "object" || typeof message.reply !== "function") return;
+    message.taken = true;
+    const { port, stop } = message.request;
+    const forwarding = this.host.forwarding?.();
+    if (!forwarding) return message.reply("Opening ports is not available here.", true);
+    try {
+      if (stop) return message.reply((await forwarding.close(port)) ? `Port ${port} is closed again.` : `Port ${port} wasn't open.`);
+      if (!forwarding.isOpen(port)) {
+        const ready = await forwarding.ready(port);
+        if (!ready.ok) return message.reply(ready.text, true);
+        const ui = this.state.ui();
+        if (!ui) return message.reply("The person can't be asked here, so the port stays closed.", true);
+        const yes = await ui.context.confirm(
+          `Open port ${port} to your devices?`,
+          `Something on the server listens on port ${port}. Opening it lets your own devices reach it in their browser, until you close it or it goes unused for two hours.`,
+          message.signal ? { signal: message.signal } : undefined,
+        );
+        if (!yes) return message.reply(`The person kept port ${port} closed.`, true);
+      }
+      const opened = await forwarding.open(port, this.session.id);
+      if (!opened.ok) return message.reply(opened.text, true);
+      message.reply(
+        `${opened.already ? "Already open" : "Open"}: ${opened.port.address}/ reaches port ${port} from the person's devices. Give them that address (with the path they need); it works in their own browser on their phone or computer.`,
+      );
+    } catch (error) {
+      message.reply((error as Error).message || "Opening the port failed.", true);
+    }
   }
 
   /** An extension writes a line to its agent's log (`LOG_CHANNEL`). */

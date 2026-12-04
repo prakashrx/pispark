@@ -121,6 +121,19 @@ export class RemoteHttp {
       case "check":
         await this.access.check(action.address, port);
         break;
+      case "forward": {
+        // The person asked from the page ("Open on this device"): their tap is the yes.
+        const opened = await this.access.open(action.port);
+        if (!opened.ok) return sendJson(response, 409, { error: "unsupported", detail: opened.text });
+        break;
+      }
+      case "unforward":
+        await this.access.close(action.port);
+        break;
+      case "forwarding":
+        this.access.devices.setForwarding(action.on);
+        if (!action.on) await this.access.closeAll();
+        break;
     }
     sendJson(response, 200, await this.access.status(port, this.target(request), asking));
   }
