@@ -99,6 +99,28 @@ test("wait takes a process's result, look reads what is unread, and find searche
   }
 });
 
+test("a wait on a process without seconds gives up at the process limit, so a server never holds the turn", async () => {
+  const h = await testHome("pispark-processes-");
+  h.provider.automatic = true;
+  const runtime = new SessionRuntime({ ...h.configuration, wakeTickMs: 0, processWaitSeconds: 1 });
+  try {
+    const folder = await h.folder("work");
+    const session = await runtime.create({ folder });
+    await runtime.start(session.id, steps(["start_process", { command: SERVER }], ["wait", { ids: ["process-1"] }])).completion;
+    const last = runtime
+      .items(session.id, {})
+      .items.filter((item) => item.role === "toolResult")
+      .at(-1)!;
+    assert.match(
+      text(last),
+      /^Not in within 1 s, the longest a wait on a process lasts without seconds\..*end your turn.*Still open: process-1\.$/s,
+    );
+  } finally {
+    await runtime.shutdown();
+    await h.remove();
+  }
+});
+
 test("wait for any returns with the first result and leaves the rest open; with nothing open it says so", async () => {
   const f = await fixture();
   try {
