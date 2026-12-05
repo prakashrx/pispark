@@ -31,7 +31,10 @@
   // svelte-ignore state_referenced_locally
   let index = $state(Math.max(0, Math.min(start, images.length - 1)));
   let zoom = $state(1);
-  let origin = $state("50% 50%");
+  /** How far the zoomed image is moved, in screen pixels. */
+  let pan = $state({ x: 0, y: 0 });
+  let gesturing = $state(false);
+  let stage = $state<HTMLDivElement>();
   let menu = $state(false);
   let box = $state<HTMLDialogElement>();
   let strip = $state<HTMLDivElement>();
@@ -42,7 +45,11 @@
     const next = index + step;
     if (next < 0 || next >= images.length) return;
     index = next;
+    unzoom();
+  }
+  function unzoom() {
     zoom = 1;
+    pan = { x: 0, y: 0 };
   }
   /** Closing lands on the image last looked at. */
   function close() {
@@ -97,28 +104,94 @@
       attention.say("Couldn’t copy the image here.");
     }
   }
-  function toggleZoom(event: MouseEvent) {
-    const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    origin = `${((event.clientX - r.left) / r.width) * 100}% ${((event.clientY - r.top) / r.height) * 100}%`;
-    zoom = zoom === 1 ? 2.25 : 1;
+  /** The middle of the stage, where the image sits before it is moved. */
+  function middle() {
+    const r = stage!.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
-  // A swipe: sideways moves, down closes; only when not zoomed in.
-  let down: { x: number; y: number } | undefined;
+  const MAX_ZOOM = 6;
+  /** Zooms to `to`, keeping what is under `at` (a point on screen) under it. */
+  function zoomAt(at: { x: number; y: number }, to: number, from = { zoom, pan }, now = at) {
+    const c = middle();
+    const z = Math.min(MAX_ZOOM, Math.max(1, to));
+    // The point of the picture under `at`, in its own unzoomed pixels from its middle.
+    const u = { x: (at.x - c.x - from.pan.x) / from.zoom, y: (at.y - c.y - from.pan.y) / from.zoom };
+    zoom = z;
+    pan = z === 1 ? { x: 0, y: 0 } : { x: now.x - c.x - u.x * z, y: now.y - c.y - u.y * z };
+  }
+  function toggleZoom(event: MouseEvent) {
+    zoomAt({ x: event.clientX, y: event.clientY }, zoom > 1 ? 1 : 2.5);
+  }
+  // Fingers on the stage: one swipes (sideways moves, down closes) or, zoomed in, moves the picture;
+  // two pinch to zoom; a double tap zooms where it lands.
+  const fingers = new Map<number, { x: number; y: number }>();
+  let gesture: { zoom: number; pan: { x: number; y: number }; at: { x: number; y: number }; apart: number; time: number } | undefined;
+  let lastTap: { x: number; y: number; time: number } | undefined;
   let dragY = $state(0);
+  const apart = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  function begin() {
+    const [a, b] = [...fingers.values()];
+    gesture = { zoom, pan: { ...pan }, at: b ? mid(a!, b) : a!, apart: b ? apart(a!, b) : 0, time: performance.now() };
+  }
   function pointerdown(event: PointerEvent) {
-    if (zoom === 1 && event.isPrimary) down = { x: event.clientX, y: event.clientY };
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    try {
+      // Moves keep coming here when a finger slides off the picture.
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    } catch {
+      /* A pointer the browser no longer tracks: the gesture works without capture. */
+    }
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (fingers.size > 2) return;
+    gesturing = true;
+    begin();
   }
   function pointermove(event: PointerEvent) {
-    if (down) dragY = Math.max(0, event.clientY - down.y);
+    if (!fingers.has(event.pointerId) || !gesture) return;
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const [a, b] = [...fingers.values()];
+    if (b) zoomAt(gesture.at, (gesture.zoom * apart(a!, b)) / (gesture.apart || 1), gesture, mid(a!, b));
+    else if (gesture.zoom > 1) pan = { x: gesture.pan.x + a!.x - gesture.at.x, y: gesture.pan.y + a!.y - gesture.at.y };
+    else dragY = Math.max(0, a!.y - gesture.at.y);
   }
   function pointerup(event: PointerEvent) {
-    if (!down) return;
-    const dx = event.clientX - down.x;
-    const dy = event.clientY - down.y;
-    down = undefined;
+    const was = fingers.get(event.pointerId);
+    if (!was || !gesture) return void fingers.delete(event.pointerId);
+    const pinched = fingers.size > 1 || gesture.apart > 0;
+    fingers.delete(event.pointerId);
+    if (fingers.size) return void begin(); // One finger lifted from a pinch: the other goes on.
+    gesturing = false;
+    const dx = event.clientX - gesture.at.x;
+    const dy = event.clientY - gesture.at.y;
+    const from = gesture;
+    gesture = undefined;
     dragY = 0;
+    if (pinched) return void (zoom < 1.05 && unzoom());
+    const tap = Math.hypot(dx, dy) < 10 && performance.now() - from.time < 300;
+    if (tap && event.pointerType !== "mouse") {
+      const now = performance.now();
+      if (lastTap && now - lastTap.time < 320 && apart(lastTap, event) < 40) {
+        lastTap = undefined;
+        zoomAt({ x: event.clientX, y: event.clientY }, zoom > 1 ? 1 : 2.5);
+      } else lastTap = { x: event.clientX, y: event.clientY, time: now };
+      return;
+    }
+    if (from.zoom > 1) return;
     if (dy > 90 && Math.abs(dy) > Math.abs(dx)) close();
     else if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  }
+  function pointercancel(event: PointerEvent) {
+    fingers.delete(event.pointerId);
+    if (fingers.size) return void begin();
+    gesture = undefined;
+    gesturing = false;
+    dragY = 0;
+  }
+  function wheel(event: WheelEvent) {
+    if (!event.ctrlKey) return; // A trackpad pinch arrives as a wheel with Ctrl.
+    event.preventDefault();
+    zoomAt({ x: event.clientX, y: event.clientY }, zoom * Math.exp(-event.deltaY / 100));
   }
   function keydown(event: KeyboardEvent) {
     if (event.key === "ArrowRight") go(1);
@@ -175,10 +248,12 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div
     class="stage"
+    bind:this={stage}
     onpointerdown={pointerdown}
     onpointermove={pointermove}
     onpointerup={pointerup}
-    onpointercancel={() => ((down = undefined), (dragY = 0))}
+    onpointercancel={pointercancel}
+    onwheel={wheel}
   >
     {#if image}
       <img
@@ -186,9 +261,9 @@
         alt={image.name}
         draggable="false"
         class:zoomed={zoom > 1}
-        style:transform={`translateY(${dragY}px) scale(${zoom})`}
-        style:transform-origin={origin}
-        ondblclick={toggleZoom}
+        class:gesturing
+        style:transform={`translate(${pan.x}px, ${pan.y + dragY}px) scale(${zoom})`}
+        ondblclick={(event) => !touch && toggleZoom(event)}
       />
     {/if}
     {#if !touch && index > 0}<button type="button" class="nav prev" aria-label="Previous image" onclick={() => go(-1)}>
@@ -201,7 +276,7 @@
   {#if images.length > 1}
     <div class="strip" bind:this={strip} role="group" aria-label="All images in this conversation">
       {#each images as shown, i (i)}
-        <button type="button" class="mini" aria-current={i === index} aria-label={shown.name} onclick={() => ((index = i), (zoom = 1))}>
+        <button type="button" class="mini" aria-current={i === index} aria-label={shown.name} onclick={() => ((index = i), unzoom())}>
           <img src={shown.src} alt="" loading="lazy" />
         </button>
       {/each}
@@ -313,6 +388,8 @@
     flex: 1;
     min-height: 0;
     display: grid;
+    /* Definite tracks, so a tall picture's max-height is the stage's, not its own height. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     overflow: hidden;
     padding: 0 4.5rem 0.75rem;
@@ -327,9 +404,13 @@
     box-shadow: 0 8px 40px rgb(0 0 0 / 0.5);
     cursor: zoom-in;
     transition: transform 0.18s ease-out;
+    will-change: transform;
+  }
+  .stage img.gesturing {
+    transition: none;
   }
   .stage img.zoomed {
-    cursor: zoom-out;
+    cursor: grab;
   }
   .nav {
     position: absolute;
