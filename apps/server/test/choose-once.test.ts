@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, mkdir, rm, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile, readFile, realpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 
@@ -95,7 +95,8 @@ test("Model choice: no default or a default that can't run says so; a kept think
 });
 
 test("Recent folders are the folders chosen, newest first, and only those still there", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "pispark-recent-"));
+  // The folder as the host writes it (on Windows a temporary folder may come in its short form).
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pispark-recent-")));
   const f = await localProviderSettings(root);
   const sessions = new SessionRuntime({ home: join(root, "pispark") }, f.settings);
   t.after(async () => {
