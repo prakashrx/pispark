@@ -160,6 +160,22 @@ export function look(at: Places): Look {
     routines: routinesOf(own).map(({ id, name, cron }) => ({ id, name, when: when(cron), on: switchedOn.has(`routine:${id}`) })),
   };
 }
+/**
+ * Switches on what the person allowed when asked (`routine:<id>`, `hold:<extension>`): the same
+ * switches App info writes. Only ever called with the person's own answer.
+ */
+export function allow(at: Places, switches: string[]): void {
+  const own = definition(at.folder);
+  if (!own) throw new Error("The app's agent.json cannot be read.");
+  const wanted = switches.filter(personal);
+  const on = [...new Set([...(Array.isArray(own.on) ? own.on : []), ...wanted])];
+  const off = (Array.isArray(own.off) ? own.off : []).filter((name) => !wanted.includes(name));
+  const next: Definition = { ...own, on };
+  if (off.length) next.off = off;
+  else delete next.off;
+  writeJson(join(at.folder, "agent.json"), next);
+}
+
 /** A routine of the app, by its id. */
 export const routine = (at: Places, id: string): Routine | undefined => routinesOf(definition(at.folder)).find((each) => each.id === id);
 

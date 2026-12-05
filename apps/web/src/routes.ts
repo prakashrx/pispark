@@ -8,6 +8,7 @@ export const settingsSections = {
   secrets: { label: "Secrets", hint: "Keys, tokens and passwords" },
   extensions: { label: "Extensions & MCP", hint: "What agents can use, set up once" },
   notifications: { label: "Notifications", hint: "On this device, when a session needs you" },
+  background: { label: "Background", hint: "What runs without you" },
   remote: { label: "Remote access", hint: "Your phone and other devices" },
   about: { label: "About", hint: "Version and updates" },
 } as const;
@@ -34,7 +35,6 @@ export type Route =
   | { name: "archived" }
   /** Without an id, the list of agents; with one, that agent's editor. */
   | { name: "agents"; id?: string }
-  | { name: "background" }
   /** Without a section: the list of sections on compact, General elsewhere. */
   | { name: "settings"; section?: SettingsSection };
 
@@ -49,8 +49,10 @@ export function parseRoute(hash: string): Route {
   switch (first) {
     case "new":
     case "archived":
-    case "background":
       return { name: first };
+    // Background is a section of Settings now; its old address still lands there.
+    case "background":
+      return { name: "settings", section: "background" };
     case "agents":
       return second ? { name: "agents", id: second } : { name: "agents" };
     case "s":
@@ -114,8 +116,6 @@ export function routeTitle(route: Route): string {
       return "Archived";
     case "agents":
       return "Agents";
-    case "background":
-      return "Background";
     case "settings":
       return route.section ? settingsSections[route.section].label : "Settings";
   }

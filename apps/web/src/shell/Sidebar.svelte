@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
    * The app's navigation (design language §1.1): New session and Search, Apps, sessions by date,
-   * Archived; at the foot, app-wide facts worth knowing, then Agents, Background and Settings.
-   * The same content is the sidebar on expanded, the drawer on medium and the first screen on
-   * compact, where its three destinations become a bar at the bottom.
+   * Archived; at the foot, app-wide facts worth knowing (a run that failed, what runs now), then
+   * Agents and Settings. The same content is the sidebar on expanded, the drawer on medium and the
+   * first screen on compact, where its destinations become a bar at the bottom.
    */
   import { untrack } from "svelte";
   import Icon from "../lib/ui/Icon.svelte";
@@ -16,6 +16,7 @@
   import { useSessions } from "../features/workspace/session-client.svelte";
   import { dateGroups, sessionName, sessionRoute, sessionState } from "../features/workspace/session-presentation";
   import { go, href, type Route } from "../routes";
+  import { everywhere, isFailedRun, isRunning, sourcesOf } from "../features/started/work";
   import { layout } from "./layout.svelte";
   import { router } from "./router.svelte";
 
@@ -50,15 +51,21 @@
     sessionsNav?.querySelector<HTMLElement>('a[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   });
   const needsYou = $derived(newestFirst.filter((session) => sessionState(session) === "needs-you"));
-  // What can run without you: schedules, routines switched on, kept sessions and processes.
-  const background = $derived(
-    client.schedules.schedules.length +
-      client.routines.routines.filter((routine) => routine.on).length +
-      client.sessions.filter((session) => session.held).length +
-      client.processes.running.length,
+  // What runs without you speaks at the foot only when there is something to say: a run that
+  // failed first, else what runs now. Nothing at all while everything is fine and still.
+  const works = $derived(everywhere(sourcesOf(client), Date.now()));
+  const failed = $derived(works.filter(isFailedRun));
+  const running = $derived(works.filter(isRunning).length);
+  const failedText = $derived(
+    failed.length > 1
+      ? `${failed.length} runs failed`
+      : failed[0]?.kind === "routine"
+        ? `${failed[0].title} failed`
+        : `Scheduled run failed · ${failed[0]?.of ?? ""}`,
   );
   const route = $derived(router.route);
   const at = (name: Route["name"]) => (route.name === name ? "page" : undefined);
+  const atBackground = $derived(route.name === "settings" && route.section === "background" ? "page" : undefined);
 
   function nextNeedingYou() {
     const session = needsYou[step++ % needsYou.length];
@@ -153,17 +160,28 @@
     {#if client.host.available}<a class="footrow" href={href({ name: "settings", section: "about" })} data-purpose="update-available">
         <Icon name="arrowUp" class="h-4 w-4 shrink-0" /><span class="flex-1 truncate">Update available · v{client.host.available}</span>
       </a>{/if}
-    {#if client.schedules.paused}<a class="footrow" href={href({ name: "background" })} data-purpose="runs-paused">
+    {#if client.schedules.paused}<a class="footrow" href={href({ name: "settings", section: "background" })} data-purpose="runs-paused">
         <Icon name="clock" class="h-4 w-4 shrink-0" /><span class="flex-1 truncate">Unattended runs paused</span>
+      </a>{/if}
+    {#if failed.length}<a
+        class="footrow failed"
+        href={href({ name: "settings", section: "background" })}
+        aria-current={atBackground}
+        data-purpose="runs-failed"
+      >
+        <Icon name="alert" class="h-4 w-4 shrink-0" /><span class="flex-1 truncate">{failedText}</span>
+      </a>{:else if running && !client.schedules.paused}<a
+        class="footrow quiet"
+        href={href({ name: "settings", section: "background" })}
+        aria-current={atBackground}
+        data-purpose="running"
+      >
+        <span class="live" aria-hidden="true"></span><span class="flex-1 truncate">{running} running</span>
+        <Icon name="chevronRight" class="h-4 w-4 shrink-0" />
       </a>{/if}
     <div class="dests">
       <a class="nav-item" href="#/agents" aria-current={at("agents")} onclick={() => client.agents.collection()}>
         <Icon name="people" class="h-4 w-4" /><span class="name">Agents</span>
-      </a>
-      <a class="nav-item" href="#/background" aria-current={at("background")}>
-        <Icon name="clock" class="h-4 w-4" /><span class="name">Background</span>{#if background}<span class="count">
-            <span class="sr-only">: </span>{background}
-          </span>{/if}
       </a>
       <a class="nav-item" href="#/settings" aria-current={at("settings")}>
         <Icon name="settings" class="h-4 w-4" /><span class="name">Settings</span>
@@ -394,14 +412,46 @@
     background: var(--muted);
     font-size: var(--text-sm);
   }
-  /* Phone: the three destinations side by side, icon over label, like a tab bar. */
+  .footrow.failed {
+    font-weight: 500;
+  }
+  /* What runs is a fact, not an alarm: no fill, a small live dot. */
+  .footrow.quiet {
+    background: transparent;
+    color: var(--muted-foreground);
+  }
+  .footrow.quiet:hover,
+  .footrow[aria-current="page"] {
+    background: var(--sidebar-hover);
+    color: var(--foreground);
+  }
+  .live {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin: 0 0.25rem;
+    flex-shrink: 0;
+    border-radius: var(--radius-full);
+    background: var(--success);
+    animation: live 2s ease-in-out infinite;
+  }
+  @keyframes live {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .live {
+      animation: none;
+    }
+  }
+  /* Phone: the destinations side by side, icon over label, like a tab bar. */
   .bar {
     padding-top: 0.25rem;
     padding-bottom: calc(0.25rem + env(safe-area-inset-bottom));
   }
   .bar .dests {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 0.25rem;
   }
   .bar .dests .nav-item {
@@ -415,17 +465,5 @@
   .bar .dests .name {
     flex: none;
     font-size: var(--text-xs);
-  }
-  .bar .dests .count {
-    position: absolute;
-    top: 0.25rem;
-    left: calc(50% + 0.5rem);
-    min-width: 1rem;
-    padding: 0 0.25rem;
-    border-radius: var(--radius-full);
-    background: var(--foreground);
-    color: var(--background);
-    font-size: var(--text-2xs);
-    font-weight: 700;
   }
 </style>

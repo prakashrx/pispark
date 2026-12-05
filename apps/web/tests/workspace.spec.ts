@@ -36,7 +36,7 @@ hostedTest("every screen renders locally without errors or external requests", a
     ["new", "New session"],
     ["settings", "Settings"],
     ["agents", "Agents"],
-    ["background", "Background"],
+    ["settings/background", "Settings"],
     ["archived", "Archived"],
   ]) {
     await page.goto(`/#/${route}`);
@@ -86,8 +86,8 @@ hostedTest("keyboard selectors, independent draft composers and sidebar navigati
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
   await createAgent(page, "Keyboard writer");
   await addInstruction(page, "Local instructions");
-  await page.getByRole("link", { name: "Background", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Background", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   // Back returns to where you were: the agent's editor.
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Keyboard writer", level: 1 })).toBeVisible();
@@ -97,7 +97,7 @@ hostedTest("keyboard selectors, independent draft composers and sidebar navigati
 
 test("narrow pages reflow without clipping and popup/modal remain keyboard usable", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const route of ["settings", "agents", "background", "new"]) {
+  for (const route of ["settings", "agents", "settings/background", "new"]) {
     await page.goto(`/#/${route}`);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

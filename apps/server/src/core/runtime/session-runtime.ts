@@ -185,6 +185,7 @@ export class SessionRuntime {
         this.known = undefined;
         this.layered.clear();
         this.checkSetups();
+        this.holds.grantAllowed(this.live.values());
         // Whoever lists the agents hears of it.
         for (const listener of this.touchedListeners) listener();
       }),

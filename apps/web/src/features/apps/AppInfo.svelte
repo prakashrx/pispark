@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * App info: the one page about an app, outside the app. What you do to an app lives here and on
+   * App info: the one page about an app, outside the app, as quiet lines. What you do to an app lives here and on
    * its icon's menu, never inside it: when it runs on its own, what it started, where its data
    * is, the session and the agent under it, and removing it. Everything is read from what PiSpark
    * already lists; the app does not have to be running.
@@ -8,14 +8,13 @@
   import { href } from "../../routes";
   import { formatBytes } from "../../lib/bytes";
   import Button from "../../lib/ui/Button.svelte";
-  import Card from "../../lib/ui/Card.svelte";
-  import CardRow from "../../lib/ui/CardRow.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Screen from "../../shell/Screen.svelte";
   import RoutinesPanel from "../background/RoutinesPanel.svelte";
   import ScheduleDialog from "../schedules/ScheduleDialog.svelte";
   import StartedHere from "../started/StartedHere.svelte";
+  import WorkRow from "../started/WorkRow.svelte";
   import { sourcesOf, startedBy } from "../started/work";
   import SessionMark from "../workspace/SessionMark.svelte";
   import SessionRow from "../workspace/SessionRow.svelte";
@@ -40,7 +39,10 @@
   const others = $derived(standing.work.filter((session) => session.agent.id === id));
   const routines = $derived(client.routines.of(id));
   // Whether its own session started anything, open or finished: "Started here" lists it.
-  const started = $derived(!!own && startedBy(own, sourcesOf(client), Date.now()).length > 0);
+  const ownWork = $derived(own ? startedBy(own, sourcesOf(client), Date.now()) : []);
+  const started = $derived(ownWork.some((work) => work.kind !== "kept"));
+  // Staying awake is how it runs on its own, so it is listed there, with Stop, not under Activity.
+  const awake = $derived(ownWork.find((work) => work.kind === "kept"));
 
   let data = $state<AppData>();
   $effect(() => {
@@ -85,40 +87,38 @@
         <a class="ui-button" data-variant="primary" href={href({ name: "app", id })}>Open</a>
       </header>
 
-      <Card title="Health"><AppHealth {id} {own} /></Card>
+      <section class="part" aria-label="Health">
+        <h3 class="part-title">Health</h3>
+        <AppHealth {id} {own} />
+      </section>
 
-      <Card title="Runs on its own">
-        {#if routines.length}
-          <div class="block"><RoutinesPanel agent={id} /></div>
-        {:else if !own?.held}
-          <CardRow><span class="quiet">Only when you open it.</span></CardRow>
-        {/if}
-        {#if own?.held}
-          <CardRow>
-            <span class="kept"><strong>Kept running</strong> by {own.held.extension}: {own.held.reason}</span>
-            <span class="quiet">It is listed under Activity, where you can let it go.</span>
-          </CardRow>
-        {/if}
-      </Card>
+      <section class="part" aria-label="On its own">
+        <h3 class="part-title">On its own</h3>
+        {#if routines.length}<RoutinesPanel agent={id} />{/if}
+        {#if awake}<WorkRow work={awake} onschedule={(schedule) => (editing = schedule)} />{/if}
+        {#if !routines.length && !awake}<p class="quiet">Only when you open it.</p>{/if}
+      </section>
 
-      <Card title="Activity">
+      <section class="part" aria-label="Activity">
+        <h3 class="part-title">Activity</h3>
         {#if own && started}
-          <div class="block"><StartedHere owner={own} onschedule={(schedule) => (editing = schedule)} /></div>
+          <div><StartedHere owner={own} skip={["kept"]} onschedule={(schedule) => (editing = schedule)} /></div>
         {/if}
         {#if others.length}
-          <div class="block">
+          <div>
             <p class="sub">Its runs and other sessions</p>
             <div class="rows">
               {#each others as session (session.id)}<SessionRow {session} name={sessionName(session)} />{/each}
             </div>
           </div>
         {:else if !started}
-          <CardRow><span class="quiet">Nothing yet. What the app starts shows here: runs, sessions and commands.</span></CardRow>
+          <div class="plain"><span class="quiet">Nothing yet. What the app starts shows here: runs, sessions and commands.</span></div>
         {/if}
-      </Card>
+      </section>
 
-      <Card title="Data">
-        <CardRow>
+      <section class="part" aria-label="Data">
+        <h3 class="part-title">Data</h3>
+        <div class="plain">
           {#if data}
             <p class="pair">
               <span>
@@ -130,21 +130,22 @@
             </p>
             <p class="quiet">On the computer that runs PiSpark.</p>
           {:else}<span class="quiet">Its folder could not be read.</span>{/if}
-        </CardRow>
-      </Card>
+        </div>
+      </section>
 
-      <Card title="Under the hood">
+      <section class="part" aria-label="Under the hood">
+        <h3 class="part-title">Under the hood</h3>
         {#if own}
           <a class="row" href={href({ name: "session", id: own.id })}>
             <Icon name="sessionOut" class="h-4 w-4" /><span class="grow">Its session</span><Icon name="chevronRight" class="h-4 w-4" />
           </a>
         {:else}
-          <CardRow><span class="quiet">Its session is made when the app is first opened.</span></CardRow>
+          <div class="plain"><span class="quiet">Its session is made when the app is first opened.</span></div>
         {/if}
         <a class="row" href={href({ name: "agents", id })}>
           <Icon name="person" class="h-4 w-4" /><span class="grow">Its agent</span><Icon name="chevronRight" class="h-4 w-4" />
         </a>
-      </Card>
+      </section>
 
       <div class="end">
         <Button onclick={() => (removing = true)}>Remove from Home</Button>
@@ -166,6 +167,8 @@
 
 <style>
   .page {
+    max-width: 44rem;
+    margin: 0 auto;
     display: flex;
     flex-direction: column;
     gap: 0.875rem;
@@ -205,8 +208,20 @@
     font-size: var(--text-sm);
     color: var(--muted-foreground);
   }
-  .block {
-    padding: 0.75rem 1rem;
+  /* Quiet lines, not cards: a hairline between parts, the title above. */
+  .part {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+  .part-title {
+    padding-bottom: 0.25rem;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+  .plain {
+    padding: 0.25rem 0;
+    font-size: var(--text-sm);
   }
   .sub {
     padding-bottom: 0.25rem;
@@ -216,10 +231,6 @@
   }
   .rows {
     margin: 0 -0.5rem;
-  }
-  .kept {
-    display: block;
-    font-size: var(--text-sm);
   }
   .pair {
     display: flex;
@@ -239,7 +250,9 @@
     align-items: center;
     gap: 0.625rem;
     min-height: 2.75rem;
-    padding: 0.5rem 1rem;
+    margin: 0 -0.5rem;
+    padding: 0.5rem;
+    border-radius: var(--radius-sm);
     font-size: var(--text-sm);
     color: var(--foreground);
   }

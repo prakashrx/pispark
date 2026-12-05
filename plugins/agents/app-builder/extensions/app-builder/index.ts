@@ -1,12 +1,13 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type FSWatcher, mkdirSync, watch } from "node:fs";
 import { Type } from "typebox";
-import { look, places, routine, unpublished, type Places } from "./app.js";
+import { allow, look, places, routine, unpublished, type Places } from "./app.js";
 import { remember, settle, undo, undoable } from "./undo.js";
 
 /**
  * App Builder's own part: the app it builds, shown beside the conversation, and what a person does
- * with it there (undo the newest change, run a routine once, ask for a fix).
+ * with it there (undo the newest change, run a routine once, ask for a fix), and asking the person,
+ * once, whether the app may work on its own (its routines, staying awake).
  *
  * The session works in the app's own folder (made empty by PiSpark for "New app"), so what it
  * changes is the app. PiSpark loads a change once, when the turn ends or when `app_check` asks how
@@ -41,6 +42,8 @@ const said = (text: string) => ({ content: [{ type: "text" as const, text }], de
 /** An app's files settle before the view reads them again. */
 const QUIET_MS = 400;
 const RUN_SECONDS = 300;
+/** What the person answered about working on its own, kept in the session (`pi.appendEntry`). */
+const ANSWERED = "app-builder-answered";
 
 export default function appBuilder(pi: ExtensionAPI) {
   let host: Api | undefined;
@@ -60,6 +63,10 @@ export default function appBuilder(pi: ExtensionAPI) {
   let touched = false;
   /** The session closed: nothing is shown or kept after that. */
   let closed = false;
+  /** Switches the person has answered (`routine:<id>`, `hold:<extension>`), either way: never asked again. */
+  const answered = new Set<string>();
+  /** What the ask offers now: the switches Allow turns on. */
+  let asking: string[] = [];
 
   const show = (attention = false) => {
     if (!at || closed) return;
@@ -121,10 +128,39 @@ export default function appBuilder(pi: ExtensionAPI) {
       ...(shown ? { component: new URL("./Undo.svelte", import.meta.url), props: { name: look(at).name }, calls } : {}),
     });
   };
+  /**
+   * Over the reply box while the app wants to work on its own and the person has not answered: its
+   * routines that are off, and staying awake when it asks to (`holdAsked`, from how it stands).
+   * Hidden while the agent works (`hidden`), and once answered.
+   */
+  const offerAsk = (stands?: Standing, hidden = false) => {
+    if (!at || closed) return;
+    const seen = look(at);
+    const routines = hidden ? [] : seen.routines.filter((each) => !each.on && !answered.has(`routine:${each.id}`));
+    const awake = !hidden && stands?.holdAsked && !answered.has(`hold:${stands.holdAsked.extension}`) ? stands.holdAsked : undefined;
+    asking = [...routines.map((each) => `routine:${each.id}`), ...(awake ? [`hold:${awake.extension}`] : [])];
+    pi.events.emit("pispark:view", {
+      point: "session.input.above",
+      key: "ask",
+      ...(asking.length
+        ? {
+            component: new URL("./Ask.svelte", import.meta.url),
+            props: { name: seen.name, routines: routines.map(({ id, name, when }) => ({ id, name, when })), ...(awake ? { awake } : {}) },
+            calls,
+          }
+        : {}),
+    });
+  };
+  /** The person answered the ask: remembered in the session, so it is not asked again. */
+  const answer = (switches: string[]) => {
+    for (const name of switches) answered.add(name);
+    pi.appendEntry(ANSWERED, { switches });
+  };
   /** The app loaded with its files as they are now, then shown; with `attention`, the Preview comes forward. */
   const load = async (attention: boolean) => {
-    if (at && look(at).home) await standing().catch(() => {});
+    const stands = at && look(at).home ? await standing().catch(() => undefined) : undefined;
     show(attention);
+    offerAsk(stands);
   };
   /** One run of a routine, now: a session of the app's agent, in the app's data, as its clock would start it. */
   const run = async (id: string, signal?: AbortSignal): Promise<string> => {
@@ -155,6 +191,24 @@ export default function appBuilder(pi: ExtensionAPI) {
       await load(false);
       return {};
     },
+    /** The person allows the app to work on its own: the switches the ask offered go on, and the app loads with them. */
+    allow: async () => {
+      if (!at) throw new Error("This session does not build an app.");
+      const switches = asking;
+      if (!switches.length) return {};
+      allow(at, switches);
+      answer(switches);
+      offerAsk();
+      // Loaded again with the switches, an app that asked to stay awake asks again and is held.
+      await standing().catch(() => {});
+      return {};
+    },
+    /** Not now: nothing is switched on, and the ask goes away. App info can still switch them on. */
+    later: () => {
+      answer(asking);
+      offerAsk();
+      return {};
+    },
     /** Loads the app again, whatever state it is in. */
     reload: async () => {
       if (!at) throw new Error("This session does not build an app.");
@@ -180,17 +234,25 @@ export default function appBuilder(pi: ExtensionAPI) {
     at = places(ctx.cwd);
     idle = () => ctx.isIdle();
     if (!at) return;
+    answered.clear();
+    for (const entry of ctx.sessionManager.getEntries())
+      if (entry.type === "custom" && entry.customType === ANSWERED) {
+        const switches = (entry.data as { switches?: unknown } | undefined)?.switches;
+        if (Array.isArray(switches)) for (const name of switches) if (typeof name === "string") answered.add(name);
+      }
     watchFolder();
     // PiSpark's New app and Change open the Preview beside the conversation where there is room; on a phone the
     // conversation comes first. Either way the Preview comes forward when work on the app is done (agent_end).
     show();
     greet(!ctx.sessionManager.getBranch().some((entry) => entry.type === "message"));
     offerUndo(true);
+    void load(false);
   });
   // A turn starts with the app copied aside: what Undo goes back to, if the turn changes it.
   pi.on("agent_start", () => {
     touched = false;
     offerUndo(false);
+    offerAsk(undefined, true);
     if (!at) return;
     try {
       remember(at);
@@ -211,7 +273,7 @@ export default function appBuilder(pi: ExtensionAPI) {
       /* Left as it was: the last change stays undoable. */
     }
     offerUndo(true);
-    if (attention) void load(true);
+    void load(attention);
   });
   pi.on("session_shutdown", () => {
     closed = true;
@@ -247,7 +309,7 @@ export default function appBuilder(pi: ExtensionAPI) {
         [
           stands.text,
           off.length
-            ? `Switched off: ${off.map((each) => `"${each.name}"`).join(", ")}. Only the person switches a routine on, in App info; tell them.`
+            ? `Switched off: ${off.map((each) => `"${each.name}"`).join(", ")}. When your turn ends, the person is asked above the message box whether it may run on its own; say so, and never switch it on yourself.`
             : "",
         ]
           .filter(Boolean)

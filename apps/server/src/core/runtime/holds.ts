@@ -90,6 +90,28 @@ export class Holds {
     }
   }
 
+  /**
+   * A request still waiting for the person whose agent now allows it (switched on elsewhere: App
+   * info, or the ask in the conversation an app is built in) is held, and its extension told.
+   */
+  grantAllowed(sessions: Iterable<Session>): void {
+    for (const session of sessions) {
+      const asked = session.holdAsked;
+      if (!asked || !this.allowed(session.metadata, asked.extension)) continue;
+      const reply = session.holdReply;
+      session.holdAsked = undefined;
+      session.holdReply = undefined;
+      session.metadata.held = { ...asked };
+      this.sessions.storage.write(session.metadata);
+      session.changed();
+      try {
+        reply?.({ state: "held", text: "Allowed: the session stays loaded while no one watches, and is loaded again after a restart." });
+      } catch {
+        /* The extension's own reply failed: the hold stands. */
+      }
+    }
+  }
+
   /** The person lets go of a hold: the session unloads when idle. The agent still allows it. */
   release(id: string): void {
     validateId(id);

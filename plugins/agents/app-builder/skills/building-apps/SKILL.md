@@ -117,13 +117,19 @@ An app has the whole screen and draws all of it: its name, its navigation, its c
     <p class="brand">Reading list</p>
     <nav aria-label="Pages">
       {#each session.views as view (view.key)}
-        <button type="button" aria-current={view.key === session.shownView ? "page" : undefined} onclick={() => session.showView(view.key)}>{view.title}</button>
+        <button type="button" aria-current={view.key === session.shownView ? "page" : undefined} onclick={() => session.showView(view.key)}>
+          {view.title}
+        </button>
       {/each}
     </nav>
   </header>
   <main>
     {#if items.length}
-      <ul>{#each items as item (item.id)}<li>{item.title} <button type="button" onclick={() => host.call("save", item.id)}>Save</button></li>{/each}</ul>
+      <ul>
+        {#each items as item (item.id)}<li>
+            {item.title} <button type="button" onclick={() => host.call("save", item.id)}>Save</button>
+          </li>{/each}
+      </ul>
     {:else}
       <p>Nothing new. Sources are fetched every morning.</p>
     {/if}
@@ -131,9 +137,16 @@ An app has the whole screen and draws all of it: its name, its navigation, its c
 </div>
 
 <style>
-  .app { min-height: 100cqh; container-type: inline-size; }
-  header { padding-left: 3.25rem; }  /* the corner is PiSpark's where its control shows */
-  @container (min-width: 48rem) { /* … the wide layout … */ }
+  .app {
+    min-height: 100cqh;
+    container-type: inline-size;
+  }
+  header {
+    padding-left: 3.25rem;
+  } /* the corner is PiSpark's where its control shows */
+  @container (min-width: 48rem) {
+    /* … the wide layout … */
+  }
 </style>
 ```
 
@@ -185,19 +198,17 @@ Most of an app is plain code: fetching, parsing, saving, counting. Write that as
 - **Plain code on a clock:** register a command in the extension (`pi.registerCommand("fetch", { description, handler })`) and make the routine's prompt `/fetch`. The command runs and no model is used.
 - **A model on a clock:** a prompt in words, and an instruction that says what the app's agent does with it.
 - **A run is a session of its own.** It shares the app's files and nothing else: what it writes, the app's open pages do not see by themselves. Watch the data file in the extension and show again when it changes.
-- **A routine runs on its clock only once the person switches it on,** in App info. Never switch it on yourself. Try one with `app_run_routine` (it runs on the real data), and tell the person to switch it on.
+- **A routine runs on its clock only once the person allows it.** When your turn ends, they are asked above the message box, once, for everything the app wants to do on its own; they can also switch it in App info. Never switch it on yourself. Try one with `app_run_routine` (it runs on the real data), and say that they will be asked.
 
 ## Apps that stay connected
 
 An app that keeps a connection open (a chat bot's long poll, a watcher, a socket) works while its session is loaded.
 
-- **Ask to stay awake** when the connection must outlive the person looking: `pi.events.emit("pispark:hold", { extension: "app", hold: true, reason, reply })`, where `extension` is the extension's folder name. PiSpark asks the person once, at the app's foot; until they allow it, the app unloads a while after nobody looks at it. `reply` is called at once (`asked`, or `held` when already allowed) and again with their answer (`held` or `denied`): show what it last said, never ask again in a loop.
+- **Ask to stay awake** when the connection must outlive the person looking: `pi.events.emit("pispark:hold", { extension: "app", hold: true, reason, reply })`, where `extension` is the extension's folder name. The person is asked once: in this conversation, with its routines, when your turn ends (and at the app's foot if it asks while they use it); until they allow it, the app unloads a while after nobody looks at it. `reply` is called at once (`asked`, or `held` when already allowed) and again with their answer (`held` or `denied`): show what it last said, never ask again in a loop.
 - **One connection.** Start it once, and claim the slot before the first `await`, so a second start finds it taken.
 - **Retry, never give up for good.** A failed connection waits and tries again, and says on the page what is wrong in words.
 - **Stop it with the copy:** pass `host.signal` to the poll, and stop at `session_shutdown` with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
 - **When something is wrong, look first:** `app_status` says whether the app loads, what keeps it awake, and the newest lines of its log.
-
-
 
 1. `app_check` after every change. Fix what it reports before anything else.
 2. Open the app in the browser at `/#/app/<app id>` on PiSpark's own address, at phone size and at desktop size. Click through every page and every button you added. Read the problems the page reported.

@@ -9,7 +9,7 @@ import type { Ask, SessionInfo } from "../../../../server/src/contract/protocol"
 import type { Routine, ScheduleSummary } from "../../../../server/src/contract/schedule-protocol";
 import { processName, processState } from "../background/process-presentation";
 import { nextText, runFailed } from "../schedules/schedule-presentation";
-import { elapsed, sessionName } from "../workspace/session-presentation";
+import { elapsed, sessionName, sessionState } from "../workspace/session-presentation";
 
 export type WorkKind = "session" | "process" | "schedule" | "routine" | "kept";
 
@@ -112,8 +112,8 @@ function background(owner: SessionInfo, from: Sources, now: number): Work[] {
             key: `kept:${owner.id}`,
             kind: "kept",
             ref: owner.id,
-            title: `Kept running by ${owner.held.extension}`,
-            detail: owner.held.reason,
+            title: "Stays awake",
+            detail: `${owner.held.extension} · ${owner.held.reason}`,
             open: true,
             owner,
             of,
@@ -157,6 +157,8 @@ export function everywhere(from: Sources, now: number): Work[] {
     ...from.schedules.filter((x) => !listed.has(x.sessionId)).map((x) => scheduleRow(x, from, now)),
     ...from.routines.map((routine): Work => {
       const last = routine.runs[0];
+      // A routine's run is a session: it failed when that session did.
+      const failed = !!last && sessionState(from.sessions.find((s) => s.id === last.session)) === "failed";
       const next = !routine.on
         ? "Off"
         : from.paused
@@ -169,12 +171,17 @@ export function everywhere(from: Sources, now: number): Work[] {
         kind: "routine",
         ref: routine.id,
         title: routine.name,
-        detail: [describeSchedule({ cron: routine.cron }), last ? `Ran ${shortDate(new Date(last.due), new Date(now))}` : "", next]
+        detail: [
+          describeSchedule({ cron: routine.cron }),
+          last ? `${failed ? "Failed" : "Ran"} ${shortDate(new Date(last.due), new Date(now))}` : "",
+          next,
+        ]
           .filter(Boolean)
           .join(" · "),
         open: true,
         of: routine.agent.name,
         routine,
+        ...(failed ? { failed } : {}),
       };
     }),
   ];
@@ -185,8 +192,13 @@ const NAMES: Record<WorkKind, [string, string]> = {
   process: ["process", "processes"],
   schedule: ["schedule", "schedules"],
   routine: ["routine", "routines"],
-  kept: ["kept running", "kept running"],
+  kept: ["stays awake", "stays awake"],
 };
+
+/** Running now, of everything: processes, and sessions that stay awake. */
+export const isRunning = (work: Work) => work.kind === "process" || work.kind === "kept";
+/** What runs at its times, and whose last run failed: the one thing worth interrupting for. */
+export const isFailedRun = (work: Work) => (work.kind === "schedule" || work.kind === "routine") && !!work.failed;
 
 /** "2 sessions · 1 process · 1 schedule". */
 export function summary(works: Work[]): string {
