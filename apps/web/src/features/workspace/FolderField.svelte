@@ -96,6 +96,10 @@
     void typed;
     active = 0;
   });
+  // Arrows move the highlight and the list follows it, so the chosen row is always in view.
+  $effect(() => {
+    if (open && rows.length) document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: "nearest" });
+  });
   /** Low on the screen, the panel opens upward so it stays on it (not on a phone, where it is a sheet). */
   let up = $state(false);
   async function show() {
@@ -213,7 +217,7 @@
             aria-selected={index === active}
             class="row"
             class:active={index === active}
-            onpointerenter={() => (active = index)}
+            onpointermove={() => (active = index)}
             onclick={() => (row.into ? into(row.path) : use(row.path))}
           >
             <Icon name="folder" class="w-3.5 h-3.5 shrink-0 opacity-60" />

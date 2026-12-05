@@ -6,7 +6,7 @@
   import ContributionPoint from "./ContributionPoint.svelte";
   import FolderField from "./FolderField.svelte";
   import type { FolderListing } from "../../../../server/src/contract/protocol";
-  import { completions, hostPath } from "./path-completion";
+  import { completions, folderPart, hostPath, isAbsolutePath } from "./path-completion";
   import Button from "../../lib/ui/Button.svelte";
   import RichInput from "../../lib/ui/RichInput.svelte";
   import { Attachments, BLOCKED } from "./attachments.svelte";
@@ -132,12 +132,20 @@
   let word = $state<string>();
   const readWord = () => queueMicrotask(() => (word = input?.wordBeforeCaret()));
   const base = $derived(mode === "ask" ? (bound ?? sessions.askFolder) : session?.doc?.folder);
-  const atTyped = $derived(word?.startsWith("@") && base && dismissed !== `@${text}` ? word.slice(1) : undefined);
-  const atDir = $derived(atTyped === undefined ? undefined : atTyped.slice(0, atTyped.lastIndexOf("/") + 1));
+  // A path relative to the session's folder (`./`, `../` too), or one of its own (a drive, `/`, `~`).
   const separator = $derived(sessions.catalog.separator || "/");
+  const atTyped = $derived(word?.startsWith("@") && dismissed !== `@${text}` ? word.slice(1) : undefined);
+  const absolute = $derived(atTyped !== undefined && isAbsolutePath(atTyped, separator));
+  const atDir = $derived(atTyped === undefined || (!absolute && !base) ? undefined : folderPart(atTyped, separator));
   const listingPath = $derived(
-    atDir === undefined || !base ? undefined : (base.endsWith(separator) ? base : base + separator) + hostPath(atDir, separator),
+    atDir === undefined
+      ? undefined
+      : absolute
+        ? hostPath(atDir || atTyped!, separator)
+        : (base!.endsWith(separator) ? base! : base + separator) + hostPath(atDir, separator),
   );
+  /** A folder goes on with the separator the person is typing, else the host's for a path of its own, else `/`. */
+  const folderEnd = $derived(atDir?.match(/[\\/]$/)?.[0] ?? (absolute ? separator : "/"));
   let listings = $state<Record<string, FolderListing | "loading" | "failed">>({});
   $effect(() => {
     const path = listingPath;
@@ -158,10 +166,10 @@
     return [
       ...completions(listing.folders, rest, separator)
         .filter(keep)
-        .map((name) => ({ name: `${name}/`, folder: true })),
+        .map((name) => ({ name: `${name}${folderEnd}`, folder: true })),
       ...completions(listing.files ?? [], rest, separator).map((name) => ({ name, folder: false })),
     ]
-      .slice(0, 8)
+      .slice(0, 50)
       .map((entry) => ({ ...entry, path: atDir + entry.name }));
   });
   function pickPath(path: string, folder: boolean) {
@@ -173,6 +181,10 @@
     void typed;
     void atTyped;
     active = 0;
+  });
+  // Arrows move the highlight and the list follows it, so the chosen row is always in view.
+  $effect(() => {
+    if (paths.length || suggestions.length) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   });
   function pick(name: string) {
     session?.setDraft(`/${name} `);
