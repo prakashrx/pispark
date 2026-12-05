@@ -1265,6 +1265,8 @@ export class SessionRuntime {
       const { held: _held, app: _app, badge: _badge, ...kept } = metadata;
       this.storage.write({ ...kept, archived: true });
       this.processes.stopSession(each);
+      // The ports it opened to the person's devices close with it.
+      void this.forwarding?.closeSession(each).catch(() => {});
     }
   }
   /**
