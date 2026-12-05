@@ -122,7 +122,7 @@ registerToolView("ls", {
   artifacts: genericArtifacts,
 });
 
-// PiSpark's own tools, the ten verbs a session says about what it started: words for each, and what
+// PiSpark's own tools, the verbs a session says to it: words for each, and what
 // a start made, as a row. A start names what it made in the call's details.
 const made = (call: ToolCall) => (call.status === "done" ? text(field(call.result?.details, "id")) : undefined);
 const sessionRow = (call: ToolCall): Segment[] => {
@@ -153,6 +153,11 @@ const said = (call: ToolCall) => {
   return value && short(value);
 };
 const argOf = (key: string) => (call: ToolCall) => arg(call, key);
+/** What a verb is about: something the session started, by its handle, or another session, by its link. */
+const about = (call: ToolCall) => {
+  const id = arg(call, "id");
+  return id && /\/s\/[a-f0-9-]{36}\/?$/i.test(id) ? "another session" : id;
+};
 
 verb(
   "start_session",
@@ -187,7 +192,7 @@ verb(
     return schedule ? [{ kind: "schedule", key: `schedule.${call.id}`, schedule }] : [];
   },
 );
-verb("send", words("Sending to", "Sent to", argOf("id")), (calls) => `sent ${noun(calls.length, "message")}`);
+verb("send", words("Sending to", "Sent to", about), (calls) => `sent ${noun(calls.length, "message")}`);
 verb(
   "wait",
   (call) => {
@@ -198,8 +203,13 @@ verb(
 );
 verb(
   "look",
-  words("Looking at", "Looked at", (call) => arg(call, "id") ?? "what it started"),
+  words("Looking at", "Looked at", (call) => about(call) ?? "what it started"),
   (calls) => `looked ${noun(calls.length, "time")}`,
+);
+verb(
+  "find",
+  words("Searching sessions for", "Searched sessions for", argOf("query")),
+  (calls) => `searched sessions ${noun(calls.length, "time")}`,
 );
 verb("stop", words("Stopping", "Stopped", argOf("id")), (calls) => `stopped ${noun(calls.length, "thing")}`);
 // What goes up is read in the conversation itself: a line (or, when it needs you, a card) with its words.

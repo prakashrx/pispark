@@ -1,0 +1,15 @@
+{
+  "name": "memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "What an agent remembers across sessions: a few small files about you, its own way of working and each place, kept by PiSpark outside your projects, with earlier sessions searched when more is needed.",
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}
