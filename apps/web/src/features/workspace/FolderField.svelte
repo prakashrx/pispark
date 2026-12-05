@@ -50,13 +50,11 @@
       ? completions(known.folders, parts.rest, separator).filter((name) => !same(name, parts.rest) || parts.rest === "")
       : [],
   );
-  /** The folder typed is there: its own listing says so, or its parent lists it. */
-  const found = $derived(!!known?.exists && (parts.rest === "" || known.folders.some((name) => same(name, parts.rest))));
-  const full = $derived(
-    known?.exists
-      ? trimSeparator(joinPath(known.path.endsWith(separator) ? known.path : known.path + separator, parts.rest), separator)
-      : "",
-  );
+  /** The path typed, asked for itself: whether it is a folder, and how the host writes it. */
+  const whole = $derived(parts.dir && parts.rest ? hostPath(typed.trim(), separator) : parts.dir);
+  const wholeListing = $derived(whole ? listings[whole] : undefined);
+  const found = $derived(typeof wholeListing === "object" && wholeListing.exists);
+  const full = $derived(typeof wholeListing === "object" && wholeListing.exists ? trimSeparator(wholeListing.path, separator) : "");
   type Row = { path: string; label: string; into: boolean };
   const rows: Row[] = $derived(
     browsing
@@ -76,21 +74,24 @@
             ? "Couldn’t look in that folder"
             : found
               ? "found"
-              : known?.exists && matches.length
-                ? "Tab completes · ↑↓ to choose"
-                : "! No folder at this path",
+              : wholeListing === undefined || wholeListing === "loading"
+                ? "Looking…"
+                : known?.exists && matches.length
+                  ? "Tab completes · ↑↓ to choose"
+                  : "! No folder at this path",
   );
   function same(a: string, b: string) {
     return foldsCase(separator) ? a.toLowerCase() === b.toLowerCase() : a === b;
   }
   $effect(() => {
-    const dir = parts.dir;
-    if (!open || !dir || listings[dir]) return;
-    listings[dir] = "loading";
-    sessions
-      .folder(dir)
-      .then((answer) => (listings[dir] = answer))
-      .catch(() => (listings[dir] = "failed"));
+    for (const path of [parts.dir, whole]) {
+      if (!open || !path || listings[path]) continue;
+      listings[path] = "loading";
+      sessions
+        .folder(path)
+        .then((answer) => (listings[path] = answer))
+        .catch(() => (listings[path] = "failed"));
+    }
   });
   $effect(() => {
     void typed;
@@ -179,7 +180,7 @@
     </Button>
   {/if}
   {#if open}
-    <AnchoredPanel class={up ? "folder-panel up" : "folder-panel"} title={label} onclose={() => close(true)}>
+    <AnchoredPanel data-selector-popup class={up ? "folder-panel up" : "folder-panel"} title={label} onclose={() => close(true)}>
       <InputFrame invalid={status.startsWith("!")}>
         {#snippet leading()}<Icon name="folder" class="w-4 h-4" />{/snippet}
         <Input
@@ -319,17 +320,16 @@
     font-family: var(--font-mono);
     font-size: var(--text-xs);
   }
-  :global(.folder-panel.up) {
-    top: auto !important;
-    bottom: 100%;
-    margin: 0 0 0.25rem !important;
+  @media (min-width: 600px) {
+    :global(.folder-panel.up) {
+      top: auto !important;
+      bottom: 100%;
+      margin: 0 0 0.25rem !important;
+    }
   }
   @media (max-width: 599.98px) {
     :global(.folder-panel) {
       width: auto !important;
-    }
-    :global(.folder-panel.up) {
-      bottom: 0;
     }
     .row {
       min-height: 2.75rem;
