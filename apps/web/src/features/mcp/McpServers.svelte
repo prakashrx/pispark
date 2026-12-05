@@ -92,7 +92,8 @@
   <form class="paste" onsubmit={add}>
     <Icon name="plus" class="h-4 w-4 plus" />
     <input
-      class="paste-field"
+      class="paste-field ui-input"
+      data-appearance="bare"
       aria-label="Add a server: paste its address or JSON"
       placeholder="Paste a server's address or JSON to add it"
       autocomplete="off"
@@ -217,12 +218,8 @@
   }
   .paste-field {
     flex: 1;
-    min-width: 0;
     height: 2.75rem;
-    border: none;
-    background: transparent;
     font-size: var(--text-sm);
-    outline: none;
   }
   .paste:focus-within {
     color: var(--foreground);
