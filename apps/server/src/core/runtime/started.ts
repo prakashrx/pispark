@@ -64,6 +64,12 @@ export class Started {
     schedules: Kind,
     /** What waits for a session while it works, and what arrives for it. */
     private readonly inbox: Pick<SessionAccess, "take" | "arrival" | "drain">,
+    /**
+     * The longest a wait that includes a process lasts when it gives no `seconds`. A process may
+     * never end (a dev server, a watcher), and a wait on it would hold the turn for ever; a child
+     * session has no such limit, as it ends or raises.
+     */
+    private readonly processWaitSeconds = PROCESS_WAIT_SECONDS,
   ) {
     this.kinds = [children, processes, schedules];
   }
@@ -171,7 +177,12 @@ export class Started {
       const cancelled = () => end("The wait was cancelled.");
       signal?.addEventListener("abort", cancelled, { once: true });
       if (signal?.aborted) cancelled();
-      const timer = verb.seconds === undefined ? undefined : setTimeout(() => end(`Not in within ${verb.seconds} s.`), verb.seconds * 1000);
+      const capped = verb.seconds === undefined && waited.some((target) => target.kind === this.processes);
+      const seconds = capped ? this.processWaitSeconds : verb.seconds;
+      const late = capped
+        ? `Not in within ${seconds} s, the longest a wait on a process lasts without seconds. A process that runs until stopped never ends: end your turn instead, and you will be told when it does, or wait with until for a line such as its readiness.`
+        : `Not in within ${seconds} s.`;
+      const timer = seconds === undefined ? undefined : setTimeout(() => end(late), seconds * 1000);
       void this.needed(owner, over.signal).then((why) => why && end(why));
       const until = verb.until === undefined ? undefined : pattern(verb.until);
       const each = waited.map(async (target) => {
@@ -226,6 +237,7 @@ export class Started {
   }
 }
 
+const PROCESS_WAIT_SECONDS = 600;
 const RAISED = "The wait ended early: something this session started raised (above).";
 
 /** Schedules as a kind: looked at and stopped (removed) like anything else a session started. Each run of one is waited for, not the schedule. */

@@ -151,7 +151,7 @@ export default function pispark(pi: ExtensionAPI): void {
   tool(
     "wait",
     "Wait",
-    "Wait for sessions and processes this session started, and get their answers together, rather than ending your turn or checking on them. It ends early if one of them raises something or a message arrives for you. Answers returned here are not sent again, and what is still open when the wait ends stays open.",
+    "Wait for sessions and processes this session started, and get their answers together, rather than ending your turn or checking on them. It ends early if one of them raises something or a message arrives for you. Answers returned here are not sent again, and what is still open when the wait ends stays open. Use it only when you need the answers in this turn; otherwise end your turn and each arrives as a message. A process that runs until stopped (a dev server, a watcher) never ends: wait for it with until, not for its end.",
     {
       ids: Type.Optional(
         Type.Array(Type.String({ maxLength: 64 }), {
@@ -167,7 +167,12 @@ export default function pispark(pi: ExtensionAPI): void {
       ),
       until: Type.Optional(pattern("A regular expression: return when a process's output shows it, e.g. 'ready|listening'.")),
       seconds: Type.Optional(
-        Type.Number({ minimum: 1, maximum: 604800, description: "Give up after this long. Without it the wait has no limit." }),
+        Type.Number({
+          minimum: 1,
+          maximum: 604800,
+          description:
+            "Give up after this long. Without it a wait on a process gives up after 10 minutes, and a wait on sessions only has no limit.",
+        }),
       ),
     },
   );

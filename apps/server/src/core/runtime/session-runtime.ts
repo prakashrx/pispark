@@ -371,7 +371,14 @@ export class SessionRuntime {
       { logger },
     );
     this.sessionProcesses = new SessionProcesses(access, this.processes, this.handles);
-    this.started = new Started(this.handles, this.children, this.sessionProcesses, scheduleKind(this.schedules), access);
+    this.started = new Started(
+      this.handles,
+      this.children,
+      this.sessionProcesses,
+      scheduleKind(this.schedules),
+      access,
+      configuration.processWaitSeconds,
+    );
     this.wakes.start();
     this.schedules.start();
     this.processes.load();

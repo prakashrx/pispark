@@ -57,6 +57,8 @@ export interface RuntimeConfiguration {
   operationTimeoutMs?: number;
   /** How often schedules and waiting wakes are looked at (default a minute); 0 looks only when asked (tests). */
   wakeTickMs?: number;
+  /** How long a wait that includes a process and gives no `seconds` may last (default 10 minutes). */
+  processWaitSeconds?: number;
   /** Tests only: the clock schedules and wakes go by. */
   now?: () => number;
 }

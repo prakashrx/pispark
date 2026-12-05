@@ -111,18 +111,18 @@ A turn can run until it finishes, is stopped, or fails. Transport, setup, shutdo
 
 A session says ten things to PiSpark about what it started, one per word of the language (ask, tell, wait, look, stop, raise, note). A **child** is anything the session started, of any kind: a session, a process, a schedule. Every verb but a start works on any child.
 
-| Verb            | Tool                    | What it does                                                                                                                              |
-| --------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `start_session` | `pispark_start_session` | Ask: hands work to a new [child session](#child-sessions). `brief`, optional `title`, `agent`, `folder`, `model`, `keep`.                 |
-| `start_process` | `pispark_start_process` | Ask: runs a command in the background ([processes](#processes)). `command`, optional `title`, `folder`, `stop_after_seconds`, `raise_on`. |
-| `schedule`      | `pispark_schedule`      | Ask, with a time: a [schedule](#schedules). `prompt`, one of `cron`, `in_minutes`, `at`, optional `run`. The person is asked first.       |
-| `send`          | `pispark_send`          | Tell: `text` to a session, or a new `raise_on` for a process. `id`, optional `when` (`now` or `after`).                                   |
-| `wait`          | `pispark_wait`          | Waits for children and takes their answers. Optional `ids`, `for` (`all` or `any`), `until`, `seconds`.                                   |
-| `look`          | `pispark_look`          | Looks without disturbing: everything the session started, or one child (`id`, optional `find`).                                           |
-| `stop`          | `pispark_stop`          | Stops a child: `id`. A session that was kept and is at rest is put away.                                                                  |
-| `raise`         | `pispark_raise`         | Up, to whoever asked: "I need you". `text`.                                                                                               |
-| `note`          | `pispark_note`          | Up, to whoever asked: a line that never interrupts. `text`.                                                                               |
-| `self`          | `pispark_self`          | The calling session itself: `action` `inspect` or `reload` ([setup changes](#setup-changes)).                                             |
+| Verb            | Tool                    | What it does                                                                                                                                              |
+| --------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start_session` | `pispark_start_session` | Ask: hands work to a new [child session](#child-sessions). `brief`, optional `title`, `agent`, `folder`, `model`, `keep`.                                 |
+| `start_process` | `pispark_start_process` | Ask: runs a command in the background ([processes](#processes)). `command`, optional `title`, `folder`, `stop_after_seconds`, `raise_on`.                 |
+| `schedule`      | `pispark_schedule`      | Ask, with a time: a [schedule](#schedules). `prompt`, one of `cron`, `in_minutes`, `at`, optional `run`. The person is asked first.                       |
+| `send`          | `pispark_send`          | Tell: `text` to a session, or a new `raise_on` for a process. `id`, optional `when` (`now` or `after`).                                                   |
+| `wait`          | `pispark_wait`          | Waits for children and takes their answers. Optional `ids`, `for` (`all` or `any`), `until`, `seconds` (without it, 10 min when a process is waited for). |
+| `look`          | `pispark_look`          | Looks without disturbing: everything the session started, or one child (`id`, optional `find`).                                                           |
+| `stop`          | `pispark_stop`          | Stops a child: `id`. A session that was kept and is at rest is put away.                                                                                  |
+| `raise`         | `pispark_raise`         | Up, to whoever asked: "I need you". `text`.                                                                                                               |
+| `note`          | `pispark_note`          | Up, to whoever asked: a line that never interrupts. `text`.                                                                                               |
+| `self`          | `pispark_self`          | The calling session itself: `action` `inspect` or `reload` ([setup changes](#setup-changes)).                                                             |
 
 - **One contract, two callers:** a verb travels on the session's own Pi event bus as `pispark:verb {request: {verb, …fields}, reply, signal?}`, with the fields named as the tool's parameters (`contract/verbs.ts`). The built-in tools send exactly these: a tool is a schema and one call. An extension in the session may send the same, with the same rights: only what its own session started. `verbs(pi.events)` in `contract/verbs.ts` gives the ten as functions named after the tools (`startSession`, `wait`, …), and an extension gets them by asking on its bus: `pi.events.emit("pispark:api", (api) => …)` ([extensions](extensions.md#sessions-and-processes-from-code)). An answer carries `data` for code where it carries `text` for an agent. Outside PiSpark nothing answers, and a call says so.
 - **Checked once:** every request is checked the same way whoever sent it (`runtime/verbs.ts`). One that is not well formed is answered with why, not ignored.
