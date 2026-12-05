@@ -48,6 +48,19 @@ export interface RemoteStatus {
   pairing?: RemotePairing;
   /** The paired device asking, when it is one: it is marked "this device". */
   self?: string;
+  /** Agents may offer to open a port to the owner's devices (each time, the owner says yes). */
+  forwarding: boolean;
+  /** Ports on this computer opened to the owner's devices, through Tailscale. */
+  forwards: OpenPort[];
+}
+
+/** A port on this computer the owner's devices can open, at `address`. */
+export interface OpenPort {
+  port: number;
+  address: string;
+  /** The session that asked for it, when one did. */
+  session?: string;
+  since: string;
 }
 
 /** Whether an own address reaches this PiSpark through its proxy, and if not, what to change. */
@@ -67,7 +80,14 @@ export type RemoteAction =
   | { action: "rename"; device: string; name: string }
   | { action: "add"; address: string }
   | { action: "drop"; address: string }
-  | { action: "check"; address: string };
+  | { action: "check"; address: string }
+  | { action: "forward"; port: number }
+  | { action: "unforward"; port: number }
+  | { action: "forwarding"; on: boolean };
+
+/** A port another program listens on, that could be opened to the owner's devices. */
+export const validPort = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 65535;
 
 /** An own address: HTTPS, a host name and an optional port, nothing else. */
 export const OWN_ADDRESS = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?::\d{1,5})?$/;
@@ -112,6 +132,11 @@ export function validRemoteAction(value: unknown): RemoteAction | undefined {
       const address = ownAddress(v.address);
       return keys.length === 2 && address ? { action: v.action, address } : undefined;
     }
+    case "forward":
+    case "unforward":
+      return keys.length === 2 && validPort(v.port) ? { action: v.action, port: v.port } : undefined;
+    case "forwarding":
+      return keys.length === 2 && typeof v.on === "boolean" ? { action: "forwarding", on: v.on } : undefined;
   }
 }
 

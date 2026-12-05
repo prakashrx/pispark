@@ -33,6 +33,30 @@ export function ownLink(href: string, here: Location | URL = location): string |
   return `${here.origin}${url.pathname}${url.search}${url.hash}`;
 }
 
+/**
+ * Another program on the server, linked by its loopback address (`http://127.0.0.1:5173/`, a dev
+ * server an agent started): its port and the rest of the address, when the link is followed from
+ * another device, where loopback is the device itself; else undefined.
+ */
+export function serverPort(href: string, here: Location | URL = location): { port: number; rest: string } | undefined {
+  if (LOOPBACK.has(here.hostname)) return;
+  let url: URL;
+  try {
+    url = new URL(href, here.href);
+  } catch {
+    return;
+  }
+  if (!LOOPBACK.has(url.hostname) || url.protocol !== "http:" || !url.port) return;
+  if (self && url.port === self.port) return;
+  return { port: Number(url.port), rest: `${url.pathname}${url.search}${url.hash}` };
+}
+
+/** What the page does with a link to another program on the server: asks whether to open its port (`OpenPort`). */
+let opener: ((port: number, rest: string) => void) | undefined;
+export function onServerPort(open: ((port: number, rest: string) => void) | undefined) {
+  opener = open;
+}
+
 /** Points links at PiSpark itself to this page's address as they are followed (click, middle click, keyboard). */
 export function followOwnLinks(target: Document = document) {
   const fix = (event: Event) => {
@@ -40,6 +64,12 @@ export function followOwnLinks(target: Document = document) {
       if (!(node instanceof HTMLAnchorElement) || !node.href) continue;
       const instead = ownLink(node.href);
       if (instead) node.href = instead;
+      // A dev server on the server: offered to open on this device, on a plain click.
+      const other = !instead && event.type !== "contextmenu" ? serverPort(node.href) : undefined;
+      if (other && opener) {
+        event.preventDefault();
+        opener(other.port, other.rest);
+      }
       return;
     }
   };

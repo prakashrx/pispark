@@ -47,6 +47,9 @@ const link = new HostLink(
   () => runtime.runningWork(),
   () => shutdown(),
 );
+const remote = new RemoteAccess(paths.remote);
+// Agents open ports to the person's devices through remote access (`pispark_forward`).
+runtime.forwarding = remote;
 const sessions = new SessionHttp(
   runtime,
   developmentOrigin,
@@ -58,7 +61,7 @@ const sessions = new SessionHttp(
     () => runtime.runningWork(),
     () => runtime.address,
   ),
-  new RemoteAccess(paths.remote),
+  remote,
 );
 const server = createAppServer({ webRoot, sessions, logger });
 server.maxConnections = 64;
@@ -76,6 +79,7 @@ server.listen(Number(portInput), host, () => {
   console.log(`PiSpark listening at http://${host}:${port}`);
   runtime.address = developmentOrigin ?? `http://${host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host}:${port}`;
   console.log(`Data folder: ${paths.root}`);
+  void remote.listening(Number(port));
   logger.event("host.start", { outcome: "completed" });
   if (!existsSync(new URL("../../web/dist/index.html", import.meta.url))) {
     console.log("Frontend not built. Use the Vite dev URL, or run npm run build from the repository root.");
@@ -87,8 +91,10 @@ function shutdown(): void {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.event("host.stop", { outcome: "completed" });
-  void sessions
-    .shutdown()
+  void remote
+    .closeAll()
+    .catch(() => {})
+    .then(() => sessions.shutdown())
     .catch(() => {
       logger.event("session.failure", { outcome: "failed", code: "shutdown" }, "error");
       process.exitCode = 1;

@@ -20,6 +20,7 @@
   import NudgeHost from "./NudgeHost.svelte";
   import { deviceNotifications, followPresence } from "../features/notifications/notifications.svelte";
   import ToastHost from "./ToastHost.svelte";
+  import OpenPort from "../features/remote/OpenPort.svelte";
   import { layout } from "./layout.svelte";
   import { router } from "./router.svelte";
 
@@ -150,6 +151,8 @@
 
 <svelte:window onkeydown={shortcut} />
 <svelte:head><title>PiSpark — {title}</title></svelte:head>
+
+<OpenPort />
 
 <div class="shell" data-size={layout.size}>
   {#if layout.sidebarShown}<aside class="sidebar" aria-label="Sidebar"><Sidebar /></aside>{/if}

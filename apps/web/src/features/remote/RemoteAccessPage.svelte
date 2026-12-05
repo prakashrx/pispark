@@ -20,7 +20,10 @@
    * own address behind nginx or Caddy, and pair them. Every paired device is yours: it manages this as
    * the computer does. Pairing opens inside the Devices card (QR, code, countdown, Cancel), not a dialog.
    */
-  const remote = useSessions().remote;
+  const sessions = useSessions();
+  const remote = sessions.remote;
+  /** The session that opened a port, by its title. */
+  const opener = (id: string | undefined) => (id ? sessions.sessions.find((s) => s.id === id)?.title : undefined);
   const status = $derived(remote.status);
   const tailscale = $derived(status?.tailscale);
   const computer = theComputer();
@@ -290,6 +293,44 @@
     {#if status.error}<CardRow><p role="alert" class="text-[var(--danger-foreground)]">{status.error}</p></CardRow>{/if}
   {/if}
 </Card>
+
+{#if status && tailscale?.state === "ready" && status.address}
+  <Card title="Open ports" count={status.forwards.length ? String(status.forwards.length) : undefined}>
+    {#snippet action()}<Toggle
+        label="Open ports when you say yes"
+        checked={status.forwarding}
+        disabled={!!acting}
+        onchange={(event) => void act({ action: "forwarding", on: (event.currentTarget as HTMLInputElement).checked })}
+      />{/snippet}
+    {#each status.forwards as open (open.port)}
+      <div class="line">
+        <div class="min-w-0 flex-1">
+          <a class="mono link" href={open.address} target="_blank" rel="noreferrer">{open.address.replace(/^https:\/\//, "")}</a>
+          <p class="text-xs text-muted-foreground truncate">
+            Port {open.port}{opener(open.session) ? ` · for “${opener(open.session)}”` : ""} · since {when(open.since)}
+          </p>
+        </div>
+        <button
+          type="button"
+          class="text-action"
+          aria-label={`Close port ${open.port}`}
+          disabled={!!acting}
+          onclick={() => void act({ action: "unforward", port: open.port })}
+        >
+          Close
+        </button>
+      </div>
+    {:else}
+      <CardRow>
+        <p class="text-sm text-muted-foreground">
+          {status.forwarding
+            ? "None open. When an agent runs something to try in your own browser, it asks you here first."
+            : "Off: agents can’t open ports to your devices."}
+        </p>
+      </CardRow>
+    {/each}
+  </Card>
+{/if}
 
 {#if status}
   <Card title="Your own address">

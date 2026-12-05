@@ -20,6 +20,10 @@ interface Stored {
   address?: string;
   /** The owner's own addresses (a domain behind their proxy), accepted while listed. */
   own?: string[];
+  /** Agents may offer to open ports (the owner says yes each time); on unless switched off. */
+  forwarding?: boolean;
+  /** Ports Tailscale serves for open ports, so a restart can stop what nothing forwards any more. */
+  forwarded?: number[];
   devices: StoredDevice[];
 }
 
@@ -123,6 +127,23 @@ export class RemoteDevices {
     return { device: visible, token };
   }
 
+  /** Whether agents may offer to open ports. */
+  get forwarding(): boolean {
+    return this.stored.forwarding !== false;
+  }
+  setForwarding(on: boolean) {
+    this.stored = { ...this.stored, forwarding: on };
+    this.save();
+  }
+  /** Ports Tailscale was serving for open ports when this was last written. */
+  get forwarded(): number[] {
+    return this.stored.forwarded ?? [];
+  }
+  setForwarded(ports: number[]) {
+    this.stored = { ...this.stored, forwarded: ports.length ? [...ports] : undefined };
+    this.save();
+  }
+
   rename(id: string, name: string) {
     const device = this.stored.devices.find((d) => d.id === id);
     if (!device) throw new RuntimeError("not-found");
@@ -171,7 +192,16 @@ function read(file: string): Stored {
           .filter((a): a is string => !!a)
           .slice(0, MAX_OWN_ADDRESSES)
       : [];
-    return { ...(address ? { address } : {}), ...(own.length ? { own } : {}), devices };
+    const forwarded = Array.isArray(value.forwarded)
+      ? value.forwarded.filter((p): p is number => Number.isInteger(p) && p >= 1 && p <= 65535).slice(0, 64)
+      : [];
+    return {
+      ...(address ? { address } : {}),
+      ...(own.length ? { own } : {}),
+      ...(value.forwarding === false ? { forwarding: false } : {}),
+      ...(forwarded.length ? { forwarded } : {}),
+      devices,
+    };
   } catch {
     return { devices: [] };
   }

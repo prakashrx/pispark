@@ -1,6 +1,7 @@
 import { DependencyPreparationError } from "./extension-dependencies.js";
 import { mcpCredentials } from "./pi-boundary.js";
 import type { McpHome } from "./mcp.js";
+import type { Forwarding } from "../remote/remote-access.js";
 import { THINKING_LEVELS, type ThinkingLevel } from "../../contract/agent-protocol.js";
 import { sessionTitle } from "../../contract/session-title.js";
 import { randomUUID } from "node:crypto";
@@ -269,6 +270,7 @@ export class SessionRuntime {
       pendingSetup: (id) => this.setup.view(id),
       keys: (session, request) => this.keyStore.answer(session.metadata.agent, request),
       place: () => ({ address: this.address, home: this.dataFolder }),
+      forwarding: () => this.forwarding,
       app: (agent) => this.appStanding(agent),
       freed: (session) => this.freedSession(session),
       touched: () => {
@@ -1396,6 +1398,8 @@ export class SessionRuntime {
    * may be elsewhere, and links to it are pointed at their address when they follow one.
    */
   address = "";
+  /** Opening ports to the person's devices, when the server has remote access (`pispark_forward`). */
+  forwarding?: Forwarding;
   /** The data folder this runtime reads and writes. */
   private mcpHome?: Promise<McpHome>;
   /** MCP sign-ins and log, one for every session: `mcp-auth.json` and `logs/mcp.log` in PiSpark's home. */

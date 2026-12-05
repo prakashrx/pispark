@@ -114,6 +114,12 @@ Press **Pair a device** and scan the QR code with the phone (or open the address
 
 Links to PiSpark itself that agents or extensions pass on (`http://127.0.0.1:3000/…`) open at the address you are using.
 
+### Opening what an agent runs
+
+When an agent starts something for you to try, such as a website it is building at `localhost:5173`, it can open that port to your own devices, so it opens in your own browser on your phone or another computer. It asks you first, every time (_Open port 5173 to your devices?_), and opening it is up to you. With Tailscale, the port opens at `https://<server>.<tailnet>.ts.net:5173`, for your devices only. A link to `localhost:5173` in a reply does the same when you follow it from another device: PiSpark asks, then opens it.
+
+Open ports are listed in Settings → Remote access, each with **Close**; one also closes after two hours unused, and all of them when PiSpark stops. The same page switches this off. Without Tailscale (your own domain only, or SSH), the agent tells you the SSH line for the port instead. Another PiSpark, such as a test copy, isn't opened this way: turn on its own remote access.
+
 ## Server environment
 
 PiSpark reads an optional `<data folder>/.env` when the server starts. Variables already set in the server environment take precedence. Keep API keys in **Settings › Secrets** instead: there they are encrypted and can be chosen per provider, extension and agent (keys left in the environment still show there, read-only). Set `PISPARK_HOME` before starting PiSpark to select the data folder.
