@@ -104,6 +104,7 @@
   let up = $state(false);
   async function show() {
     if (locked) return;
+    pointer = "";
     up = (root?.getBoundingClientRect().bottom ?? 0) > window.innerHeight - 360;
     typed = value;
     listings = {};
@@ -115,6 +116,15 @@
   function close(returnFocus = false) {
     open = false;
     if (returnFocus) root?.querySelector<HTMLElement>("button")?.focus();
+  }
+  // The pointer takes the highlight only when it really moves: a browser sends a move when the list
+  // scrolls under a still pointer, which would pull the highlight away from the arrow keys.
+  let pointer = "";
+  function hover(event: PointerEvent, index: number) {
+    const at = `${event.screenX},${event.screenY}`;
+    const moved = pointer !== "" && at !== pointer;
+    pointer = at;
+    if (moved) active = index;
   }
   function into(path: string) {
     typed = path + separator;
@@ -217,7 +227,7 @@
             aria-selected={index === active}
             class="row"
             class:active={index === active}
-            onpointermove={() => (active = index)}
+            onpointermove={(event) => hover(event, index)}
             onclick={() => (row.into ? into(row.path) : use(row.path))}
           >
             <Icon name="folder" class="w-3.5 h-3.5 shrink-0 opacity-60" />
