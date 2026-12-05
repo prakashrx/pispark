@@ -21,17 +21,12 @@ fresh(
     await expect(row).toContainText("Running");
     await expect(page.getByRole("navigation", { name: "Sessions" }).getByText("Still going: 1 process")).toBeAttached();
 
-    // Background lists it among what is running, naming its session; its row opens the session on its output.
+    // The sidebar's foot says something runs; it opens Background, which lists it under Running now, naming its
+    // session; its row opens the session on its output.
     const session = page.url();
-    await page
-      .getByRole("complementary", { name: "Sidebar" })
-      .getByRole("link", { name: /^Background/ })
-      .click();
-    await expect(page.getByRole("heading", { level: 1, name: "Background" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Running 1" })).toBeVisible();
-    await page.getByRole("button", { name: "Running 1" }).click();
-    await expect(page.getByRole("button", { name: "Running 1" })).toHaveAttribute("aria-pressed", "true");
-    const running = page.getByRole("region", { name: "Running" });
+    await page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "1 running" }).click();
+    await expect(page).toHaveURL(/#\/settings\/background$/);
+    const running = page.getByRole("region", { name: "Running now" });
     await expect(running.getByRole("listitem")).toHaveCount(1);
     await expect(running.getByRole("listitem")).toContainText(/tool:pispark_start_process.* · Running/);
     await running.getByRole("button", { name: /^dev server/ }).click();
@@ -58,10 +53,10 @@ fresh(
     await expect(panel).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2, name: "Details" })).toBeFocused();
 
-    // With it stopped, nothing runs in the background.
-    await page.goto("/#/background");
-    await expect(page.getByRole("button", { name: "Running 0" })).toBeVisible();
-    await expect(page.getByText(/^Nothing runs in the background/)).toBeVisible();
+    // With it stopped, nothing runs, and the sidebar's foot says nothing.
+    await page.goto("/#/settings/background");
+    await expect(page.getByText(/^Nothing is running/)).toBeVisible();
+    await expect(page.locator('[data-purpose="running"]')).toHaveCount(0);
 
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -75,8 +70,8 @@ fresh("a session is not a row on Background: a working reply shows in the sessio
   await box.fill("hold the line");
   await box.press("Enter");
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-  await page.goto("/#/background");
-  await expect(page.getByText(/^Nothing runs in the background/)).toBeVisible();
+  await page.goto("/#/settings/background");
+  await expect(page.getByText(/^Nothing is running/)).toBeVisible();
   await expect(page.getByRole("main").getByText("hold the line")).toHaveCount(0);
   // The session list says it is working, and opens it.
   const sessions = page.getByRole("navigation", { name: "Sessions" });

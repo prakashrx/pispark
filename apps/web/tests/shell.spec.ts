@@ -18,9 +18,9 @@ test("phone: the session list is the first screen, and each screen goes back to 
   await page.goto("/");
   const list = page.getByRole("main", { name: "Sessions" });
   await expect(list.getByText("No sessions yet")).toBeVisible();
-  // The three destinations are a bar at the bottom.
+  // The destinations are a bar at the bottom.
   const bar = page.locator(".foot.bar");
-  for (const name of ["Agents", "Background", "Settings"]) await expect(bar.getByRole("link", { name })).toBeVisible();
+  for (const name of ["Agents", "Settings"]) await expect(bar.getByRole("link", { name })).toBeVisible();
   expect((await bar.boundingBox())!.y + (await bar.boundingBox())!.height).toBeCloseTo(844, 0);
 
   await list.getByRole("link", { name: "New session" }).first().click();
@@ -62,9 +62,9 @@ test("tablet: the sidebar is a drawer that closes on a choice or Escape and retu
   await expect(menu).toBeFocused();
 
   await menu.click();
-  await drawer.getByRole("link", { name: "Background" }).click();
+  await drawer.getByRole("link", { name: "Agents" }).click();
   await expect(drawer).toBeHidden();
-  await expect(page).toHaveURL(/#\/background$/);
+  await expect(page).toHaveURL(/#\/agents$/);
   await menu.click();
   await drawer.getByRole("link", { name: "tablet drawer check" }).click();
   await expect(page.getByText("local:tablet drawer check", { exact: true })).toBeVisible();
@@ -82,7 +82,6 @@ test("desktop: the sidebar stays beside every screen, hides and comes back, and 
 
   for (const [name, heading] of [
     ["Agents", "Agents"],
-    ["Background", "Background"],
     ["Settings", "Theme"],
   ]) {
     await sidebar.getByRole("link", { name, exact: true }).click();

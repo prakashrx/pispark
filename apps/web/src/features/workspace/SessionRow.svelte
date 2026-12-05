@@ -9,12 +9,15 @@
   import { useSessions } from "./session-client.svelte";
   import { canArchive, parentState, sessionRoute, type SessionState } from "./session-presentation";
   import { sourcesOf, startedBy, summary } from "../started/work";
+  import { runFailed } from "../schedules/schedule-presentation";
+  import { describeSchedule } from "../../../../server/src/contract/cron";
   import { DEFAULT_AGENT } from "../../../../server/src/contract/agent-protocol";
   import type { SessionInfo } from "../../../../server/src/contract/protocol";
   import { href } from "../../routes";
   /**
    * A session in the sidebar, on one line: its agent's mark when it isn't Default, its name, how
-   * many of the sessions and processes it started are still going, and its state, which speaks for
+   * many of the sessions and processes it started are still going, a clock when it owns a schedule
+   * that is on (a mark instead when that schedule's last run failed), and its state, which speaks for
    * the sessions it started too (they have no rows of their own). A note it left since the person
    * last looked is a second line under its name, until they open it. Rename (in place) and Archive show on hover or
    * focus; on a touch screen a long press (or a right-click anywhere) opens the row's actions in a sheet.
@@ -39,6 +42,9 @@
   } = $props();
   const client = useSessions();
   const archivable = $derived(canArchive(session));
+  // Its schedules that are on: few sessions own one, so the clock is always shown, never only on hover.
+  const timers = $derived(client.schedules.schedules.filter((x) => x.sessionId === session.id && x.on));
+  const timerFailed = $derived(timers.some((x) => x.runs[0] && runFailed(x.runs[0])));
   // What it started that is still going: the sessions and processes, which "Started here" lists.
   const going = $derived(
     startedBy(session, sourcesOf(client), Date.now()).filter((work) => work.open && (work.kind === "session" || work.kind === "process")),
@@ -133,6 +139,15 @@
           </span>{/if}
       </span>
     </a>{/if}
+  {#if timers.length}<span
+      class="timer"
+      class:failed={timerFailed}
+      title={timerFailed ? "Its last scheduled run failed" : `On a schedule: ${timers.map((x) => describeSchedule(x)).join(", ")}`}
+    >
+      <Icon name={timerFailed ? "alert" : "clock"} class="h-3.5 w-3.5" /><span class="sr-only">
+        {timerFailed ? "Its last scheduled run failed" : "On a schedule"}
+      </span>
+    </span>{/if}
   {#if going.length}<span class="going" title={`Still going: ${summary(going)}`}>
       <span aria-hidden="true">{going.length}</span><span class="sr-only">Still going: {summary(going)}</span>
     </span>{/if}
@@ -188,6 +203,14 @@
     margin-inline: 0.25rem;
     border-radius: var(--radius-full);
     background: var(--interactive);
+  }
+  .timer {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--subtle-foreground, var(--muted-foreground));
+  }
+  .timer.failed {
+    color: var(--foreground);
   }
   .going {
     flex-shrink: 0;

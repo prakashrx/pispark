@@ -33,7 +33,7 @@
       Unattended runs are paused in Settings → Background.
     </p>{/if}
   {#if routines.length}
-    <ul class="space-y-3" aria-label="Routines">
+    <ul aria-label="Routines">
       {#each routines as routine (routine.id)}
         <li class="routine">
           <div class="flex flex-wrap items-start gap-3">
@@ -82,11 +82,13 @@
 </div>
 
 <style>
+  /* A quiet line each, not a card: a hairline between routines. */
   .routine {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    padding: 0.875rem 1rem;
+    padding: 0.5rem 0;
     list-style: none;
+  }
+  .routine + .routine {
+    border-top: 1px solid var(--border);
   }
   .link {
     color: var(--interactive-text);

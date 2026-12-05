@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 /** The screens every size can reach from the sidebar, by address. */
-const routes = ["new", "agents", "background", "settings", "settings/providers"] as const;
+const routes = ["new", "agents", "settings/background", "settings", "settings/providers"] as const;
 
 async function navigate(page: Page, route: string) {
   await page.evaluate((route) => {
@@ -79,7 +79,7 @@ test("the new session's draft and choices survive other screens, history and hid
     await expect(ask).toHaveText("Unsent question");
     await expect(page.getByRole("button", { name: otherFolderLabel, exact: true })).toBeVisible();
   }
-  for (const route of ["settings", "agents", "background"]) {
+  for (const route of ["settings", "agents", "settings/background"]) {
     await navigate(page, route);
     await page.getByRole("button", { name: "Hide sidebar" }).click();
     await expect(page.getByRole("button", { name: "Show sidebar" })).toBeFocused();
@@ -90,7 +90,7 @@ test("the new session's draft and choices survive other screens, history and hid
   }
   // Back and forward go through the same screens, focus starting on each.
   await page.goBack();
-  await expect(page).toHaveURL(/#\/background$/);
+  await expect(page).toHaveURL(/#\/settings\/background$/);
   await expect(page.getByRole("main")).toBeFocused();
   await page.goForward();
   await expect(page).toHaveURL(/#\/new$/);

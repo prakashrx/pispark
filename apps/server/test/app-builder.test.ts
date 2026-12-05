@@ -379,3 +379,83 @@ test("App Builder shows the app beside the conversation; a turn that changed it 
     await f.cleanup();
   }
 });
+
+test("App Builder asks once, over the reply box, whether the app may work on its own; the answer is the person's", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.runtime.buildSession({ builder: "app-builder", name: "Trial" });
+    const ask = () => f.runtime.session(id).extensions.views.find((each) => each.key === "ask");
+    const call = (name: string) => f.runtime.call(id, "session.input.above", "ask", name, {} as never);
+    await eventually(() => !!f.runtime.session(id).extensions.views.find((each) => each.key === "preview"));
+    const turn = async (work: () => Promise<void>) => {
+      f.provider.automatic = false;
+      const asked = f.provider.requests.length;
+      const run = f.runtime.start(id, "change it");
+      await eventually(() => f.provider.requests.length > asked);
+      await work();
+      f.provider.automatic = true;
+      f.provider.requests.at(-1)!.release();
+      await run.completion;
+    };
+    // An app whose extension asks to stay awake, with a routine: both are asked about at once when the turn ends.
+    const awake = `pi.on("session_start", () => pi.events.emit("pispark:hold", { extension: "trial", hold: true, reason: "listening for messages" }));`;
+    const index = page(1).replace("export default function (pi) {", `export default function (pi) {\n  ${awake}`);
+    await turn(async () => {
+      await f.put("agents/trial/extensions/trial/index.ts", index);
+      await f.put("agents/trial/extensions/trial/Home.svelte", "<p>Trial</p>\n");
+      await f.put("agents/trial/agent.json", JSON.stringify({ ...APP, routines: [MORNING] }));
+    });
+    await eventually(() => !!(ask()?.props as { awake?: unknown } | undefined)?.awake, 20_000);
+    assert.deepEqual(ask()!.props, {
+      name: "Trial",
+      routines: [{ id: "morning", name: "Morning fetch", when: "every day at 7:00" }],
+      awake: { extension: "trial", reason: "listening for messages" },
+    });
+    // Not now: nothing is switched on, and it is not asked again.
+    assert.deepEqual(await call("later"), {});
+    await eventually(() => !ask());
+    assert.equal(f.json("agents/trial/agent.json").on, undefined);
+
+    // A new routine later is asked about alone; Allow switches on what was asked, as App info would.
+    const EVENING = { id: "evening", name: "Evening digest", cron: "0 18 * * *", prompt: "digest" };
+    await turn(() => f.put("agents/trial/agent.json", JSON.stringify({ ...APP, routines: [MORNING, EVENING] })));
+    await eventually(() => !!ask(), 20_000);
+    assert.deepEqual((ask()!.props as { routines: unknown }).routines, [
+      { id: "evening", name: "Evening digest", when: "every day at 18:00" },
+    ]);
+    assert.deepEqual(await call("allow"), {});
+    await eventually(() => !ask());
+    assert.deepEqual(f.json("agents/trial/agent.json").on, ["routine:evening"]);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("allowed from App Builder's ask, an app that asked to stay awake is held", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.runtime.buildSession({ builder: "app-builder", name: "Trial" });
+    const ask = () => f.runtime.session(id).extensions.views.find((each) => each.key === "ask");
+    await eventually(() => !!f.runtime.session(id).extensions.views.find((each) => each.key === "preview"));
+    f.provider.automatic = false;
+    const asked = f.provider.requests.length;
+    const run = f.runtime.start(id, "make it");
+    await eventually(() => f.provider.requests.length > asked);
+    const awake = `pi.on("session_start", () => pi.events.emit("pispark:hold", { extension: "trial", hold: true, reason: "listening" }));`;
+    await f.put(
+      "agents/trial/extensions/trial/index.ts",
+      page(1).replace("export default function (pi) {", `export default function (pi) {\n  ${awake}`),
+    );
+    await f.put("agents/trial/extensions/trial/Home.svelte", "<p>Trial</p>\n");
+    await f.put("agents/trial/agent.json", JSON.stringify(APP));
+    f.provider.automatic = true;
+    f.provider.requests.at(-1)!.release();
+    await run.completion;
+    await eventually(() => !!ask(), 20_000);
+    assert.deepEqual(await f.runtime.call(id, "session.input.above", "ask", "allow", {} as never), {});
+    assert.deepEqual(f.json("agents/trial/agent.json").on, ["hold:trial"]);
+    await eventually(() => !!f.runtime.list().find((session) => session.app && session.agent.id === "trial")?.held, 20_000);
+  } finally {
+    await f.cleanup();
+  }
+});

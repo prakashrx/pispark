@@ -212,11 +212,11 @@ fresh(
     await expect(card("Data")).toContainText(/apps[\\/]feed-app/);
     expect(await own(page, "feed-app")).toHaveLength(0);
     // Its routine, with its switch: off until switched on.
-    const routine = card("Runs on its own").getByRole("switch", { name: "Run Morning brief" });
+    const routine = card("On its own").getByRole("switch", { name: "Run Morning brief" });
     await expect(routine).not.toBeChecked();
     await routine.check();
-    await expect(card("Runs on its own")).toContainText(/Next /);
-    await card("Runs on its own").getByRole("button", { name: "Run now" }).click();
+    await expect(card("On its own")).toContainText(/Next /);
+    await card("On its own").getByRole("button", { name: "Run now" }).click();
     // What it ran is under Activity, and opens as the session it is.
     const run = card("Activity").getByRole("link", { name: /Morning brief/ });
     await expect(run).toBeVisible();

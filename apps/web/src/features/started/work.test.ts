@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { ProcessInfo } from "../../../../server/src/contract/process-protocol";
 import type { Ask, SessionInfo } from "../../../../server/src/contract/protocol";
 import type { Routine, ScheduleSummary } from "../../../../server/src/contract/schedule-protocol";
-import { askLine, endedState, everywhere, startedBy, summary, type Sources } from "./work";
+import { askLine, endedState, everywhere, isFailedRun, isRunning, startedBy, summary, type Sources } from "./work";
 
 const NOW = new Date("2026-11-28T10:00:00").getTime();
 const session = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -90,13 +90,13 @@ test("everything one conversation started is one list of rows of one shape, and 
     ["session", "reviewer", true],
     ["session", "writer", false],
     ["process", "dev server", true],
-    ["kept", "Kept running by telegram", true],
+    ["kept", "Stays awake", true],
     ["schedule", "Every weekday at 9:00 am", true],
   ]);
   expect(works.find((work) => work.kind === "process")!.detail).toBe("Running · 5 min");
-  expect(works.find((work) => work.kind === "kept")!.detail).toBe("listening for messages");
+  expect(works.find((work) => work.kind === "kept")!.detail).toBe("telegram · listening for messages");
   // What is open, in one line, for the strip above the message box.
-  expect(summary(works.filter((work) => work.open))).toBe("1 session · 1 process · 1 schedule · kept running");
+  expect(summary(works.filter((work) => work.open))).toBe("1 session · 1 process · 1 schedule · stays awake");
   expect(summary(startedBy(session("lonely"), from, NOW))).toBe("");
 });
 
@@ -119,7 +119,7 @@ test("Background is the same rows for all of PiSpark: what runs and what is sche
   const works = everywhere(from, NOW);
   expect(works.map((work) => [work.kind, work.title, work.of])).toEqual([
     ["process", "dev server", "Release notes"],
-    ["kept", "Kept running by telegram", "Release notes"],
+    ["kept", "Stays awake", "Release notes"],
     ["schedule", "Every weekday at 9:00 am", "Release notes"],
     // A child's process is its own: it names the child, whose row is in its parent's "Started here".
     ["process", "tests", "reviewer"],
@@ -134,4 +134,23 @@ test("Background is the same rows for all of PiSpark: what runs and what is sche
   expect(failed.detail).toMatch(/^Failed \w{3} \d+ Nov, .+ · /);
   expect(works.find((work) => work.kind === "routine")!.detail).toBe("Every day at 7:00 am · Off");
   expect(works.find((work) => work.ref === "s2")!.owner).toBeUndefined();
+});
+
+test("what the sidebar's foot speaks of: runs that failed, else what runs now", () => {
+  const failedRun = { due: "2026-11-27T09:00:00.000Z", at: "2026-11-27T09:00:05.000Z", outcome: "failed" as const };
+  const from: Sources = {
+    sessions: [
+      session("Release notes", { held: { extension: "telegram", reason: "listening" } }),
+      session("Morning run", { status: "error" }),
+    ],
+    processes: [process("p1", "Release notes", "dev server")],
+    schedules: [schedule("s1", "Release notes", { runs: [failedRun] }), schedule("s2", "Release notes")],
+    routines: [{ ...routine("morning", true), runs: [{ session: "Morning run", due: "2026-11-27T07:00:00.000Z" }] }],
+    paused: false,
+  };
+  const works = everywhere(from, NOW);
+  expect(works.filter(isRunning).map((work) => work.kind)).toEqual(["process", "kept"]);
+  // A routine's run failed when its session did.
+  expect(works.filter(isFailedRun).map((work) => work.ref)).toEqual(["s1", "morning"]);
+  expect(works.find((work) => work.kind === "routine")!.detail).toMatch(/· Failed /);
 });

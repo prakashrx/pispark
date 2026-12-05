@@ -15,6 +15,7 @@
   import RemoteAccessPage from "../remote/RemoteAccessPage.svelte";
   import NotificationsPage from "../notifications/NotificationsPage.svelte";
   import AboutPage from "../about/AboutPage.svelte";
+  import BackgroundSettings from "../background/BackgroundSettings.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
 
   let { section }: { section?: SettingsSection } = $props();
@@ -28,6 +29,7 @@
     secrets: "key",
     extensions: "extensions",
     notifications: "bell",
+    background: "clock",
     remote: "globe",
     about: "info",
   };
@@ -38,6 +40,7 @@
   {:else if which === "secrets"}<SecretsPage />
   {:else if which === "extensions"}<ExtensionsPage />
   {:else if which === "notifications"}<NotificationsPage />
+  {:else if which === "background"}<BackgroundSettings />
   {:else if which === "remote"}<RemoteAccessPage />
   {:else if which === "about"}<AboutPage />
   {:else}<AppearanceSettings />{/if}

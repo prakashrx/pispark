@@ -92,6 +92,7 @@ test("settings show only real sections, each with its own address", async () => 
     ["Secrets", "#/settings/secrets"],
     ["Extensions & MCP", "#/settings/extensions"],
     ["Notifications", "#/settings/notifications"],
+    ["Background", "#/settings/background"],
     ["Remote access", "#/settings/remote"],
     ["About", "#/settings/about"],
   ]);
@@ -171,7 +172,7 @@ test("the new session's draft and a session's reply draft each survive going els
   // One message box on screen at a time.
   expect(screen.queryByRole("textbox", { name: /Ask anything/ })).toBeNull();
   expect((await screen.findByRole("link", { name: "Open session" })).getAttribute("aria-current")).toBe("page");
-  for (const route of ["settings", "agents", "background", "new"]) {
+  for (const route of ["settings", "agents", "settings/background", "new"]) {
     await navigate(route);
     expect(document.activeElement).toBe(screen.getByRole("main"));
   }

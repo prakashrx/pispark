@@ -23,9 +23,9 @@ fresh("a session that starts needing you while you are elsewhere gets a nudge; O
   await page.getByRole("dialog", { name: "Add a schedule" }).getByRole("button", { name: "Save" }).click();
 
   // Elsewhere, on Background, run it: the session starts waiting for an answer.
-  await page.goto("/#/background");
+  await page.goto("/#/settings/background");
   await page
-    .getByRole("region", { name: "Scheduled" })
+    .getByRole("region", { name: "On a schedule" })
     .getByRole("button", { name: /^Every day at 9:00 am/ })
     .click();
   const schedule = page.getByRole("dialog", { name: "Schedule" });

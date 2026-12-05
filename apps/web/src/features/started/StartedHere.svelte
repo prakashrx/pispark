@@ -10,13 +10,22 @@
   import { useNow } from "../../lib/clock.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
   import WorkRow from "./WorkRow.svelte";
-  import { sourcesOf, startedBy } from "./work";
+  import { sourcesOf, startedBy, type WorkKind } from "./work";
 
-  let { owner, onschedule }: { owner: SessionInfo; onschedule: (schedule: ScheduleSummary) => void } = $props();
+  let {
+    owner,
+    skip = [],
+    onschedule,
+  }: {
+    owner: SessionInfo;
+    /** Kinds listed elsewhere on the same page (App info lists staying awake under "On its own"). */
+    skip?: WorkKind[];
+    onschedule: (schedule: ScheduleSummary) => void;
+  } = $props();
   const client = useSessions();
   // "working · 4m 05s" and "Running · 4 min" keep counting while something is open.
   const clock = useNow(() => works.some((work) => work.open && work.kind !== "schedule"));
-  const works = $derived(startedBy(owner, sourcesOf(client), clock.now));
+  const works = $derived(startedBy(owner, sourcesOf(client), clock.now).filter((work) => !skip.includes(work.kind)));
   const open = $derived(works.filter((work) => work.open));
   const finished = $derived(works.filter((work) => !work.open));
   let showFinished = $state(false);

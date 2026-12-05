@@ -13,7 +13,6 @@
   import SessionScreen from "../features/workspace/SessionScreen.svelte";
   import AppScreen from "../features/apps/AppScreen.svelte";
   import AppInfo from "../features/apps/AppInfo.svelte";
-  import BackgroundScreen from "../features/background/BackgroundScreen.svelte";
   import Screen from "./Screen.svelte";
   import Button from "../lib/ui/Button.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -180,8 +179,6 @@
       {#if Archived.screen}<Archived.screen />{:else}{@render loading(Archived)}{/if}
     {:else if route.name === "agents"}
       {#if Agents.screen}<Agents.screen id={route.id} />{:else}{@render loading(Agents)}{/if}
-    {:else if route.name === "background"}
-      <BackgroundScreen />
     {:else if Settings.screen}<Settings.screen section={route.section} />{:else}{@render loading(Settings)}{/if}
   </div>
 

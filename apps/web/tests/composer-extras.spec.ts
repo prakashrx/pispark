@@ -56,12 +56,3 @@ hostedTest("a finished reply and each code block in it can be copied", async ({ 
   await expect(page.getByText("Code copied")).toBeVisible();
   expect((await page.evaluate(() => navigator.clipboard.readText())).trim()).toBe("const answer = 42;");
 });
-
-hostedTest("Background explains what runs there, one line each, on demand", async ({ page }) => {
-  await page.goto("/#/background");
-  await page.getByRole("button", { name: "What runs here" }).click();
-  for (const term of ["Processes", "Kept running", "Schedules", "Routines"])
-    await expect(page.locator(".explain dt", { hasText: term })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".explain")).toHaveCount(0);
-});

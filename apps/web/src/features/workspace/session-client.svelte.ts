@@ -575,8 +575,14 @@ export class SessionClient {
   }
   async archive(id: string): Promise<boolean> {
     const row = this.sessions.find((session) => session.id === id);
+    // An archived session's schedules don't run: say so, since nothing else would until it is restored.
+    const timers = this.schedules.schedules.filter((x) => x.sessionId === id && x.on).length;
     const done = await this.manage("archive", id);
-    if (done) attention.say(`Archived “${row ? sessionName(row) : "the session"}”`, { label: "Undo", run: () => void this.restore(id) });
+    if (done)
+      attention.say(
+        `Archived “${row ? sessionName(row) : "the session"}”${timers ? ` · its ${timers === 1 ? "schedule doesn’t" : `${timers} schedules don’t`} run while it’s archived` : ""}`,
+        { label: "Undo", run: () => void this.restore(id) },
+      );
     return done;
   }
   /** A session that starts needing you while you are elsewhere gets a nudge; the first read only notes them. */
