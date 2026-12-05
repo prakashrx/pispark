@@ -320,10 +320,18 @@
     line-height: 1.75rem;
     cursor: text;
   }
+  /* The placeholder lies under the caret, so the caret stands where typing starts, not after the words. */
+  .rich-input[data-empty="true"] {
+    position: relative;
+  }
   .rich-input[data-empty="true"]::before {
     content: attr(data-placeholder);
+    position: absolute;
+    inset: 0 auto auto 0;
+    padding: inherit;
     color: var(--muted-foreground);
     pointer-events: none;
+    white-space: nowrap;
   }
   .rich-input-dragging {
     background: color-mix(in srgb, var(--interactive) 6%, transparent);
