@@ -75,7 +75,7 @@ export class Started {
   }
 
   /** One verb, from a session's agent or an extension in it. */
-  say(owner: string, verb: Exclude<Verb, { verb: "self" | "schedule" }>, signal?: AbortSignal): Promise<Answer> {
+  say(owner: string, verb: Exclude<Verb, { verb: "self" | "schedule" | "find" }>, signal?: AbortSignal): Promise<Answer> {
     switch (verb.verb) {
       case "start_session":
         return this.children.start(owner, verb);

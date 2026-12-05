@@ -47,14 +47,15 @@ import { SessionChanges } from "./observation.js";
 import type { SessionChange } from "./observation.js";
 import type { ProviderSettings } from "./provider-settings.js";
 import type { RunSlots } from "./run-slots.js";
+import type { Reach } from "./reach.js";
 import { looked, type SessionMetadata, type SessionStorage } from "./storage.js";
 import { STATUS_ENTRY, WOKEN_ENTRY, type StatusDetails, type WokenDetails } from "../../contract/wake-protocol.js";
 import type { Schedule, ScheduleInput } from "../../contract/schedule-protocol.js";
 import { HEARD_CHANNEL, toolOf, type Answer, type Heard, type Place, type Verb } from "../../contract/verbs.js";
 
 /**
- * A session started by another one is a worker. It keeps the six verbs a worker needs (start a
- * process, wait, look, stop, raise, note) and has none of these: it starts no sessions, it is
+ * A session started by another one is a worker. It keeps the seven verbs a worker needs (start a
+ * process, wait, look, find, stop, raise, note) and has none of these: it starts no sessions, it is
  * named by its parent or from its brief, so it does not name itself, and it opens no ports (the person
  * would be asked in a session they don't see; the parent opens one if they need it).
  */
@@ -179,9 +180,11 @@ export interface SessionHost {
    * own code waits for the sessions and processes it started. It stays loaded meanwhile.
    */
   waiting?(sessionId: string): boolean;
+  /** Reaching sessions this one did not start: `find`, and `look` or `send` with a session's link. */
+  readonly reach?: Reach;
   /** The verbs a session says about what it started (`contract/verbs.ts`), and the handle of something it started. */
   readonly started?: {
-    say(sessionId: string, verb: Exclude<Verb, { verb: "self" | "schedule" }>, signal?: AbortSignal): Promise<Answer>;
+    say(sessionId: string, verb: Exclude<Verb, { verb: "self" | "schedule" | "find" }>, signal?: AbortSignal): Promise<Answer>;
     handle(sessionId: string, kind: string, id: string): string;
   };
   /** The tools a running session of a setup has (`fingerprint`), from Pi's `getAllTools`. */

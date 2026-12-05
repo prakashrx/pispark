@@ -18,7 +18,8 @@ function localNow(now = new Date()): string {
 /**
  * Ordinary native Pi extension, instantiated separately for every hosted session. Its title tool
  * names the session with Pi's own `setSessionName`; the session's name is the session title. Its
- * other tools are the ten verbs a session says about what it started (`contract/verbs.ts`).
+ * other tools are the verbs (`contract/verbs.ts`): what a session says about what it started, and
+ * how it reaches other sessions.
  */
 export default function pispark(pi: ExtensionAPI): void {
   registerExtensionTool(pi);
@@ -40,7 +41,7 @@ export default function pispark(pi: ExtensionAPI): void {
       };
     },
   });
-  // The ten verbs about what a session started (`contract/verbs.ts`): each tool is a schema and one call.
+  // The verbs (`contract/verbs.ts`): each tool is a schema and one call.
   const say = verbs(pi.events);
   const tool = (verb: VerbName, label: string, description: string, properties: Record<string, TSchema>) =>
     pi.registerTool({
@@ -57,6 +58,11 @@ export default function pispark(pi: ExtensionAPI): void {
     });
   const id = (what: string) =>
     Type.String({ maxLength: 64, description: `${what}, by its id, such as session-1 or process-2 (pispark_look lists them).` });
+  const target = (what: string) =>
+    Type.String({
+      maxLength: 200,
+      description: `${what}: something this session started, by its id such as session-1 or process-2 (pispark_look lists them), or any other session by its link (/#/s/<id>, as pispark_find gives).`,
+    });
   const pattern = (description: string) => Type.String({ maxLength: 200, description });
 
   tool(
@@ -136,9 +142,9 @@ export default function pispark(pi: ExtensionAPI): void {
   tool(
     "send",
     "Send",
-    "Tell something this session started. A session takes text: working, it reads the text at its next pause; waiting for your answer to what it raised, or kept and at rest, it is asked anew and answers again. A process takes raise_on.",
+    "Tell something this session started. A session takes text: working, it reads the text at its next pause; waiting for your answer to what it raised, or kept and at rest, it is asked anew and answers again. A process takes raise_on. Given another session's link, it sends that session the text as a message from this one, which it reads when it is free; the person is asked once for each such session, and nothing comes back unless it sends back.",
     {
-      id: id("What to tell"),
+      id: target("What to tell"),
       text: Type.Optional(Type.String({ maxLength: 65536, description: "For a session: the message." })),
       raise_on: Type.Optional(pattern("For a process: a new regular expression to raise on, or '' to stop raising.")),
       when: Type.Optional(
@@ -179,16 +185,29 @@ export default function pispark(pi: ExtensionAPI): void {
   tool(
     "look",
     "Look",
-    "See what this session started, without disturbing it. Without id: every session, process and schedule, with its id and state. With id: a session's state, last note and what it last said; a process's unread output; a schedule's runs.",
+    "See what this session started, without disturbing it. Without id: every session, process and schedule, with its id and state. With id: a session's state, last note and what it last said; a process's unread output; a schedule's runs. Given another session's link: how it began and what it last said, or with find, the passages that mention those words.",
     {
-      id: Type.Optional(id("One thing to look at")),
+      id: Type.Optional(target("One thing to look at")),
       find: Type.Optional(
         Type.String({
           maxLength: 200,
           pattern: "^[^\\r\\n]+$",
-          description: "For a process: literal text to search for in its output, case-insensitive.",
+          description:
+            "For a process: literal text to search for in its output, case-insensitive. For another session: words to find in what was said there.",
         }),
       ),
+    },
+  );
+  tool(
+    "find",
+    "Find sessions",
+    "Find earlier sessions by what was said in them: what was decided, tried or asked before. Searches the sessions in this session's folder (a repository and its worktrees count as one) and gives each match's title, link and a passage. folder searches another folder's sessions; the person is asked once for each. Read one with pispark_look and its link.",
+    {
+      query: Type.String({ maxLength: 200, description: "A few words to look for, such as 'release version step'." }),
+      folder: Type.Optional(
+        Type.String({ maxLength: 4096, description: "Another folder whose sessions to search, absolute or relative to this session's." }),
+      ),
+      agent: Type.Optional(Type.String({ maxLength: 64, description: "Only sessions of this agent, by its id." })),
     },
   );
   tool(
@@ -246,6 +265,9 @@ export default function pispark(pi: ExtensionAPI): void {
               ? ` A session you start uses the Default agent and that agent's model unless you say otherwise; this session's agent is "${agent}"${model ? ` and its model is "${model}"` : ""}, to pass when it should work as you do.`
               : ""
           }`
+        : "",
+      has("find")
+        ? "Earlier sessions keep what was said, tried and decided: pispark_find searches them by words, and pispark_look reads one by its link (/#/s/<id>). Look there before asking the person something they may have settled already."
         : "",
       has("start_process")
         ? "For commands that run long or never end on their own (dev servers, watchers, long builds or test runs), use pispark_start_process instead of bash. When one ends this session is told once, so don't check on it repeatedly: pispark_wait blocks until it ends or its output shows something (until), and pispark_look is for a deliberate look at its output."

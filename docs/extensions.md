@@ -309,7 +309,7 @@ An extension declares what it needs as ordinary Pi flags (`pi.registerFlag(name,
 
 ## Sessions and processes from code
 
-An extension is code inside a session, and it speaks as that session. It can say what the session's agent can, without a model turn, and it hears what reaches the session before the agent does. PiSpark provides the verbs and decides no order: a pipeline is the extension's own code. The full account is in [the ten verbs](session-runtime.md#the-ten-verbs); this is the part an extension author needs.
+An extension is code inside a session, and it speaks as that session. It can say what the session's agent can, without a model turn, and it hears what reaches the session before the agent does. PiSpark provides the verbs and decides no order: a pipeline is the extension's own code. The full account is in [the verbs](session-runtime.md#the-verbs); this is the part an extension author needs.
 
 **Saying.** Ask for the verbs once, when the extension loads:
 
@@ -332,7 +332,7 @@ const c = await review("both reviews", [both.data.answers[a.data.id].data, both.
 - **What comes back as data:** a start's `data` is `{ id }`, the handle (`session-1`). A wait's is `{ answers, raised, open }`: each answer by its handle with `how`, `text` and the child's `data`; what was raised meanwhile; and what is still open. A start refused over its agent answers `{ ok: false }` with `data.agents`, the agents there are (`{ id, name }` each); the agent reads the same ids in the text.
 - **`collect: true`** on a start says this code takes the answer itself. The child's answer and raises then wait until `wait` or `look` takes them, and never wake the agent. Use it for anything started outside a turn, where there is no turn's end to send the answer at. Without it, an answer goes to the agent as for any child.
 - **`keep: true`** on a start keeps the child when it has answered, so `send` can tell it more later; `stop` then puts it away. Without it a child is put away once it is done, which is what a pipeline wants: its answer still waits for `wait` or `look`, and nothing piles up.
-- **The same limits as the agent:** only what this session started. An extension in a child session cannot start sessions.
+- **The same limits as the agent:** only what this session started, plus [other sessions](session-runtime.md#reaching-other-sessions) through `find`, and `look` or `send` with a session's link, which ask the person as they do for the agent. An extension in a child session cannot start sessions.
 - **A note reaches the person.** In a session the person started, `note` leaves them a line: the session's row in the session list shows it under its name, with how many there were, until they open the session. It never interrupts. Use `raise` when the session needs them. An [app](agents.md#app-agents)'s last note is its line on Home and in App info, and stays until the next one.
 - **A wait keeps the session loaded.** While a `wait` is under way the session is not unloaded for being idle, so code that waits for its workers outside a turn is still there when they answer. Nothing is asked of the person, and the wait's own end (`seconds`, at most seven days) bounds it; pausing unattended work lets the session go. A restart of PiSpark still ends code that was waiting: what must survive one uses a hold or a schedule.
 

@@ -61,6 +61,7 @@ import { targetOf, type NewSession, type Origin, type SessionAccess } from "./se
 import { Children } from "./children.js";
 import { Handles } from "./handles.js";
 import { Arrivals } from "./arrivals.js";
+import { Reach } from "./reach.js";
 import { scheduleKind, Started } from "./started.js";
 import { Holds } from "./holds.js";
 import { Runs } from "./runs.js";
@@ -147,6 +148,8 @@ export class SessionRuntime {
   private readonly handles: Handles;
   private readonly arrivals = new Arrivals();
   private readonly started: Started;
+  /** Sessions reaching sessions they did not start. */
+  private readonly reach: Reach;
   /** Extensions keeping their sessions loaded. */
   private readonly holds: Holds;
   /** Runs of schedules and routines, each in a new session. */
@@ -226,6 +229,7 @@ export class SessionRuntime {
     };
     this.handles = new Handles((id) => this.storage.directory(id));
     this.children = new Children(access, this.handles);
+    this.reach = new Reach(access);
     this.holds = new Holds(access, () => this.unattendedPaused);
     this.runs = new Runs(access);
     this.sweeper = setInterval(() => this.sweep(), Math.min(60_000, Math.max(1000, this.idleUnload / 4)));
@@ -258,6 +262,7 @@ export class SessionRuntime {
       hold: (session, request) => this.holds.request(session, request),
       log: (session, line) => this.appLogs.write(session.metadata.agent, line),
       toolsSeen: (fingerprint, paths, tools) => this.tools.remember(fingerprint, paths, tools),
+      reach: this.reach,
       started: {
         say: (sessionId, verb, signal) => this.started.say(sessionId, verb, signal),
         handle: (sessionId, kind, id) => this.handles.of(sessionId, kind, id),
