@@ -30,6 +30,11 @@ class FakeForwarding implements Forwarding {
     this.closed.push(port);
     return this.opened.delete(port);
   }
+  sessionsClosed: string[] = [];
+  async closeSession(session: string) {
+    this.sessionsClosed.push(session);
+    for (const [port, owner] of this.opened) if (owner === session) this.opened.delete(port);
+  }
 }
 
 test("pispark_forward asks the person each time a port isn't open; only a yes opens it, and stop closes it", async () => {
@@ -66,9 +71,17 @@ test("pispark_forward asks the person each time a port isn't open; only a yes op
     forwarding.refuse = "Nothing answers on port 4000 yet. Start it first, then open it.";
     assert.match(await forward({ port: 4000 }), /Nothing answers on port 4000 yet/);
     forwarding.refuse = undefined;
+    // The agent is told when it closes by itself, so it can tell the person.
+    assert.match(sessionText(runtime, id), /closes when nothing listens on the port any more/);
     // Stop: closed.
     assert.match(await forward({ port: 5173, stop: true }), /Port 5173 is closed again/);
     assert.deepEqual(forwarding.closed, [5173]);
+    // Archived: the session's ports close with it.
+    await forward({ port: 5173 }, true);
+    await runtime.archive(id);
+    await eventually(() => forwarding.sessionsClosed.includes(id));
+    assert.equal(forwarding.opened.has(5173), false);
+    runtime.restore(id);
     // Without remote access the tool says it isn't available here.
     runtime.forwarding = undefined;
     assert.match(await forward({ port: 5173 }), /not available here/);

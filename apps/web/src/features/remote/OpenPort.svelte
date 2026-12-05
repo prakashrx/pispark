@@ -55,7 +55,7 @@
   <ConfirmDialog
     title={`Open port ${asked.port} on this device?`}
     text={failed ||
-      `Something on the server listens on port ${asked.port}. Opening it lets your own devices reach it in their browser, until you close it in Settings → Remote access or it goes unused for two hours.`}
+      `Something on the server listens on port ${asked.port}. Opening it lets your own devices reach it in their browser, until it stops, you close it in Settings → Remote access, or it goes unused for two hours.`}
     action={failed ? "Try again" : "Open"}
     {busy}
     tone="primary"

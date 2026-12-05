@@ -21,6 +21,7 @@ import { runtimeError } from "./errors.js";
 import { extensionNameValid } from "./extension-revisions.js";
 import { EXTENSION_CHANNEL, type ExtensionMessage } from "./extension-tool.js";
 import { FORWARD_CHANNEL, type ForwardMessage } from "./forward-tool.js";
+import { CLOSES } from "../remote/remote-access.js";
 import { validResultData, validVerb } from "./verbs.js";
 import type { Session, SessionHost } from "./session.js";
 
@@ -109,7 +110,7 @@ export class SessionRequests {
         if (!ui) return message.reply("The person can't be asked here, so the port stays closed.", true);
         const yes = await ui.context.confirm(
           `Open port ${port} to your devices?`,
-          `Something on the server listens on port ${port}. Opening it lets your own devices reach it in their browser, until you close it or it goes unused for two hours.`,
+          `Something on the server listens on port ${port}. Opening it lets your own devices reach it in their browser, until it stops, you close it, or it goes unused for two hours.`,
           message.signal ? { signal: message.signal } : undefined,
         );
         if (!yes) return message.reply(`The person kept port ${port} closed.`, true);
@@ -117,7 +118,7 @@ export class SessionRequests {
       const opened = await forwarding.open(port, this.session.id);
       if (!opened.ok) return message.reply(opened.text, true);
       message.reply(
-        `${opened.already ? "Already open" : "Open"}: ${opened.port.address}/ reaches port ${port} from the person's devices. Give them that address (with the path they need); it works in their own browser on their phone or computer.`,
+        `${opened.already ? "Already open" : "Open"}: ${opened.port.address}/ reaches port ${port} from the person's devices. Give them that address (with the path they need); it works in their own browser on their phone or computer. ${CLOSES}`,
       );
     } catch (error) {
       message.reply((error as Error).message || "Opening the port failed.", true);

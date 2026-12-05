@@ -8,6 +8,11 @@ import { Tailscale, type TailscaleCli } from "./tailscale.js";
 
 /** An open port closes after this long without a request. */
 const IDLE_MS = 2 * 60 * 60_000;
+/** An open port closes once nothing has listened on it at this many checks in a row (one a minute). */
+const GONE_CHECKS = 2;
+/** When an open port closes, in words for the agent and the person. */
+export const CLOSES =
+  "It closes when nothing listens on the port any more (the server stopped), when its session is archived, when the person closes it in Settings › Remote access, after two hours unused, or when PiSpark stops.";
 /** At most this many ports open at once. */
 const MAX_OPEN = 8;
 
@@ -21,6 +26,8 @@ export interface Forwarding {
   isOpen(port: number): boolean;
   open(port: number, session?: string): Promise<OpenAnswer>;
   close(port: number): Promise<boolean>;
+  /** Closes the ports a session opened (it is archived). */
+  closeSession(session: string): Promise<void>;
 }
 
 /**
@@ -49,7 +56,7 @@ export class RemoteAccess {
   private checked?: AddressCheck;
   private changing = false;
   /** Ports opened to the owner's devices: the forwarder, its address, who asked, when it was last used. */
-  private readonly opened = new Map<number, { forwarder: Forwarder; open: OpenPort; used: number }>();
+  private readonly opened = new Map<number, { forwarder: Forwarder; open: OpenPort; used: number; gone: number }>();
   /** The port PiSpark itself listens on, once it does. */
   private own?: number;
   private idle?: ReturnType<typeof setInterval>;
@@ -228,7 +235,7 @@ export class RemoteAccess {
     const info = await this.cli.info();
     const account = info.state.state === "ready" ? info.state.account : "";
     const address = `https://${info.dnsName}:${port}`;
-    let entry: { forwarder: Forwarder; open: OpenPort; used: number } | undefined;
+    let entry: { forwarder: Forwarder; open: OpenPort; used: number; gone: number } | undefined;
     const forwarder = await startForwarder(
       port,
       address,
@@ -252,10 +259,15 @@ export class RemoteAccess {
           : `Tailscale didn't open it: ${served.error}`,
       };
     }
-    entry = { forwarder, used: Date.now(), open: { port, address, ...(session ? { session } : {}), since: new Date().toISOString() } };
+    entry = {
+      forwarder,
+      used: Date.now(),
+      gone: 0,
+      open: { port, address, ...(session ? { session } : {}), since: new Date().toISOString() },
+    };
     this.opened.set(port, entry);
     this.devices.setForwarded([...this.opened.keys()]);
-    this.idle ??= setInterval(() => void this.closeIdle(), 60_000);
+    this.idle ??= setInterval(() => void this.sweep(), 60_000);
     this.idle.unref?.();
     return { ok: true, port: entry.open, already: false };
   }
@@ -280,8 +292,21 @@ export class RemoteAccess {
     for (const port of [...this.opened.keys()]) await this.close(port);
   }
 
-  private async closeIdle() {
-    for (const [port, entry] of this.opened) if (Date.now() - entry.used > IDLE_MS) await this.close(port);
+  /** Closes the ports a session opened (it is archived): what it served is no longer anyone's to open. */
+  async closeSession(session: string): Promise<void> {
+    for (const [port, entry] of [...this.opened]) if (entry.open.session === session) await this.close(port);
+  }
+
+  /**
+   * The minute's check: a port nothing has listened on for two checks closes (its server stopped:
+   * another program later on that port is opened afresh, with the person's yes), and so does one
+   * unused for two hours.
+   */
+  async sweep(): Promise<void> {
+    for (const [port, entry] of [...this.opened]) {
+      entry.gone = (await listens(port)) ? 0 : entry.gone + 1;
+      if (entry.gone >= GONE_CHECKS || Date.now() - entry.used > IDLE_MS) await this.close(port);
+    }
   }
 
   /**

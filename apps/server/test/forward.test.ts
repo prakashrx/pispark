@@ -254,6 +254,24 @@ test("opening a port: checked first, served by Tailscale to a forwarder that let
   assert.match(await refused(target.port), /switched off/);
   access.devices.setForwarding(true);
 
+  // The minute's check: a running server keeps its port; a stopped one closes it at the second check.
+  const brief = await app();
+  assert((await access.open(brief.port, "session-2")).ok);
+  await access.sweep();
+  assert.equal(access.isOpen(brief.port), true, "still listening");
+  await brief.close();
+  await access.sweep();
+  assert.equal(access.isOpen(brief.port), true, "one miss is not enough");
+  await access.sweep();
+  assert.equal(access.isOpen(brief.port), false, "closed once its server stopped");
+  assert.equal(cli.served.has(brief.port), false);
+  // Its session archived: the ports it opened close; others stay.
+  assert((await access.open(target.port, "session-3")).ok);
+  await access.closeSession("session-other");
+  assert.equal(access.isOpen(target.port), true);
+  await access.closeSession("session-3");
+  assert.equal(access.isOpen(target.port), false);
+
   // A restart: what Tailscale still serves for ports from before is stopped.
   assert((await access.open(target.port)).ok);
   const again = new RemoteAccess(join(root, "remote.json"), cli);

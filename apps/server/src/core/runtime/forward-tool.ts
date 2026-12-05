@@ -31,7 +31,7 @@ export function registerForwardTool(pi: ExtensionAPI): void {
     label: "Open a port to the person's devices",
     parameters,
     description:
-      "Let the person open something running on this computer (a dev server, a preview) in their own browser, on their phone or another computer. Give the port; PiSpark asks the person, and answers with the address to give them. Not for another PiSpark (it has remote access of its own). stop: true closes it.",
+      "Let the person open something running on this computer (a dev server, a preview) in their own browser, on their phone or another computer. Give the port; PiSpark asks the person, and answers with the address to give them. Not for another PiSpark (it has remote access of its own). It closes by itself when nothing listens on the port any more, when this session is archived, or after two hours unused; stop: true closes it now.",
     async execute(_id, request, signal) {
       signal?.throwIfAborted();
       const text = await new Promise<string>((resolve, reject) => {
