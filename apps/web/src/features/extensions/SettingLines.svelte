@@ -84,7 +84,8 @@
             </select>
           {:else}
             <input
-              class="inline"
+              class="inline ui-input"
+              data-appearance="inline"
               aria-labelledby={id}
               inputmode={s.type === "number" ? "decimal" : undefined}
               value={s.value === undefined ? "" : String(s.value)}
@@ -163,19 +164,10 @@
   .inline {
     width: 10rem;
     height: 1.875rem;
-    padding: 0 0.375rem;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    background: transparent;
+    padding-block: 0;
     text-align: right;
-    font-size: var(--text-sm);
-    color: var(--foreground);
-  }
-  .inline:hover {
-    border-color: var(--border);
   }
   .inline:focus {
-    border-color: var(--ring);
     text-align: left;
   }
   .inline::placeholder {

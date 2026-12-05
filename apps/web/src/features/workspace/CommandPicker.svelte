@@ -25,7 +25,7 @@
 <Modal label="Commands" title="Commands" {onclose} initialFocus="#command-filter">
   <input
     id="command-filter"
-    class="filter"
+    class="filter ui-input"
     type="search"
     aria-label="Filter commands"
     placeholder="Type to filter…"
@@ -49,21 +49,6 @@
 </Modal>
 
 <style>
-  .filter {
-    width: 100%;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--input);
-    border-radius: var(--radius-md);
-    background: var(--background);
-    color: var(--foreground);
-    font: inherit;
-    font-size: var(--text-sm);
-  }
-  .filter:focus-visible {
-    outline: none;
-    border-color: var(--interactive);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive) 25%, transparent);
-  }
   .list {
     display: flex;
     flex-direction: column;

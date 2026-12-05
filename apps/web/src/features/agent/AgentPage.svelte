@@ -146,9 +146,17 @@
           }}
           onkeydown={(event) => event.key === "Escape" && void doneName(false)}
         >
-          <input bind:this={nameField} class="name-input" aria-label="Name" bind:value={nameText} maxlength="120" />
           <input
-            class="desc-input"
+            bind:this={nameField}
+            class="name-input ui-input"
+            data-appearance="underline"
+            aria-label="Name"
+            bind:value={nameText}
+            maxlength="120"
+          />
+          <input
+            class="desc-input ui-input"
+            data-appearance="underline"
             aria-label="What it does"
             bind:value={descText}
             maxlength="1024"
@@ -288,13 +296,6 @@
     gap: 0.25rem;
     max-width: 40rem;
   }
-  .name-input,
-  .desc-input {
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    padding: 0.125rem 0;
-    background: transparent;
-  }
   .name-input {
     font-size: var(--text-2xl);
     font-weight: 650;
@@ -303,11 +304,6 @@
   .desc-input {
     font-size: var(--text-md);
     color: var(--muted-foreground);
-  }
-  .name-input:focus-visible,
-  .desc-input:focus-visible {
-    outline: none;
-    border-bottom: 2px solid var(--ring);
   }
   .name-actions {
     display: flex;

@@ -74,7 +74,8 @@
     <input
       bind:this={input}
       data-autofocus={autofocus || undefined}
-      class="value"
+      class="value ui-input"
+      data-appearance="bare"
       type="password"
       bind:value
       onpaste={pasted}
@@ -91,7 +92,8 @@
       <span>as</span>
       <input
         bind:this={nameInput}
-        class="name"
+        class="name ui-input"
+        data-appearance="underline"
         value={name}
         oninput={(e) => (typed = e.currentTarget.value)}
         aria-label="Secret name"
@@ -121,10 +123,19 @@
     border-radius: var(--radius);
     color: var(--muted-foreground);
   }
+  /* A dashed place to paste into until it holds something; then the one focus look of text boxes. */
+  .row {
+    transition:
+      border-color 0.12s,
+      box-shadow 0.12s;
+  }
   .row:focus-within,
   .filled .row {
     border-style: solid;
-    border-color: var(--ring);
+    border-color: var(--field-focus);
+  }
+  .row:focus-within {
+    box-shadow: var(--field-halo);
   }
   .value {
     flex: 1;
@@ -169,10 +180,9 @@
   .name {
     min-width: 8rem;
     max-width: 14rem;
-    padding: 0 0.25rem;
-    border: 0;
-    border-bottom: 1px dotted var(--border);
-    background: transparent;
+    width: auto;
+    padding-inline: 0.25rem;
+    font-size: inherit;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     color: var(--foreground);

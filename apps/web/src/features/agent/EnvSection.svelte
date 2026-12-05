@@ -91,7 +91,8 @@
         <span class="eq" aria-hidden="true">=</span>
         {#if own && !page.readOnly}
           <input
-            class="value"
+            class="value ui-input"
+            data-appearance="inline"
             aria-label={`Value of ${line.name}`}
             value={line.value}
             spellcheck="false"
@@ -118,7 +119,8 @@
     {#if !page.readOnly}
       <li class="line adding">
         <input
-          class="value new"
+          class="value new ui-input"
+          data-appearance="inline"
           aria-label="Add a variable"
           placeholder="NAME=value, or paste a .env"
           spellcheck="false"
@@ -180,18 +182,8 @@
   }
   input.value {
     height: 1.875rem;
-    padding: 0 0.25rem;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    background: transparent;
+    padding-block: 0;
     font: inherit;
-    color: var(--foreground);
-  }
-  input.value:hover {
-    border-color: color-mix(in srgb, var(--border) 80%, transparent);
-  }
-  input.value:focus {
-    border-color: var(--ring);
   }
   .new {
     padding-left: 0;

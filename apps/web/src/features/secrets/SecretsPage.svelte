@@ -111,12 +111,27 @@
               onkeydown={(e) => e.key === "Escape" && (multi = false)}
             >
               <!-- svelte-ignore a11y_autofocus -->
-              <input class="field-in" autofocus placeholder="NAME" aria-label="Secret name" bind:value={multiName} spellcheck="false" />
+              <input
+                class="field-in ui-input"
+                data-density="compact"
+                autofocus
+                placeholder="NAME"
+                aria-label="Secret name"
+                bind:value={multiName}
+                spellcheck="false"
+              />
               {#each multiFields as f, i (i)}
                 <span class="field">
-                  <input class="field-in muted" aria-label={`Field ${i + 1} name`} bind:value={f.name} spellcheck="false" />
                   <input
-                    class="field-in"
+                    class="field-in muted ui-input"
+                    data-density="compact"
+                    aria-label={`Field ${i + 1} name`}
+                    bind:value={f.name}
+                    spellcheck="false"
+                  />
+                  <input
+                    class="field-in ui-input"
+                    data-density="compact"
                     aria-label={`${f.name || `Field ${i + 1}`} value`}
                     type={f.name === "username" ? "text" : "password"}
                     bind:value={f.value}
@@ -357,11 +372,8 @@
   }
   .field-in {
     height: 2rem;
-    min-width: 0;
-    padding: 0 0.5rem;
-    border: 1px solid var(--border);
+    padding-block: 0;
     border-radius: var(--radius-sm);
-    background: transparent;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
   }

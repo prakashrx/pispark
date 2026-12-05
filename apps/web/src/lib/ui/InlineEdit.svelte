@@ -90,13 +90,13 @@
     min-width: 0;
     padding: 0.125rem 0.375rem;
     margin: -0.125rem 0;
-    border: 1px solid var(--interactive);
+    border: 1px solid var(--field-focus);
     border-radius: var(--radius-sm);
     background: var(--background);
     color: var(--foreground);
     font: inherit;
     outline: none;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive) 20%, transparent);
+    box-shadow: var(--field-halo);
   }
   .error {
     position: absolute;

@@ -10,6 +10,8 @@
   import AnchoredPanel from "../../lib/ui/AnchoredPanel.svelte";
   import Button from "../../lib/ui/Button.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
+  import Input from "../../lib/ui/Input.svelte";
+  import InputFrame from "../../lib/ui/InputFrame.svelte";
   import { useSessions } from "./session-client.svelte";
   import { folderName } from "./session-presentation";
   import { completions, foldsCase, hostPath, joinPath, splitPath, trimSeparator } from "./path-completion";
@@ -164,14 +166,16 @@
   {/if}
   {#if open}
     <AnchoredPanel class={up ? "folder-panel up" : "folder-panel"} title={label} onclose={() => close(true)}>
-      <div class="field" data-state={status.startsWith("!") ? "missing" : found ? "found" : undefined}>
-        <Icon name="folder" class="w-4 h-4 shrink-0 opacity-60" />
-        <input
-          bind:this={input}
+      <InputFrame invalid={status.startsWith("!")}>
+        {#snippet leading()}<Icon name="folder" class="w-4 h-4" />{/snippet}
+        <Input
+          bind:ref={input}
           bind:value={typed}
+          appearance="bare"
+          monospace
           onkeydown={keydown}
           role="combobox"
-          aria-label="Folder path"
+          label="Folder path"
           aria-expanded={rows.length > 0}
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
@@ -182,10 +186,15 @@
           autocapitalize="off"
           placeholder={separator === "\\" ? "D:\\projects or ~\\notes" : "/srv/app or ~/notes"}
         />
-        {#if typed}<button type="button" class="clear" aria-label="Clear" onclick={() => ((typed = ""), input?.focus())}>
-            <Icon name="close" class="w-3.5 h-3.5" />
-          </button>{/if}
-      </div>
+        {#snippet trailing()}{#if typed}<button
+              type="button"
+              class="clear"
+              aria-label="Clear"
+              onclick={() => ((typed = ""), input?.focus())}
+            >
+              <Icon name="close" class="w-3.5 h-3.5" />
+            </button>{/if}{/snippet}
+      </InputFrame>
       <p id={`${id}-status`} class="status" role="status">
         {#if status === "found"}<span class="ok" aria-hidden="true">✓</span>
           <span class="truncate">{full}</span> ·
@@ -230,36 +239,6 @@
     width: min(26rem, 90vw) !important;
     max-width: none !important;
     padding: 0.5rem !important;
-  }
-  .field {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 2.5rem;
-    padding: 0 0.375rem 0 0.75rem;
-    border: 1px solid var(--input);
-    border-radius: var(--radius-sm);
-    background: var(--background);
-  }
-  .field input:focus,
-  .field input:focus-visible {
-    outline: none;
-    box-shadow: none;
-  }
-  .field:focus-within {
-    border-color: color-mix(in srgb, var(--interactive) 55%, var(--border));
-  }
-  input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    color: var(--foreground);
-    outline: none;
-    box-shadow: none;
   }
   .clear {
     display: grid;
@@ -337,12 +316,6 @@
     }
     :global(.folder-panel.up) {
       bottom: 0;
-    }
-    .field {
-      height: 2.75rem;
-    }
-    input {
-      font-size: 16px;
     }
     .row {
       min-height: 2.75rem;

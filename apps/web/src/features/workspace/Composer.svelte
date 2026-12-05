@@ -456,11 +456,10 @@
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-composer);
   }
+  /* The same focus as every text box (lib/ui/fields.css), over the box's own shadow. */
   .composer:focus-within {
-    border-color: color-mix(in srgb, var(--interactive) 55%, var(--border));
-    box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--interactive) 14%, transparent),
-      var(--shadow-composer);
+    border-color: var(--field-focus);
+    box-shadow: var(--field-halo), var(--shadow-composer);
   }
   /* The text grows with its lines, up to a few, then scrolls. */
   .composer :global(.composer-text) {

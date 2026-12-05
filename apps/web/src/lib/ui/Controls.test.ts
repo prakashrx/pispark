@@ -7,6 +7,7 @@ import Input from "./Input.svelte";
 import Button from "./Button.svelte";
 import buttonSource from "./Button.svelte?raw";
 import inputSource from "./Input.svelte?raw";
+import mainSource from "../../main.ts?raw";
 
 beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
@@ -48,8 +49,9 @@ test("fields own default appearance, linked help/error, bindings, read-only and 
   await fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
   expect(screen.getByLabelText("Switched").textContent).toBe("true");
   // Components, not feature class strings, own the actual default geometry/focus styles.
-  expect(inputSource).toContain("border: 1px solid");
-  expect(inputSource).toContain("outline: 2px solid");
+  // Text boxes: one shared stylesheet (lib/ui/fields.css), loaded for the whole app, gives the look.
+  expect(inputSource).toContain("ui-input");
+  expect(mainSource).toContain('import "./lib/ui/fields.css"');
   expect(buttonSource).toContain('data-variant="primary"');
   expect(buttonSource).toContain("border-radius");
 });
