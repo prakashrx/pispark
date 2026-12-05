@@ -44,6 +44,7 @@ The editor's **+** picker lists available resources. A file becomes active throu
 - `bundled:<name>` refers to a resource shipped in the running app's `plugins/` directory, for example `plugins/extensions/web-research/`. An app update supplies the new copy. A newly bundled plugin is available to select. Bundled extensions:
   - `web-research`: web search and reading (needs a Tavily key, set in its settings or asked for when first used).
   - `browser`: a browser of the agent's own, to open a web page, read it, act on it and check how it looks at phone and desktop size. It uses a browser already on the machine PiSpark runs on and downloads none. See [its README](../plugins/extensions/browser/README.md).
+  - `memory`: what an agent remembers across sessions, kept outside your projects in `<data folder>/memory/`: a few small capped files about you, the agent's own way of working, and each place's notes and open items, with earlier sessions searched when more is needed. See [its README](../plugins/extensions/memory/README.md).
 - `shared:<name>` refers to a resource you install under `<data folder>/resources/`. Several agents can use one copy.
 - `local:<name>` refers to a resource in the declaring agent or session layer. An inherited local reference still points to its owner.
 
