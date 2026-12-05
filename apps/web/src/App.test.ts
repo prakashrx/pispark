@@ -81,7 +81,8 @@ test("hides and shows the sidebar; the shortcut ignores editable inputs", async 
 test("settings show only real sections, each with its own address", async () => {
   render(App);
   await navigate("settings");
-  expect(await screen.findByRole("heading", { name: "Theme" })).toBeTruthy();
+  // Settings loads when first opened; the first time, the test runner compiles it (over a second on a slow machine).
+  expect(await screen.findByRole("heading", { name: "Theme" }, { timeout: 5000 })).toBeTruthy();
   const sections = screen.getByRole("navigation", { name: "Settings sections" });
   expect([...sections.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
     ["Appearance", "#/settings/appearance"],
