@@ -7,6 +7,8 @@
    */
   import { untrack } from "svelte";
   import Icon from "../lib/ui/Icon.svelte";
+  import Input from "../lib/ui/Input.svelte";
+  import InputFrame from "../lib/ui/InputFrame.svelte";
   import StatusMark from "../lib/ui/StatusMark.svelte";
   import AppIcons from "../features/apps/AppIcons.svelte";
   import SessionTree from "../features/workspace/SessionTree.svelte";
@@ -92,11 +94,10 @@
 
   <div class="top">
     {#if !screen}<a class="new" href="#/new" aria-current={at("new")}><Icon name="plus" class="h-4 w-4" />New session</a>{/if}
-    {#if client.sessions.length}<label class="search">
-        <Icon name="search" class="h-4 w-4 text-muted-foreground" />
-        <span class="sr-only">Search sessions</span>
-        <input type="search" placeholder="Search" bind:value={query} />
-      </label>{/if}
+    {#if client.sessions.length}<InputFrame variant="filled" class="search">
+        {#snippet leading()}<Icon name="search" class="h-4 w-4" />{/snippet}
+        <Input type="search" appearance="bare" label="Search sessions" placeholder="Search" bind:value={query} />
+      </InputFrame>{/if}
     {#if needsYou.length}<button type="button" class="need" onclick={nextNeedingYou}>
         <span aria-hidden="true" class="inline-flex"><StatusMark kind="attention" label="Needs you" /></span>
         <span>{needsYou.length} {needsYou.length === 1 ? "needs" : "need"} you</span>
@@ -124,7 +125,7 @@
             {#each group.items as session (session.id)}<SessionTree {session} name={sessionName(session)} />{/each}
           </div>
         {:else}
-          {#if screen && !client.catalogLoading && client.providers.noModel}
+          {#if screen && !client.catalogLoading && client.providers.noProvider}
             <div class="first">
               <span class="brand-mark first-mark" aria-hidden="true">π</span>
               <p class="first-title">Welcome to PiSpark</p>
@@ -301,27 +302,11 @@
   .new:hover {
     background: var(--sidebar-hover);
   }
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+  .sidebar :global(.search) {
     min-height: 2.25rem;
-    padding: 0 0.75rem;
-    border-radius: var(--radius);
-    background: var(--muted);
   }
-  .search:focus-within {
-    outline: 2px solid var(--ring);
-    outline-offset: 1px;
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    padding: 0;
-    background: transparent;
+  .sidebar :global(.search .ui-input) {
     font-size: var(--text-md);
-    outline: none;
   }
   .need {
     display: flex;

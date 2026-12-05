@@ -137,18 +137,22 @@ fresh("a project agent: the editor sets its working folder, Ask shows it locked,
     await openAgent(page, "Review");
     // The page's own choice is in what the agent runs with.
     const choice = page.getByRole("group", { name: "Runs with" }).getByRole("button", { name: /^Working folder:/ });
-    const another = page.getByRole("textbox", { name: "Another folder" });
+    const another = page.getByRole("combobox", { name: "Folder path" });
     const none = "Working folder: Folder chosen per session";
     await expect(choice).toHaveAccessibleName(none);
     // By keyboard, a folder that is not there: refused in words, and nothing changes.
     await choice.focus();
     await page.keyboard.press("Enter");
     await another.fill(join(project, "missing"));
+    // Said as it is typed, and Enter does not take it.
+    await expect(page.getByRole("status").filter({ hasText: "No folder at this path" })).toBeVisible();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("alert").filter({ hasText: "That folder doesn’t exist on the server." })).toBeVisible();
+    await expect(another).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(choice).toHaveAccessibleName(none);
     await choice.click();
     await another.fill(project);
+    await page.getByRole("button", { name: "Use it" }).waitFor();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
     await expect(choice).toHaveAccessibleName(`Working folder: ${project}`);

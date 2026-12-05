@@ -7,6 +7,7 @@ import { followOwnLinks } from "./lib/own-links";
 import "@fontsource-variable/inter";
 import "./lib/theme/themes.css";
 import "./app.css";
+import "./lib/ui/fields.css";
 import { appearance } from "./lib/theme/appearance.svelte";
 
 // Apply the saved theme before the first render to avoid a flash.

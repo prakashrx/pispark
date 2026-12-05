@@ -130,11 +130,15 @@ function bound(layers: Layer[]): { folder?: string; home?: string } {
 }
 export const bindingOf = (store: AgentStore, target: AgentTarget) => bound(resolveLayers(store, target));
 
-/** Every agent, each with its folder and home view. */
+/** Every agent, each with its folder and home view, and the model and thinking it runs with when it names them. */
 export function listAgents(store: AgentStore): AgentSummary[] {
   return store.list().map((summary) => {
     try {
-      return summary.valid ? { ...summary, ...bindingOf(store, { agent: summary.id }) } : summary;
+      if (!summary.valid) return summary;
+      const layers = resolveLayers(store, { agent: summary.id });
+      const model = layers.findLast((layer) => layer.definition.settings?.model)?.definition.settings?.model;
+      const thinking = layers.findLast((layer) => layer.definition.settings?.thinking)?.definition.settings?.thinking;
+      return { ...summary, ...bound(layers), ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) };
     } catch {
       // A missing parent or a cycle: the agent's own view says so.
       return summary;

@@ -12,6 +12,17 @@ test.beforeEach(async ({ request }) => {
   await request.delete(`/api/secrets/${keyName}`);
   await request.post("/api/providers/default", { data: { model: null } });
 });
+// What the files after these find: both models the person's own, the first the default.
+test.afterAll(async ({ request }) => {
+  await request.post("/api/providers/models", {
+    data: {
+      models: [
+        { provider: id, id: "deterministic" },
+        { provider: id, id: "second" },
+      ],
+    },
+  });
+});
 test.afterEach(async ({ request, page }) => {
   if (await page.getByRole("dialog").count()) await page.keyboard.press("Escape");
   const { sessions } = await (await request.get("/api/sessions")).json();
@@ -47,7 +58,10 @@ async function expand(page: Page, name = provider) {
   await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
 }
 const signIn = (page: Page, name = provider) => page.getByRole("region", { name: `Sign in to ${name}`, exact: true });
-const modelsOf = (page: Page, name = provider) => page.getByRole("region", { name: `Models for ${name}`, exact: true });
+/** Choose your models: a provider's catalogue with a tick per model (in its dialog, or Add models). */
+const modelsOf = (page: Page) => page.getByRole("dialog").getByRole("region", { name: "Choose your models", exact: true });
+/** Your models in Settings: the person's own, each with its thinking and Make default. */
+const yourModels = (page: Page) => page.getByRole("region", { name: "Your models" });
 async function openLocal(page: import("@playwright/test").Page, by: "address" | "sidebar" = "address") {
   if (by === "address") await page.goto("/#/settings/providers");
   else {
@@ -57,7 +71,7 @@ async function openLocal(page: import("@playwright/test").Page, by: "address" | 
   await expect(yours(page)).toBeVisible();
 }
 /** Signs in with a key: pasted on the sign-in screen, kept in Secrets, never shown again. */
-async function login(page: import("@playwright/test").Page) {
+async function login(page: import("@playwright/test").Page, options: { keepOpen?: boolean } = {}) {
   await expand(page);
   const dialog = signIn(page);
   await dialog.getByRole("button", { name: "Use an API key instead" }).click();
@@ -70,45 +84,49 @@ async function login(page: import("@playwright/test").Page) {
   await expect(page.getByRole("dialog").getByText(`Connected to ${provider}`)).toBeVisible();
   await expect(page.getByRole("dialog").getByText(new RegExp(`API key · ${keyName}`))).toBeVisible();
   await expect(page.getByRole("dialog")).not.toContainText("TEST-ONLY-NOT-REAL");
+  // It goes on to choosing models: the few the pickers will offer.
+  await expect(modelsOf(page)).toBeVisible();
+  if (options.keepOpen) return;
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(summary(page)).toBeVisible();
 }
 
-hostedTest("the default model picker accepts physical pointer clicks at narrow and wide widths", async ({ page, request }) => {
-  await openLocal(page);
-  await login(page);
-  for (const width of [390, 1440]) {
-    await page.setViewportSize({ width, height: 1000 });
-    const trigger = page.getByRole("button", { name: /^Default model:/ });
-    await trigger.click();
-    const option = page.getByRole("option", { name: width === 390 ? /deterministic/i : /second/i }).first();
-    await expect(option).toBeVisible();
-    // On a phone the picker is a sheet that slides up: measure where it comes to rest.
-    await option.evaluate((element) =>
-      Promise.all(
-        element
-          .closest("[data-selector-popup]")!
-          .getAnimations()
-          .map((animation) => animation.finished),
-      ),
-    );
-    const point = await option.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const x = box.left + box.width / 2,
-        y = box.top + box.height / 2;
-      return { x, y, hit: element.contains(document.elementFromPoint(x, y)) };
-    });
-    expect(point.hit).toBe(true);
-    const saved = page.waitForResponse((r) => r.url().endsWith("/api/providers/default") && r.request().method() === "POST");
-    await page.mouse.click(point.x, point.y);
-    expect((await saved).ok()).toBe(true);
-    await expect
-      .poll(async () => (await (await request.get("/api/providers")).json()).defaultModel?.id)
-      .toBe(width === 390 ? "deterministic" : "second");
-    await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  }
-});
+hostedTest(
+  "connecting ends on choosing models; Make default accepts physical pointer clicks at narrow and wide widths",
+  async ({ page, request }) => {
+    await openLocal(page);
+    await login(page, { keepOpen: true });
+    // The first model ticked becomes the default: there is always one.
+    const choose = modelsOf(page);
+    await choose.getByRole("checkbox", { name: /deterministic/i }).check();
+    await expect.poll(async () => (await (await request.get("/api/providers")).json()).defaultModel?.id).toBe("deterministic");
+    await choose.getByRole("checkbox", { name: /second/i }).check();
+    await expect.poll(async () => (await (await request.get("/api/providers")).json()).models.length).toBe(2);
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const make = yourModels(page).getByRole("button", { name: "Make default" });
+      await expect(make).toHaveCount(1);
+      await make.hover();
+      const point = await make.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const x = box.left + box.width / 2,
+          y = box.top + box.height / 2;
+        return { x, y, hit: element.contains(document.elementFromPoint(x, y)) };
+      });
+      expect(point.hit).toBe(true);
+      const before = (await (await request.get("/api/providers")).json()).defaultModel?.id;
+      const saved = page.waitForResponse((r) => r.url().endsWith("/api/providers/default") && r.request().method() === "POST");
+      await page.mouse.click(point.x, point.y);
+      expect((await saved).ok()).toBe(true);
+      await expect
+        .poll(async () => (await (await request.get("/api/providers")).json()).defaultModel?.id)
+        .toBe(before === "deterministic" ? "second" : "deterministic");
+    }
+  },
+);
 
 test("ProvidersPage: real native key persistence, shared Ask model, durable default and unchanged existing session", async ({
   page,
@@ -138,36 +156,36 @@ test("ProvidersPage: real native key persistence, shared Ask model, durable defa
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expand(page);
   const models = modelsOf(page);
-  // Search appears only for long model lists; the fixture has two models.
-  const deterministic = models.getByRole("radio", { name: /deterministic/i });
+  // Search appears only for long model lists; the fixture has two models. The first ticked is the default.
+  const deterministic = models.getByRole("checkbox", { name: /deterministic/i });
   await deterministic.check();
   await expect(deterministic).toBeChecked();
-  // Checking the native radio precedes persistence. Wait for the dialog to finish saving.
   await expect(models.getByText("Default", { exact: true })).toBeVisible();
-  await expect(deterministic).toBeEnabled();
+  await models.getByRole("checkbox", { name: /second/i }).check();
+  await expect(models.getByRole("button", { name: "Make default" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await newSession(page);
   await expect(ask).toHaveText("Keep shared Ask draft");
-  await expect(page.getByRole("button", { name: /Model: Default:/ })).toContainText("Deterministic");
+  await expect(page.getByRole("button", { name: /^Model: Deterministic/ })).toBeVisible();
   await ask.fill("first catalog session");
   await ask.press("Enter");
   await expect(page.getByText("local:first catalog session", { exact: true })).toBeVisible();
   const a = await shownSession(page);
   await page.goto("/#/settings/providers");
-  await expand(page);
-  await modelsOf(page)
-    .getByRole("radio", { name: /second/i })
-    .check();
+  await yourModels(page).getByRole("button", { name: "Make default" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Default saved" })).toBeVisible();
   expect((await (await request.get(`/api/sessions/${a}`)).json()).model.id).toBe("deterministic");
   await page.reload();
-  await expect(page.getByText("Second local model · Local auth fixture", { exact: true })).toBeVisible();
+  await expect(yourModels(page).getByText("Default", { exact: true })).toBeVisible();
+  expect((await (await request.get("/api/providers")).json()).defaultModel.id).toBe("second");
   await expand(page);
-  // Stop using the key: the provider has none, and its saved default is kept but unavailable.
+  // Stop using the key: the provider has none, and its saved default is kept but not available.
   await page.getByRole("button", { name: `${provider} API key: ${keyName}` }).click();
   await page.getByRole("button", { name: "Remove from this setting" }).click();
-  await expect(page.getByText(/Second local model is unavailable; the saved choice is kept/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(yourModels(page).getByText("! Not available").first()).toBeVisible();
+  expect((await (await request.get("/api/providers")).json()).defaultModel.id).toBe("second");
   expect((await (await request.get(`/api/sessions/${a}`)).json()).model.id).toBe("deterministic");
   // Browser storage holds nothing of the session: the address says which one is open.
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
@@ -278,7 +296,7 @@ test("Sign-in on a phone: blank answers are accepted by keyboard and the sign-in
   await expect(add(page)).toBeFocused();
 });
 
-test("shared model radios preserve native keyboard grouping, disabled options, default save errors and focus return", async ({
+test("choosing models: checkboxes by keyboard, a model that can't run can't be ticked, a failed save says so and focus returns", async ({
   page,
   request,
 }) => {
@@ -302,30 +320,32 @@ test("shared model radios preserve native keyboard grouping, disabled options, d
   // Settings loads when first shown: wait for the provider before choosing how to open it.
   await expect(trigger).toBeVisible();
   await expand(page);
-  const dialog = modelsOf(page);
-  const radios = dialog.getByRole("radio");
-  await expect(radios).toHaveCount(3);
-  await expect(radios.nth(1)).toBeDisabled();
+  const boxes = modelsOf(page).getByRole("checkbox");
+  await expect(boxes).toHaveCount(3);
+  await expect(boxes.nth(1)).toBeDisabled();
   let writes = 0;
   page.on("request", (req) => {
-    if (req.url().endsWith("/api/providers/default") && req.method() === "POST") writes++;
+    if (req.url().endsWith("/api/providers/models") && req.method() === "POST") writes++;
   });
-  await radios.nth(0).focus();
+  await boxes.nth(0).focus();
   expect(writes).toBe(0);
   await page.keyboard.press("Space");
-  await expect(radios.nth(0)).toBeChecked();
+  await expect(boxes.nth(0)).toBeChecked();
   await expect.poll(() => writes).toBe(1);
-  await expect(radios.nth(2)).toBeEnabled();
-  await radios.nth(0).focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(radios.nth(2)).toBeChecked();
+  await expect(boxes.nth(2)).toBeEnabled();
+  await boxes.nth(2).focus();
+  await page.keyboard.press("Space");
+  await expect(boxes.nth(2)).toBeChecked();
   await expect.poll(() => writes).toBe(2);
-  await expect(radios.nth(1)).not.toBeChecked();
-  await expect(radios.nth(0)).toBeEnabled();
-  await page.route("**/api/providers/default", (route) => route.fulfill({ status: 500, json: { error: "storage" } }));
-  await radios.nth(0).check();
-  await expect(dialog.getByRole("alert")).toBeVisible();
-  expect((await (await request.get("/api/providers")).json()).defaultModel.id).toBe("second");
+  expect((await (await request.get("/api/providers")).json()).defaultModel.id).toBe("deterministic");
+  await page.route("**/api/providers/models", (route) => route.fulfill({ status: 500, json: { error: "provider-storage" } }));
+  // While a save runs the boxes wait; the next one is taken once it is done.
+  await expect(boxes.nth(2)).toBeEnabled();
+  await boxes.nth(2).focus();
+  await page.keyboard.press("Space");
+  await expect.poll(() => writes).toBe(3);
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  expect((await (await request.get("/api/providers")).json()).models.length).toBe(2);
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
 });

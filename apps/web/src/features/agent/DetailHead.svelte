@@ -73,6 +73,8 @@
             onkeydown={(event) => event.key === "Escape" && void done(false)}
           >
             <input
+              class="ui-input"
+              data-appearance="underline"
               bind:this={field}
               aria-label={`Name the ${one}`}
               aria-describedby={hint}
@@ -171,18 +173,9 @@
   }
   .naming input {
     min-width: 12rem;
-    padding: 0;
-    border: 0;
-    border-bottom: 2px solid var(--ring);
-    background: transparent;
+    width: auto;
     font-size: var(--text-lg);
     font-weight: 650;
-  }
-  .naming input:focus {
-    outline: none;
-  }
-  .naming input[aria-invalid] {
-    border-bottom-color: var(--danger-foreground);
   }
   .hint {
     font-size: var(--text-xs);

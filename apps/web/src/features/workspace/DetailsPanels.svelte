@@ -11,7 +11,7 @@
   import { modelKey } from "../settings/provider-client.svelte";
   import Button from "../../lib/ui/Button.svelte";
   import Fold from "../../lib/ui/Fold.svelte";
-  import Selector from "../../lib/ui/Selector.svelte";
+  import ModelPicker from "./ModelPicker.svelte";
   import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
   import { contributionsFor } from "./extension-views";
   import type { CompactKeep, SessionFile, SessionInfo } from "../../../../server/src/contract/protocol";
@@ -31,7 +31,7 @@
   import ContributionPoint from "./ContributionPoint.svelte";
   import { details } from "./details.svelte";
   import { useSession, useSessions } from "./session-client.svelte";
-  import { contextText, modelName, sessionName, sessionStarted, sessionState, sessionStatus, THINKING_WORDS } from "./session-presentation";
+  import { contextText, modelName, sessionName, sessionStarted, sessionState, sessionStatus } from "./session-presentation";
 
   const client = useSessions();
   const session = useSession();
@@ -47,11 +47,9 @@
   // next reply (chosen while it works, they wait for the reply to finish).
   const between = $derived((doc?.status === "idle" || doc?.status === "error") && !doc.readOnly && !doc.compacting);
   const changeable = $derived(!!doc && !doc.readOnly && !doc.compacting && doc.status !== "starting" && doc.status !== "stopping");
-  const models = $derived(client.providers.modelOptions);
   const shownModel = $derived(doc?.pending?.model ?? doc?.model);
   const modelValue = $derived(shownModel ? modelKey(shownModel) : "");
   const thinkingValue = $derived(doc?.pending?.thinking ?? doc?.thinking?.level);
-  const levels = $derived((doc?.thinking?.levels ?? []).map((level) => ({ value: level, label: THINKING_WORDS[level] ?? level })));
   let configureError = $state("");
   async function configure(change: { model?: { provider: string; id: string }; thinking?: ThinkingLevel }) {
     configureError = "";
@@ -155,28 +153,14 @@
         <div>
           <dt>Model</dt>
           <dd data-model-picker>
-            {#if doc && !doc.readOnly && models.length}<Selector
-                label="Model"
-                options={models}
-                searchable
+            {#if doc && !doc.readOnly && shownModel}<ModelPicker
                 disabled={!changeable}
                 bind:value={() => modelValue, (value) => void (value && value !== modelValue && configure({ model: JSON.parse(value) }))}
+                thinking={thinkingValue}
+                onthinking={(level) => void (level !== thinkingValue && configure({ thinking: level }))}
               />{:else}{model ?? "Not available"}{/if}
           </dd>
         </div>
-        {#if doc?.thinking && levels.length > 1}<div>
-            <dt>Thinking</dt>
-            <dd>
-              <Selector
-                label="Thinking"
-                options={levels}
-                disabled={!changeable}
-                bind:value={
-                  () => thinkingValue, (value) => void (value && value !== thinkingValue && configure({ thinking: value as ThinkingLevel }))
-                }
-              />
-            </dd>
-          </div>{/if}
         <div>
           <dt>Folder</dt>
           <dd class="path">{info.folder}</dd>

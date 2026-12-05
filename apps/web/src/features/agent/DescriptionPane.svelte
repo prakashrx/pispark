@@ -71,6 +71,7 @@
   <div class="box">
     {#if editing}
       <textarea
+        class="ui-input"
         id={`${id}-field`}
         bind:this={field}
         bind:value={draft}
@@ -113,14 +114,8 @@
     field-sizing: content;
     resize: none;
     padding: 0.375rem 0.5rem;
-    border: 1px solid var(--ring);
     border-radius: var(--radius-sm);
     font-size: var(--text-sm);
-    line-height: 1.5;
-    background: var(--background);
-  }
-  textarea:focus {
-    outline: none;
   }
   .note {
     font-size: var(--text-xs);

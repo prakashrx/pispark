@@ -76,6 +76,26 @@
     if (!files.length || !onfiles) return;
     insertTokens(onfiles(files));
   }
+  /** The text from the last space before the caret up to it, when the caret stands in text; for suggestions as one types. */
+  export function wordBeforeCaret(): string | undefined {
+    const selection = getSelection();
+    if (!selection?.rangeCount || !selection.isCollapsed || !editor.contains(selection.anchorNode)) return undefined;
+    const node = selection.anchorNode;
+    if (node?.nodeType !== Node.TEXT_NODE) return "";
+    const before = (node.textContent ?? "").slice(0, selection.anchorOffset).replace(/ /g, " ");
+    return /\S*$/.exec(before)?.[0] ?? "";
+  }
+  /** Replaces the `count` characters before the caret with `text`, as typing would (undo keeps it). */
+  export function replaceBeforeCaret(count: number, text: string) {
+    const selection = getSelection();
+    if (!selection?.rangeCount || !editor.contains(selection.anchorNode) || selection.anchorNode?.nodeType !== Node.TEXT_NODE) return;
+    const range = document.createRange();
+    range.setStart(selection.anchorNode, Math.max(0, selection.anchorOffset - count));
+    range.setEnd(selection.anchorNode, selection.anchorOffset);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    insertText(text);
+  }
   export function focus() {
     editor.focus();
   }
@@ -300,10 +320,18 @@
     line-height: 1.75rem;
     cursor: text;
   }
+  /* The placeholder lies under the caret, so the caret stands where typing starts, not after the words. */
+  .rich-input[data-empty="true"] {
+    position: relative;
+  }
   .rich-input[data-empty="true"]::before {
     content: attr(data-placeholder);
+    position: absolute;
+    inset: 0 auto auto 0;
+    padding: inherit;
     color: var(--muted-foreground);
     pointer-events: none;
+    white-space: nowrap;
   }
   .rich-input-dragging {
     background: color-mix(in srgb, var(--interactive) 6%, transparent);

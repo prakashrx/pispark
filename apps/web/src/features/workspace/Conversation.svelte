@@ -9,8 +9,22 @@
   import { useSession, useSessions } from "./session-client.svelte";
   import { sessionName } from "./session-presentation";
   import Icon from "../../lib/ui/Icon.svelte";
+  import ImageViewer, { nameOf, VIEWABLE, type Shown } from "./ImageViewer.svelte";
 
   /** PiSpark's own conversation: the session's items as turns, in one continuous scroll. */
+  // An image opens in the viewer, with every image the conversation shows; a modified click still opens a tab.
+  let viewing = $state<{ images: Shown[]; start: number }>();
+  function openImage(event: MouseEvent) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const clicked = (event.target as Element).closest?.("img");
+    if (!clicked || !clicked.matches(VIEWABLE) || !column) return;
+    event.preventDefault();
+    const elements = [...column.querySelectorAll<HTMLImageElement>(VIEWABLE)].filter((image) => image.src);
+    viewing = {
+      images: elements.map((element, index) => ({ element, src: element.currentSrc || element.src, name: nameOf(element, index) })),
+      start: elements.indexOf(clicked),
+    };
+  }
   const session = useSession();
   const doc = $derived(session.doc);
   const client = useSessions();
@@ -113,7 +127,8 @@
   const button = "conversation-action";
 </script>
 
-<div class="conversation py-4 flex flex-col items-center">
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="conversation py-4 flex flex-col items-center" onclick={openImage}>
   <div class="conversation-content w-full min-w-0 flex flex-col gap-6" bind:this={column}>
     {#if doc}
       <div bind:this={top} aria-hidden="true"></div>
@@ -149,6 +164,7 @@
       </div>{/if}
   </div>
 </div>
+{#if viewing}<ImageViewer images={viewing.images} start={viewing.start} onclose={() => (viewing = undefined)} />{/if}
 
 <style>
   /* Prepending older items must not move what you are reading; the position is restored by hand. */

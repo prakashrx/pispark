@@ -410,6 +410,7 @@ export async function createSessionServices(options: {
   return {
     modelRuntime,
     model: selectedModel,
+    modelThinking: managed?.thinking,
     settingsManager,
     resourceLoader,
     eventBus,

@@ -146,6 +146,7 @@
           {#if naming}
             <form class="new-form" onsubmit={create}>
               <input
+                class="ui-input"
                 bind:this={field}
                 bind:value={name}
                 aria-label="Name your app"
@@ -265,10 +266,7 @@
   .new-form input {
     width: min(18rem, 100%);
     min-height: 2.25rem;
-    padding: 0 0.75rem;
-    border: 1px solid var(--input);
-    border-radius: var(--radius-sm);
-    background: var(--background);
+    padding-block: 0;
     font-size: var(--text-md);
   }
   .refused {

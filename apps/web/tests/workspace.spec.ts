@@ -58,7 +58,7 @@ hostedTest("keyboard selectors, independent draft composers and sidebar navigati
   await expect(page.getByRole("button", { name: "Style", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add context", exact: true })).toHaveCount(0);
   await folderButton(page).click();
-  await page.getByRole("textbox", { name: "Another folder" }).fill(otherFolder);
+  await page.getByRole("combobox", { name: "Folder path" }).fill(otherFolder);
   await capture(page, info, "folder-popup");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: otherFolderLabel, exact: true })).toBeFocused();
@@ -104,7 +104,7 @@ test("narrow pages reflow without clipping and popup/modal remain keyboard usabl
     await capture(page, info, `mobile-${route}`);
   }
   await folderButton(page).click();
-  await expect(page.getByRole("combobox", { name: "Search Working folder" })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Folder path" })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // On a phone the picker is a bottom sheet across the screen, with its title.
   const sheet = page.locator("[data-selector-popup]");

@@ -6,7 +6,7 @@ import { THINKING_LEVELS, type ThinkingLevel } from "../../contract/agent-protoc
 import { sessionTitle } from "../../contract/session-title.js";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
-import { constants, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { copyFile, readdir, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -14,7 +14,8 @@ import type { Provider } from "@earendil-works/pi-ai";
 import type { AppData, CompactKeep, HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
 import type { SessionAgent, AgentSummary, AgentTarget } from "../../contract/agent-protocol.js";
 import type { AppAnswer } from "../../contract/app.js";
-import type { ModelChoice } from "../../contract/provider-protocol.js";
+import { providerErrorMessages, type ModelChoice } from "../../contract/provider-protocol.js";
+import { ProviderError } from "./provider-errors.js";
 import { silentLogger, type SafeLogger } from "../logger.js";
 import { homePaths, type HomePaths } from "../home.js";
 import { AppLogs } from "../app-logs.js";
@@ -462,12 +463,59 @@ export class SessionRuntime {
         break;
       }
   }
+  /** The folders the person chose, newest first (`recent-folders.json`); read once. */
+  private picked?: string[];
+  private get pickedPath() {
+    return join(homePaths(this.configuration.home).root, "recent-folders.json");
+  }
   /**
-   * Recent distinct working folders, newest first, for the New session folder picker. An app's own
-   * folder is its own, and an agent's folder is where it is built, not a place to start other work.
+   * The folders the person chose for new sessions, newest first, for the folder picker. Before the
+   * first choice is kept, the folders of recent sessions stand in.
    */
   recentFolders(limit = 8): string[] {
+    const picked = this.readPicked();
+    // A folder since removed is not offered.
+    return picked ? picked.filter((folder) => existsSync(folder)).slice(0, limit) : this.sessionFolders(limit);
+  }
+  private readPicked(): string[] | undefined {
+    if (this.picked === undefined)
+      try {
+        const data = JSON.parse(readFileSync(this.pickedPath, "utf8")) as { folders?: unknown };
+        this.picked = Array.isArray(data.folders)
+          ? data.folders.filter((f): f is string => typeof f === "string" && isAbsolute(f)).slice(0, 16)
+          : [];
+      } catch {
+        return undefined;
+      }
+    return this.picked;
+  }
+  /** Keeps a folder the person chose; a write that fails costs only the list. An app's or agent's own folder isn't one to offer. */
+  private notePicked(folder: string) {
+    if (!this.offered()(folder)) return;
+    const folders = [folder, ...(this.readPicked() ?? []).filter((f) => f !== folder)].slice(0, 16);
+    this.picked = folders;
+    try {
+      writeFileSync(this.pickedPath, JSON.stringify({ version: 1, folders }), { mode: 0o600 });
+    } catch {
+      /* Only the list of recent folders is lost. */
+    }
+  }
+  /**
+   * Recent distinct working folders of sessions, newest first. An app's own folder is its own, and an
+   * agent's folder is where it is built, not a place to start other work.
+   */
+  private sessionFolders(limit: number): string[] {
     const folders: string[] = [];
+    const offered = this.offered();
+    for (const session of this.storage.list().sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+      if (session.cwd && !folders.includes(session.cwd) && offered(session.cwd)) {
+        folders.push(session.cwd);
+        if (folders.length >= limit) break;
+      }
+    return folders;
+  }
+  /** Whether a folder is a place to start work: not an app's own folder, nor where an agent is built. */
+  private offered(): (folder: string) => boolean {
     let apps = this.appsDir;
     try {
       apps = realpathSync.native(apps);
@@ -480,12 +528,7 @@ export class SessionRuntime {
     } catch {
       /* No agent has a folder yet. */
     }
-    for (const session of this.storage.list().sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
-      if (session.cwd && !folders.includes(session.cwd) && !isInside(apps, session.cwd) && !isInside(agents, session.cwd)) {
-        folders.push(session.cwd);
-        if (folders.length >= limit) break;
-      }
-    return folders;
+    return (folder) => !isInside(apps, folder) && !isInside(agents, folder);
   }
   private summary(metadata: SessionMetadata, session?: Session): SessionSummary {
     let layered = this.layered.get(metadata.id);
@@ -610,16 +653,26 @@ export class SessionRuntime {
       return { fixed: { provider, id: this.configuration.fixedModel.id } };
     }
     if (!this.providers) throw new RuntimeError("configuration");
-    if (metadata.model) return { managed: await this.providers.select(metadata.model) };
+    const providers = this.providers;
     const preferred = setup.settings.model;
     const slash = preferred?.indexOf("/") ?? -1;
-    if (preferred && slash > 0)
-      try {
-        return { managed: await this.providers.select({ provider: preferred.slice(0, slash), id: preferred.slice(slash + 1) }) };
-      } catch {
-        /* Not signed in to it: fall back to the default model. */
-      }
-    return { managed: await this.providers.select(undefined) };
+    try {
+      if (metadata.model) return { managed: await providers.select(metadata.model) };
+      // The agent's own model, or the default: one that can't be used is said, never swapped for another.
+      if (preferred && slash > 0)
+        return {
+          managed: await providers.select(
+            { provider: preferred.slice(0, slash), id: preferred.slice(slash + 1) },
+            "agent-model-unavailable",
+          ),
+        };
+      return { managed: await providers.select(undefined) };
+    } catch (error) {
+      // Why, in words a person can act on (no default, the default or the agent's model gone).
+      if (error instanceof ProviderError && providerErrorMessages[error.code] && error.code !== "provider-busy")
+        throw new RuntimeError("model-unavailable", providerErrorMessages[error.code]);
+      throw error;
+    }
   }
 
   // ---- Loading and unloading ------------------------------------------------------------------
@@ -676,7 +729,7 @@ export class SessionRuntime {
    * or an app agent's folder under the data root.
    */
   async create(request: NewSession): Promise<SessionDoc> {
-    if (!request || Object.keys(request).some((key) => key !== "folder" && key !== "model" && key !== "agent"))
+    if (!request || Object.keys(request).some((key) => !["folder", "model", "thinking", "agent"].includes(key)))
       throw new RuntimeError("invalid-input");
     return this.createSession(request);
   }
@@ -689,6 +742,8 @@ export class SessionRuntime {
       this.admit();
     }
     if (request.model !== undefined && !validChoice(request.model)) throw new RuntimeError("invalid-input");
+    if (request.thinking !== undefined && !(THINKING_LEVELS as readonly string[]).includes(request.thinking))
+      throw new RuntimeError("invalid-input");
     // An agent made for this session builds on the agents it names, like any session's own layer.
     const agent = request.agent ?? request.layer?.base?.[0] ?? DEFAULT_AGENT;
     if (!validAgentId(agent)) throw new RuntimeError("invalid-input");
@@ -710,7 +765,7 @@ export class SessionRuntime {
         throw new RuntimeError("invalid-input");
       // The folder is checked and made canonical during setup, after the session is reserved.
       const createdAt = new Date().toISOString();
-      return await this.load(
+      const doc = await this.load(
         {
           version: 2,
           id,
@@ -718,6 +773,7 @@ export class SessionRuntime {
           cwd: folder,
           agent,
           ...(request.model ? { model: request.model } : {}),
+          ...(request.thinking ? { thinking: request.thinking } : {}),
           createdAt,
           // Nothing to read yet: it becomes unread when it does something no one has looked at.
           seenAt: createdAt,
@@ -729,6 +785,9 @@ export class SessionRuntime {
         },
         false,
       );
+      // A folder the person chose is offered first next time; one a session inherits or an agent sets is not a choice.
+      if (request.folder !== undefined && !child.parent && !bound.folder) this.notePicked(doc.folder);
+      return doc;
     } catch (error) {
       // Nothing is kept of a session that did not start, the layer made for it included.
       if (request.layer) this.storage.discardUnpublished(id);

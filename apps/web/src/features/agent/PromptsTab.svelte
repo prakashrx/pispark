@@ -98,7 +98,8 @@
             <span class="cmd">/{item.name || "name"}</span>
             {#each argsOf(item) as a (a.n)}
               <input
-                class="try-arg"
+                class="try-arg ui-input"
+                data-density="compact"
                 aria-label={a.name}
                 placeholder={a.name}
                 value={tries[keyOf(item)]?.[a.n - 1] ?? ""}
@@ -170,17 +171,8 @@
   }
   .try-arg {
     width: 8.5rem;
-    min-width: 0;
-    padding: 0.125rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--muted) 40%, transparent);
+    padding-block: 0.125rem;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-  }
-  .try-arg:focus-visible {
-    outline: none;
-    border-color: var(--ring);
-    background: var(--background);
   }
 </style>

@@ -127,7 +127,7 @@ test("the New session composer stays typeable and its controls inside it at ever
       .toBe(true);
     // The choices are reachable and their picker returns focus.
     await folderButton(page).click();
-    await expect(page.getByRole("combobox", { name: "Search Working folder" })).toBeFocused();
+    await expect(page.getByRole("combobox", { name: "Folder path" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(folderButton(page)).toBeFocused();
     for (const route of [...routes.slice(1), "new"]) {

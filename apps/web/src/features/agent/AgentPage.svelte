@@ -8,9 +8,10 @@
   import { href } from "../../routes";
   import Icon from "../../lib/ui/Icon.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
-  import Selector from "../../lib/ui/Selector.svelte";
   import Tabs from "../../lib/ui/Tabs.svelte";
-  import FolderChoice from "../workspace/FolderChoice.svelte";
+  import FolderField from "../workspace/FolderField.svelte";
+  import ModelPicker from "../workspace/ModelPicker.svelte";
+  import { modelKey, sameModel } from "../settings/provider-client.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
   import type { AgentDefinition, ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
   import { agentError } from "./agent-presentation";
@@ -74,29 +75,30 @@
     pencil?.focus();
   }
 
-  // What it runs with: saved as soon as it's chosen.
-  const models = $derived([
-    {
-      value: "",
-      label: view?.settings.model && !definition?.settings?.model ? `Model: inherited · ${view.settings.model}` : "Model: no preference",
-    },
-    // An agent names its model as `provider/id`.
-    ...sessions.providers.available.map((model) => ({ value: `${model.provider}/${model.id}`, label: model.label })),
-  ]);
-  const thinkingLevels: { value: ThinkingLevel | ""; label: string }[] = $derived([
-    {
-      value: "",
-      label:
-        view?.settings.thinking && !definition?.settings?.thinking
-          ? `Thinking: inherited · ${view.settings.thinking}`
-          : "Thinking: inherited",
-    },
-    { value: "off", label: "Thinking off" },
-    { value: "minimal", label: "Minimal thinking" },
-    { value: "low", label: "Low thinking" },
-    { value: "medium", label: "Medium thinking" },
-    { value: "high", label: "High thinking" },
-  ]);
+  // What it runs with: saved as soon as it's chosen. An agent names its model as `provider/id`.
+  const asChoice = (pattern: string | undefined) => {
+    const slash = pattern?.indexOf("/") ?? -1;
+    return pattern && slash > 0 ? { provider: pattern.slice(0, slash), id: pattern.slice(slash + 1) } : undefined;
+  };
+  const ownModel = $derived(asChoice(definition?.settings?.model));
+  const inheritedModel = $derived(definition?.settings?.model ? undefined : asChoice(view?.settings.model));
+  const modelFollow = $derived(
+    inheritedModel
+      ? { label: "Inherited", model: inheritedModel }
+      : {
+          label: "Default",
+          model: sessions.providers.catalog.defaultModel ?? undefined,
+          broken: !!sessions.providers.defaultPick && !sessions.providers.defaultPick.available,
+        },
+  );
+  const runsWith = $derived(ownModel ?? modelFollow.model);
+  // The level shown: the agent's own or a parent's, else the one kept with the model; within what the model takes.
+  const agentThinking = $derived.by((): ThinkingLevel => {
+    const levels = runsWith ? sessions.providers.pickable(runsWith).levels : [];
+    const own = runsWith ? sessions.providers.yours.find((m) => sameModel(m, runsWith))?.thinking : undefined;
+    const level = definition?.settings?.thinking ?? view?.settings.thinking ?? own ?? "off";
+    return levels.includes(level) ? level : levels.includes("off") ? "off" : (levels[0] ?? "off");
+  });
   function setSetting(key: "model" | "thinking", value: string) {
     if ((definition?.settings?.[key] ?? "") === value) return;
     void client.updateDefinition((d) => {
@@ -144,9 +146,17 @@
           }}
           onkeydown={(event) => event.key === "Escape" && void doneName(false)}
         >
-          <input bind:this={nameField} class="name-input" aria-label="Name" bind:value={nameText} maxlength="120" />
           <input
-            class="desc-input"
+            bind:this={nameField}
+            class="name-input ui-input"
+            data-appearance="underline"
+            aria-label="Name"
+            bind:value={nameText}
+            maxlength="120"
+          />
+          <input
+            class="desc-input ui-input"
+            data-appearance="underline"
             aria-label="What it does"
             bind:value={descText}
             maxlength="1024"
@@ -187,21 +197,22 @@
       {#if view}
         <div class="runs" role="group" aria-label="Runs with">
           {#if kind}<span class="kind">{kind}</span>{/if}
-          <Selector
+          <ModelPicker
             label="Preferred model"
-            searchable
-            options={models}
-            bind:value={() => definition?.settings?.model ?? "", (value) => setSetting("model", value)}
-            disabled={readOnly}
-          />
-          <Selector
-            label="Thinking"
-            options={thinkingLevels}
-            bind:value={() => definition?.settings?.thinking ?? "", (value) => setSetting("thinking", value)}
+            bind:value={
+              () => (ownModel ? modelKey(ownModel) : ""),
+              (value) => {
+                const choice = value ? (JSON.parse(value) as { provider: string; id: string }) : undefined;
+                setSetting("model", choice ? `${choice.provider}/${choice.id}` : "");
+              }
+            }
+            follow={modelFollow}
+            thinking={agentThinking}
+            onthinking={(level) => setSetting("thinking", level)}
             disabled={readOnly}
           />
           {#if id !== "default" && !readOnly}
-            <FolderChoice
+            <FolderField
               none={view.folder && !definition?.folder ? `Inherited · ${view.folder}` : "Folder chosen per session"}
               bind:value={() => definition?.folder ?? "", setFolder}
             />
@@ -285,13 +296,6 @@
     gap: 0.25rem;
     max-width: 40rem;
   }
-  .name-input,
-  .desc-input {
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    padding: 0.125rem 0;
-    background: transparent;
-  }
   .name-input {
     font-size: var(--text-2xl);
     font-weight: 650;
@@ -300,11 +304,6 @@
   .desc-input {
     font-size: var(--text-md);
     color: var(--muted-foreground);
-  }
-  .name-input:focus-visible,
-  .desc-input:focus-visible {
-    outline: none;
-    border-bottom: 2px solid var(--ring);
   }
   .name-actions {
     display: flex;

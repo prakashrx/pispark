@@ -44,7 +44,7 @@
 <div class="select" onkeydown={keydown}>
   {#if options.length >= FILTER_FROM}
     <input
-      class="filter"
+      class="filter ui-input"
       type="search"
       aria-label="Filter options"
       placeholder="Type to filter…"
@@ -79,21 +79,6 @@
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-  }
-  .filter {
-    width: 100%;
-    padding: 0.4rem 0.75rem;
-    border: 1px solid var(--input);
-    border-radius: var(--radius);
-    background: var(--background);
-    color: var(--foreground);
-    font: inherit;
-    font-size: 0.875rem;
-  }
-  .filter:focus-visible {
-    outline: none;
-    border-color: var(--interactive);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive) 25%, transparent);
   }
   .options {
     display: flex;

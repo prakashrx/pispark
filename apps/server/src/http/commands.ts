@@ -18,7 +18,14 @@ const attachments = Type.Optional(Type.Array(Type.String(), { maxItems: ATTACHME
 const entryId = Text(64);
 /** Every command a client may send: its type, and exactly the keys that type takes. */
 const CommandShape = Type.Union([
-  exact({ commandId: Uuid, type: Type.Literal("create"), folder: Type.Optional(Text(4096)), model, agent: Type.Optional(Type.String()) }),
+  exact({
+    commandId: Uuid,
+    type: Type.Literal("create"),
+    folder: Type.Optional(Text(4096)),
+    model,
+    thinking: Type.Optional(Type.Enum([...THINKING_LEVELS])),
+    agent: Type.Optional(Type.String()),
+  }),
   exact({ commandId: Uuid, type: Type.Literal("app"), agent: Type.String() }),
   exact({
     commandId: Uuid,
@@ -183,6 +190,7 @@ export class Commands {
           await runtime.create({
             ...(command.folder === undefined ? {} : { folder: command.folder }),
             ...(command.model ? { model: command.model } : {}),
+            ...(command.thinking ? { thinking: command.thinking } : {}),
             ...(command.agent ? { agent: command.agent } : {}),
           })
         ).id;

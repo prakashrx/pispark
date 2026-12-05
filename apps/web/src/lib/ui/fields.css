@@ -1,0 +1,138 @@
+/*
+ * Text boxes: one look everywhere, now and for whatever comes next. Input.svelte, Textarea.svelte
+ * and InputFrame.svelte use these classes; a box written by hand takes `ui-input` (and an
+ * appearance) rather than styling itself. A thin line that takes the accent with a soft halo while
+ * you type in it; never the browser's ring around a box that has its own line.
+ */
+:root {
+  --field-border: var(--input);
+  --field-focus: color-mix(in srgb, var(--interactive) 55%, var(--border));
+  --field-halo: 0 0 0 3px color-mix(in srgb, var(--interactive) 14%, transparent);
+  /* The highlighted row of a list you move through with the arrow keys: clear in light and dark. */
+  --row-active: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea):focus-visible {
+  outline: none;
+}
+
+/* field: a box of its own */
+.ui-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+.ui-input[data-density="compact"] {
+  padding: 0.25rem 0.5rem;
+}
+.ui-input:focus {
+  border-color: var(--field-focus);
+  box-shadow: var(--field-halo);
+  outline: none;
+}
+.ui-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.ui-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ui-input:read-only:not([data-appearance]) {
+  background: var(--code-surface);
+}
+
+/* inline: a value in a line, a box only when pointed at or typed in */
+.ui-input[data-appearance="inline"] {
+  border-color: transparent;
+  background: transparent;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-sm);
+}
+.ui-input[data-appearance="inline"]:hover:not(:focus, :disabled) {
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+.ui-input[data-appearance="inline"]:focus {
+  border-color: var(--field-focus);
+  background: var(--background);
+}
+
+/* underline: a name edited in place, a line under it that takes the accent */
+.ui-input[data-appearance="underline"] {
+  border: 0;
+  border-bottom: 1px solid var(--field-border);
+  border-radius: 0;
+  padding: 0.125rem 0;
+  background: transparent;
+}
+.ui-input[data-appearance="underline"]:focus {
+  border-bottom: 2px solid var(--interactive);
+  padding-bottom: 0.0625rem;
+  box-shadow: none;
+}
+.ui-input[data-appearance="underline"][aria-invalid="true"] {
+  border-bottom-color: var(--danger);
+}
+
+/* bare: inside an InputFrame, which draws the line; composer: the message box's own */
+.ui-input:is([data-appearance="bare"], [data-appearance="composer"]) {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+/* A text box with things beside it (an icon, a clear button): the frame shows the line and focus. */
+.ui-input-frame {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0 0.375rem 0 0.75rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+.ui-input-frame[data-variant="filled"] {
+  border-color: transparent;
+  background: var(--muted);
+}
+.ui-input-frame[data-variant="filled"]:focus-within {
+  border-color: var(--field-focus);
+  background: var(--background);
+}
+.ui-input-frame[data-density="compact"] {
+  min-height: 2rem;
+}
+.ui-input-frame:focus-within {
+  border-color: var(--field-focus);
+  box-shadow: var(--field-halo);
+}
+.ui-input-frame[data-invalid] {
+  border-color: var(--danger);
+}
+@media (max-width: 599.98px) {
+  .ui-input-frame {
+    min-height: 2.75rem;
+  }
+  /* 16px keeps iOS from zooming into the box. */
+  .ui-input-frame .ui-input,
+  .ui-input {
+    font-size: max(16px, 1em);
+  }
+}

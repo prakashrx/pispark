@@ -199,7 +199,7 @@
           <label class="ask" for="sign-in-answer">{quiet.message}</label>
           <input
             id="sign-in-answer"
-            class="field"
+            class="field ui-input"
             use:focus
             placeholder={quiet.placeholder ?? ""}
             autocomplete="off"
@@ -249,7 +249,7 @@
       {#if carryBack && (elsewhere || pasteInstead)}
         <form class="wide" onsubmit={submit}>
           <input
-            class="field"
+            class="field ui-input"
             aria-label={carryBack.message}
             placeholder={carryBack.placeholder ?? "Paste here"}
             autocomplete="off"
@@ -276,7 +276,7 @@
           <label class="ask" for="sign-in-answer">{prompt.message}</label>
           <input
             id="sign-in-answer"
-            class="field"
+            class="field ui-input"
             use:focus
             type={prompt.type === "secret" ? "password" : "text"}
             placeholder={prompt.placeholder ?? ""}
@@ -449,13 +449,8 @@
     color: var(--muted-foreground);
   }
   .field {
-    width: 100%;
     height: 2.5rem;
-    padding: 0 0.75rem;
-    border: 1px solid var(--input);
-    border-radius: var(--radius-md);
-    background: var(--background);
-    font-size: var(--text-sm);
+    padding-block: 0;
   }
   .others {
     display: flex;

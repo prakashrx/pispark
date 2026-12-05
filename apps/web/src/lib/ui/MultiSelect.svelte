@@ -213,14 +213,14 @@
     gap: 0.375rem;
     min-height: 2.5rem;
     padding: 0.3125rem 0.5rem;
-    border: 1px solid var(--input);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     background: var(--background);
     cursor: text;
   }
   .token-field:focus-within {
-    border-color: var(--ring);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent);
+    border-color: var(--field-focus);
+    box-shadow: var(--field-halo);
   }
   .token-field[data-invalid] {
     border-color: var(--danger);

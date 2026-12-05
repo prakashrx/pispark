@@ -145,6 +145,10 @@ export interface AgentSummary {
   folder?: string;
   /** The view its sessions open on, its own or a parent's: an app agent has one. */
   home?: string;
+  /** The model it runs with (`provider/id`), its own or a parent's, when one names it. */
+  model?: string;
+  /** The thinking level it runs at, its own or a parent's, when one names it. */
+  thinking?: ThinkingLevel;
   builtIn: boolean;
   /** Shipped with the app (`plugins/agents/`): read-only, replaced by an update. Others may build on it. */
   bundled?: true;

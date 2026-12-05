@@ -5,6 +5,7 @@ import { BUILT_IN_SKILLS } from "../src/core/runtime/configuration.js";
 import { toolOf, VERBS } from "../src/contract/verbs.js";
 import { say } from "./fixtures/verbs.js";
 import assert from "node:assert/strict";
+import { providerErrorMessages } from "../src/contract/provider-protocol.js";
 import { test } from "node:test";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -372,7 +373,7 @@ test("an in-session edit gives the session its own layer; the agent itself is un
   }
 });
 
-test("model choice: Ask's model, else the agent's preferred model, else the default", async () => {
+test("model choice: Ask's model, else the agent's preferred model, else the default; an agent's model that can't run is said", async () => {
   const h = await testHome("pispark-agent-models-");
   const settings = await localProviderSettings(join(h.root, "providers"));
   settings.control.automatic = true;
@@ -388,7 +389,13 @@ test("model choice: Ask's model, else the agent's preferred model, else the defa
     assert.equal((await runtime.create({ folder })).model?.id, "deterministic");
     assert.equal((await runtime.create({ folder, agent: "fast" })).model?.id, "second");
     assert.equal((await runtime.create({ folder, agent: "fast", model: { provider, id: "deterministic" } })).model?.id, "deterministic");
-    assert.equal((await runtime.create({ folder, agent: "gone" })).model?.id, "deterministic");
+    // Never swapped for the default without a word: the person is told which model can't run.
+    await assert.rejects(runtime.create({ folder, agent: "gone" }), (error: { code?: string; detail?: string }) => {
+      assert.equal(error.code, "model-unavailable");
+      assert.equal(error.detail, providerErrorMessages["agent-model-unavailable"]);
+      return true;
+    });
+    assert.equal((await runtime.create({ folder, agent: "gone", model: { provider, id: "deterministic" } })).model?.id, "deterministic");
   } finally {
     await runtime.shutdown();
     await settings.settings.close();

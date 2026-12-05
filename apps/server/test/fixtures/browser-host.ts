@@ -66,10 +66,11 @@ const settingsFixture = await localProviderSettings(join(home, "providers"), und
 // The local auth provider is signed in and the default, so sessions can start without setup.
 await writeFile(settingsFixture.authPath, JSON.stringify({ "pispark-local-test": { type: "api_key", key: "test-key" } }));
 await settingsFixture.runtime.refresh({ allowNetwork: false });
-await settingsFixture.settings.setDefault({
-  provider: "pispark-local-test",
-  id: "deterministic",
-});
+// Both its models are the person's own, the first the default: pickers offer both.
+await settingsFixture.settings.setModels([
+  { provider: "pispark-local-test", id: "deterministic" },
+  { provider: "pispark-local-test", id: "second" },
+]);
 const runtime = new SessionRuntime({ home, points: WORKSPACE_POINTS }, settingsFixture.settings);
 const sessions = new SessionHttp(runtime, process.env.PISPARK_DEV_ORIGIN, new ProviderHttp(settingsFixture.settings));
 const server = createAppServer({

@@ -3,7 +3,8 @@ import { McpHttp } from "./mcp-http.js";
 import { McpServers } from "../core/runtime/mcp-servers.js";
 import { SignIns } from "../core/sign-in/sign-in.js";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { listFolder } from "../core/runtime/folders.js";
 import { Type, type Static } from "typebox";
 import { UUID } from "../contract/ids.js";
 import { validEvents, type NotificationState } from "../contract/notification-protocol.js";
@@ -257,7 +258,14 @@ export class SessionHttp {
     const appLog = /^\/api\/apps\/([a-z0-9-]+)\/log$/.exec(path);
     if (appLog && method === "GET" && plain) return sendJson(response, 200, this.runtime.appLog(appLog[1]!));
     if (method === "GET" && path === "/api/catalog" && plain)
-      return sendJson(response, 200, { home: homedir(), recentFolders: this.runtime.recentFolders() } satisfies Catalog);
+      return sendJson(response, 200, { home: homedir(), recentFolders: this.runtime.recentFolders(), separator: sep } satisfies Catalog);
+    // What one folder on the host holds, by name, for completing a path as it is typed (`&files`: its files too).
+    if (method === "GET" && path === "/api/folders") {
+      const asked = url.searchParams.get("path");
+      if (asked === null || asked.length > 4096 || ![...url.searchParams.keys()].every((k) => k === "path" || k === "files"))
+        return sendJson(response, 400, { error: "invalid-input" });
+      return sendJson(response, 200, await listFolder(asked, url.searchParams.has("files")), 512 * 1024);
+    }
     if (method === "GET" && path === "/api/sessions" && (plain || url.search === "?archived")) {
       // The sessions in use, or (`?archived`) the ones put away; the newest 256 either way.
       const sessions = (plain ? this.runtime.list() : this.runtime.archived()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
