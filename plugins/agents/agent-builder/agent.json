@@ -11,6 +11,7 @@
     "tool:pispark_send",
     "tool:pispark_wait",
     "tool:pispark_look",
+    "tool:pispark_find",
     "tool:pispark_stop",
     "tool:pispark_raise",
     "tool:pispark_note",

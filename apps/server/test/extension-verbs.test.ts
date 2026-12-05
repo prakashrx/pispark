@@ -10,7 +10,7 @@ import { say, steps } from "./fixtures/verbs.js";
 
 /**
  * An extension is code inside a session and speaks as that session: it hears what reaches the
- * session before the agent does, says the same ten verbs, and passes data where an agent passes
+ * session before the agent does, says the same verbs, and passes data where an agent passes
  * words.
  */
 const text = (item: { parts: { type: string; text?: string }[] }) => item.parts.map((part) => part.text ?? "").join("");

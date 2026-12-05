@@ -88,7 +88,7 @@ test("a session starts a child; the child's answer comes back to the parent as a
     assert.deepEqual((sent.details as { source: unknown }).source, { kind: "session", id: parent.id, label: parentTitle });
     assert.ok(childItems.some((item) => item.role === "assistant" && text(item) === "local:research zustand"));
 
-    // A child is a worker: it has six of the ten verbs, and is told who asked, how it talks and that it starts no sessions.
+    // A child is a worker: it has seven of the eleven verbs, and is told who asked, how it talks and that it starts no sessions.
     const told = (request: LocalRequest) => JSON.stringify(request.context.messages);
     const childRequest = f.provider.requests.find((request) =>
       /started this one and gave it its first message\. What you say when you finish is your answer to it/.test(told(request)),
@@ -97,7 +97,7 @@ test("a session starts a child; the child's answer comes back to the parent as a
     assert.match(told(childRequest), /You cannot start sessions\./);
     assert.deepEqual(
       VERBS.filter((verb) => toolsOf(childRequest).includes(toolOf(verb))),
-      ["start_process", "wait", "look", "stop", "raise", "note"],
+      ["start_process", "wait", "look", "find", "stop", "raise", "note"],
     );
     const parentRequest = f.provider.requests.find((request) => toolsOf(request).includes(toolOf("start_session")))!;
     assert.deepEqual(
