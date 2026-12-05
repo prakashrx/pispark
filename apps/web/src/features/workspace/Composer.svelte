@@ -1,7 +1,12 @@
 <script lang="ts">
-  import { modelKey } from "../settings/provider-client.svelte";
+  import { sameModel } from "../settings/provider-client.svelte";
+  import type { ModelChoice } from "../../../../server/src/contract/provider-protocol";
+  import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
+  import ModelPicker from "./ModelPicker.svelte";
   import ContributionPoint from "./ContributionPoint.svelte";
-  import FolderChoice from "./FolderChoice.svelte";
+  import FolderField from "./FolderField.svelte";
+  import type { FolderListing } from "../../../../server/src/contract/protocol";
+  import { completions, hostPath } from "./path-completion";
   import Button from "../../lib/ui/Button.svelte";
   import RichInput from "../../lib/ui/RichInput.svelte";
   import { Attachments, BLOCKED } from "./attachments.svelte";
@@ -36,25 +41,39 @@
     // An app is opened, not talked to.
     ...sessions.agents.items.filter((p) => p.valid && !p.home).map((p) => ({ value: p.id, label: p.name })),
   ]);
-  const models = $derived(sessions.providers.modelOptions);
-  const defaultChoice = $derived(sessions.providers.catalog.defaultModel);
-  const selected = $derived(
-    sessions.askModel
-      ? models.find((m) => m.value === sessions.askModel)
-      : defaultChoice
-        ? models.find((m) => m.value === modelKey(defaultChoice))
-        : undefined,
+  // The model a new session runs: picked here, or the agent's own, or the default. One that can't be
+  // used is said before Send, never swapped for another.
+  const providers = $derived(sessions.providers);
+  const agent = $derived(sessions.agents.items.find((p) => p.id === sessions.agents.selected));
+  const agentModel = $derived.by(() => {
+    const slash = agent?.model?.indexOf("/") ?? -1;
+    return agent?.model && slash > 0 ? { provider: agent.model.slice(0, slash), id: agent.model.slice(slash + 1) } : undefined;
+  });
+  const follow = $derived(
+    agentModel
+      ? { label: "Agent's model", model: agentModel, broken: !providers.loading && !providers.pickable(agentModel).available }
+      : {
+          label: "Default",
+          model: providers.catalog.defaultModel ?? undefined,
+          broken: !providers.loading && !!providers.defaultPick && !providers.defaultPick.available,
+        },
   );
-  const modelOptions = $derived([
-    {
-      value: "",
-      label: defaultChoice ? `Default: ${selected && !sessions.askModel ? selected.label : defaultChoice.id}` : "Choose a model",
-    },
-    ...(sessions.askModel && !models.some((m) => m.value === sessions.askModel)
-      ? [{ value: sessions.askModel, label: "Unavailable model", disabled: true }]
-      : []),
-    ...models,
-  ]);
+  const runs = $derived(sessions.askModel ? (JSON.parse(sessions.askModel) as ModelChoice) : follow.model);
+  const levels = $derived(runs ? providers.pickable(runs).levels : []);
+  /** The level shown: picked here, the agent's, the one kept with the model, else off. */
+  const thinking = $derived.by((): ThinkingLevel => {
+    const own = runs ? providers.yours.find((m) => sameModel(m, runs))?.thinking : undefined;
+    const level = sessions.askThinking || agent?.thinking || own || "off";
+    return levels.includes(level) ? level : levels.includes("off") ? "off" : (levels[0] ?? "off");
+  });
+  // Another model starts from its own level again.
+  let lastModel = sessions.askModel;
+  $effect(() => {
+    if (sessions.askModel !== lastModel) {
+      lastModel = sessions.askModel;
+      sessions.askThinking = "";
+    }
+  });
   $effect(() => {
     if (!sessions.askFolder) sessions.askFolder = sessions.catalog.recentFolders[0] ?? sessions.catalog.home;
   });
@@ -72,9 +91,11 @@
                   !sessions.agents.items.some((p) => p.id === sessions.agents.selected && p.valid) &&
                   sessions.agents.items.length
                 ? "This agent isn’t available. Choose another."
-                : !sessions.askModel && !defaultChoice && !sessions.providers.loading
-                  ? "Choose a model in Providers & models."
-                  : undefined
+                : !sessions.askModel && !follow.model && !providers.loading
+                  ? "Choose your models in Settings › Providers & models."
+                  : !sessions.askModel && follow.broken
+                    ? `${providers.pickable(follow.model!).name} isn’t available. Choose another model, or sign in again in Settings.`
+                    : undefined
             : !["idle", "error"].includes(session?.doc?.status ?? "")
               ? "Open a session that is ready for a message."
               : session.connection !== "Live"
@@ -106,8 +127,51 @@
           .sort((a, b) => Number(!a.name.toLowerCase().startsWith(typed)) - Number(!b.name.toLowerCase().startsWith(typed)))
           .slice(0, 8),
   );
+  // `@` (F-03): files and folders in the session's folder, completed as they are typed, in the same
+  // list. A folder goes on completing; a file ends with a space. Esc closes the list for that word.
+  let word = $state<string>();
+  const readWord = () => queueMicrotask(() => (word = input?.wordBeforeCaret()));
+  const base = $derived(mode === "ask" ? (bound ?? sessions.askFolder) : session?.doc?.folder);
+  const atTyped = $derived(word?.startsWith("@") && base && dismissed !== `@${text}` ? word.slice(1) : undefined);
+  const atDir = $derived(atTyped === undefined ? undefined : atTyped.slice(0, atTyped.lastIndexOf("/") + 1));
+  const separator = $derived(sessions.catalog.separator || "/");
+  const listingPath = $derived(
+    atDir === undefined || !base ? undefined : (base.endsWith(separator) ? base : base + separator) + hostPath(atDir, separator),
+  );
+  let listings = $state<Record<string, FolderListing | "loading" | "failed">>({});
+  $effect(() => {
+    const path = listingPath;
+    if (!path || listings[path]) return;
+    listings[path] = "loading";
+    sessions
+      .folder(path, true)
+      .then((answer) => (listings[path] = answer))
+      .catch(() => (listings[path] = "failed"));
+  });
+  /** Never offered unless typed for: what tools keep out of the way. */
+  const QUIET = new Set([".git", "node_modules"]);
+  const paths = $derived.by(() => {
+    const listing = listingPath ? listings[listingPath] : undefined;
+    if (atTyped === undefined || atDir === undefined || typeof listing !== "object" || !listing.exists) return [];
+    const rest = atTyped.slice(atDir.length);
+    const keep = (name: string) => rest.length > 0 || !QUIET.has(name);
+    return [
+      ...completions(listing.folders, rest, separator)
+        .filter(keep)
+        .map((name) => ({ name: `${name}/`, folder: true })),
+      ...completions(listing.files ?? [], rest, separator).map((name) => ({ name, folder: false })),
+    ]
+      .slice(0, 8)
+      .map((entry) => ({ ...entry, path: atDir + entry.name }));
+  });
+  function pickPath(path: string, folder: boolean) {
+    if (atTyped === undefined) return;
+    input?.replaceBeforeCaret(atTyped.length, path + (folder ? "" : " "));
+    readWord();
+  }
   $effect(() => {
     void typed;
+    void atTyped;
     active = 0;
   });
   function pick(name: string) {
@@ -115,6 +179,20 @@
     input?.focus();
   }
   function suggest(event: KeyboardEvent): boolean {
+    if (paths.length) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        active = (active + (event.key === "ArrowDown" ? 1 : paths.length - 1)) % paths.length;
+        return true;
+      }
+      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+        pickPath(paths[active]!.path, paths[active]!.folder);
+        return true;
+      }
+      if (event.key === "Escape") {
+        dismissed = `@${text}`;
+        return true;
+      }
+    }
     if (!suggestions.length) return false;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       active = (active + (event.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length;
@@ -151,8 +229,9 @@
       await sessions.ask(
         sessions.askDraft,
         bound ? undefined : sessions.askFolder,
-        sessions.askModel && selected ? JSON.parse(selected.value) : undefined,
+        sessions.askModel ? (JSON.parse(sessions.askModel) as ModelChoice) : undefined,
         sessions.agents.selected || undefined,
+        sessions.askThinking || undefined,
       );
     else if (session) {
       const own = ownCommand(text);
@@ -203,17 +282,34 @@
           const next = Attachments.draft(pieces);
           if (mode === "ask") sessions.editAskDraft(next);
           else session?.setDraft(next);
+          readWord();
         }}
         onfiles={(files) => attachments.add(files, mode === "reply" ? session?.id : undefined)}
         onremove={(id) => attachments.remove(id)}
         onsubmit={() => void send()}
         onkey={key}
-        attributes={suggestions.length
+        attributes={suggestions.length || paths.length
           ? { "aria-controls": listId, "aria-expanded": true, "aria-activedescendant": `${listId}-${active}`, "aria-autocomplete": "list" }
           : { "aria-expanded": mode === "reply" ? false : undefined }}
         placeholder={mode === "reply" ? "Reply…" : "Ask anything…"}
       />{/if}
-    {#if suggestions.length}<ul class="slash" id={listId} role="listbox" aria-label="Prompts and commands">
+    {#if paths.length}<ul class="slash" id={listId} role="listbox" aria-label="Files and folders">
+        {#each paths as entry, index (entry.path)}<li
+            id={`${listId}-${index}`}
+            role="option"
+            aria-selected={index === active}
+            class:active={index === active}
+            class="path-option"
+            onpointerdown={(event) => {
+              event.preventDefault();
+              pickPath(entry.path, entry.folder);
+            }}
+          >
+            <Icon name={entry.folder ? "folder" : "file"} class="h-3.5 w-3.5 shrink-0 opacity-60" />
+            <span class="slash-name">{entry.name}</span>
+            {#if atDir}<span class="path-dir">{atDir}</span>{/if}
+          </li>{/each}
+      </ul>{:else if suggestions.length}<ul class="slash" id={listId} role="listbox" aria-label="Prompts and commands">
         {#each suggestions as suggestion, index (suggestion.kind + suggestion.name)}<li
             id={`${listId}-${index}`}
             role="option"
@@ -266,7 +362,7 @@
   {#if mode === "ask"}
     <!-- The choices sit where a session's status line later shows them: editable before the start. -->
     <div class="composer-choices" role="group" aria-label="Session choices">
-      {#if bound}<FolderChoice value={bound} locked="Set by the agent" />{:else}<FolderChoice bind:value={sessions.askFolder} />{/if}
+      {#if bound}<FolderField value={bound} locked="Set by the agent" />{:else}<FolderField bind:value={sessions.askFolder} />{/if}
       <Selector label="Agent" options={agentOptions} bind:value={sessions.agents.selected}>
         {#snippet children(value)}<Icon name="person" class="w-3.5 h-3.5" /><span class="max-w-28 truncate">{value || "Default"}</span><Icon
             name="chevronDown"
@@ -283,11 +379,13 @@
           {#if sessions.agents.error}<p role="alert" class="text-xs text-[var(--danger-foreground)] mt-2">{sessions.agents.error}</p>{/if}
         {/snippet}
       </Selector>
-      <Selector label="Model" options={modelOptions} searchable bind:value={sessions.askModel}>
-        {#snippet children(value)}<Icon name="model" class="w-3.5 h-3.5" /><span class="max-w-44 truncate" title={value}>
-            {selected ? selected.label.split(" · ")[0] : value}
-          </span><Icon name="chevronDown" class="w-3 h-3 opacity-60" />{/snippet}
-      </Selector>
+      <ModelPicker
+        bind:value={sessions.askModel}
+        {follow}
+        {thinking}
+        onthinking={(level) => (sessions.askThinking = level)}
+        disabled={providers.noModel && !sessions.askModel}
+      />
     </div>
   {/if}
 </div>
@@ -321,6 +419,27 @@
   .slash-name {
     font-family: var(--font-mono);
     font-size: var(--text-sm);
+  }
+  .slash li.path-option {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .path-dir {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
+  }
+  @media (max-width: 599.98px) {
+    .slash li.path-option {
+      min-height: 2.75rem;
+    }
   }
   .slash-description {
     font-size: var(--text-xs);

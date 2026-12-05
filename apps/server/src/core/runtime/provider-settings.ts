@@ -2,9 +2,10 @@ import { isAbsolute } from "node:path";
 import { CredentialSynchronizationError, readStoredCredential, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelChoice, ProviderCatalog, ProviderInfo } from "../../contract/provider-protocol.js";
 import type { RuntimeConfiguration } from "./configuration.js";
-import type { Provider } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type Provider } from "@earendil-works/pi-ai";
+import type { ThinkingLevel } from "../../contract/agent-protocol.js";
 import { nativeModelRuntime, requireHealthyModels, requireSupportedTransport } from "./native-model-runtime.js";
-import { ModelDefaults, SecretKeys, providerStores } from "./provider-storage.js";
+import { ModelDefaults, SecretKeys, providerStores, type YourModel } from "./provider-storage.js";
 import { Secrets } from "../secrets/secrets.js";
 import { ProviderError } from "./provider-errors.js";
 import { RuntimeError } from "./errors.js";
@@ -234,6 +235,7 @@ export class ProviderSettings {
             reasoning: m.reasoning === true,
             contextWindow: Number.isFinite(m.contextWindow) ? m.contextWindow : 0,
             available: this.allowed(p.id) && available.has(JSON.stringify([p.id, m.id])),
+            thinking: getSupportedThinkingLevels(m) as ThinkingLevel[],
           })),
       };
     });
@@ -255,12 +257,33 @@ export class ProviderSettings {
     return {
       providers,
       defaultModel: this.defaults.value,
+      models: this.defaults.models.map((m) => ({ ...m })),
       networkBlocked: this.networkBlocked,
     };
   }
-  async select(choice: ModelChoice | null | undefined) {
+  /**
+   * A model a session can run. Without a choice, the default: none, or one that can't be used, is
+   * said as such rather than swapped for another.
+   */
+  async select(choice: ModelChoice | null | undefined, unavailable = choice ? "provider-unavailable" : "default-unavailable") {
     const selected = choice ?? this.defaults.value;
-    if (!selected) throw new ProviderError("provider-unavailable");
+    if (!selected) throw new ProviderError("no-default-model");
+    try {
+      return await this.usable(selected);
+    } catch (error) {
+      if (error instanceof ProviderError && error.code === "provider-unavailable") throw new ProviderError(unavailable);
+      throw error;
+    }
+  }
+  /** The thinking level the person keeps with one of their models, if any. */
+  thinkingOf(choice: ModelChoice): ThinkingLevel | undefined {
+    return this.defaults.models.find((m) => m.provider === choice.provider && m.id === choice.id)?.thinking;
+  }
+  /** Pi's `enabledModels` for a session: the person's models. */
+  get enabledModels(): string[] {
+    return this.defaults.patterns;
+  }
+  private async usable(selected: ModelChoice) {
     this.require(selected.provider);
     await this.applySecretKeys();
     const model = this.runtime.getModel(selected.provider, selected.id);
@@ -277,6 +300,8 @@ export class ProviderSettings {
     return {
       choice: { ...selected },
       model: structuredClone(model),
+      /** The thinking level the person keeps with this model, where a session starts unless told otherwise. */
+      thinking: this.thinkingOf(selected),
       /** The chosen provider's key from Secrets, if one is chosen: given to the session's runtime in memory. */
       runtimeKeys: this.secretKeys(selected.provider),
       runtimeOptions: {
@@ -302,6 +327,19 @@ export class ProviderSettings {
       release?.();
       this.writingDefault = false;
       finishDefault();
+    }
+  }
+  /** Sets the person's models; each must exist in the catalogue. The default stays one of them. */
+  async setModels(models: YourModel[]) {
+    if (this.writingDefault || this.closed) throw new ProviderError("provider-busy");
+    for (const m of models) if (!this.runtime.getModel(m.provider, m.id)) throw new ProviderError("provider-unavailable");
+    const finish = this.claim("<default>");
+    this.writingDefault = true;
+    try {
+      await this.defaults.saveModels(models);
+    } finally {
+      this.writingDefault = false;
+      finish();
     }
   }
   async refresh(id: string) {

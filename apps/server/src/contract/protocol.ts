@@ -381,7 +381,24 @@ export interface AppData {
 /** Starting points for the New session folder picker. Any existing folder on the host is allowed. */
 export interface Catalog {
   home: string;
+  /** The folders the person chose for new sessions, newest first. */
   recentFolders: string[];
+  /** The host's path separator: `\` on Windows, `/` elsewhere. */
+  separator: string;
+}
+/**
+ * One folder on the host, by name (`GET /api/folders?path=…`, `&files` for its files too): what a
+ * path being typed completes from. `path` is the path as the host reads it (`~` expanded).
+ */
+export interface FolderListing {
+  path: string;
+  exists: boolean;
+  folders: string[];
+  files?: string[];
+  /** More entries than were returned. */
+  more?: true;
+  separator: string;
+  home: string;
 }
 /** How much of the recent conversation a compaction keeps word for word. */
 export type CompactKeep = "recent" | "less";
@@ -396,6 +413,8 @@ export type Command = { commandId: string } & (
        */
       folder?: string;
       model?: { provider: string; id: string };
+      /** The thinking level to start at; the agent's, then the model's own, when omitted. */
+      thinking?: ThinkingLevel;
       /** Agent ID; Default when omitted. */
       agent?: string;
     }

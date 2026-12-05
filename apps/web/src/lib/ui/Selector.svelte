@@ -8,6 +8,10 @@
     value: string;
     label: string;
     disabled?: boolean;
+    /** Options of one group sit together under its name, in the order given. */
+    group?: string;
+    /** A quiet word at the end of the option ("Default"). */
+    detail?: string;
   }
   let {
     label,
@@ -82,7 +86,7 @@
     );
     open = true;
     await tick();
-    search = root?.querySelector("input") ?? null;
+    search = root?.querySelector<HTMLInputElement>('input[role="combobox"]') ?? null;
     if (search) search.focus();
     else root?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
   }
@@ -218,6 +222,9 @@
           class="max-h-56 overflow-auto outline-none"
         >
           {#each filtered as option, index}
+            {#if option.group && option.group !== filtered[index - 1]?.group}<p class="selector-group" role="presentation">
+                {option.group}
+              </p>{/if}
             <button
               type="button"
               role="option"
@@ -229,7 +236,9 @@
               class:bg-[var(--muted)]={index === active}
               onclick={() => choose(option)}
             >
-              {option.label}
+              {#if option.detail}<span class="flex items-baseline gap-2">
+                  <span class="flex-1 min-w-0">{option.label}</span><span class="selector-detail">{option.detail}</span>
+                </span>{:else}{option.label}{/if}
             </button>
           {:else}<p class="px-2.5 py-2 text-muted-foreground" role="status">
               {loading ? "Loading…" : error ? "Options unavailable" : options.length ? "No matches" : emptyText}
@@ -251,6 +260,18 @@
   </p>{/if}
 
 <style>
+  .selector-group {
+    padding: 0.5rem 0.625rem 0.125rem;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  .selector-detail {
+    flex: none;
+    font-size: var(--text-xs);
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
   :global(.ui-selector[data-display="field"]) {
     width: 100%;
     justify-content: space-between;

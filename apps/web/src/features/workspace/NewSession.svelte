@@ -13,14 +13,19 @@
 
   const sessions = useSessions();
   // Truthful first run: without a model to use, say so and point at where one is set up.
+  const noProvider = $derived(sessions.providers.noProvider);
   const noModel = $derived(sessions.providers.noModel);
 </script>
 
 {#snippet greeting()}
-  {#if noModel}
+  {#if noProvider}
     <h2 class="greeting">Connect a provider to start</h2>
     <p class="hint">PiSpark needs an account with a model provider, such as OpenAI or Anthropic. It takes a minute.</p>
     <a class="ui-button" data-variant="primary" href="#/settings/providers">Set up a provider</a>
+  {:else if noModel}
+    <h2 class="greeting">Choose a model to start</h2>
+    <p class="hint">Pick the few models you’ll use from your providers. The first one becomes the default.</p>
+    <a class="ui-button" data-variant="primary" href="#/settings/providers">Choose models</a>
   {:else}
     <h2 class="greeting">What should we work on?</h2>
   {/if}

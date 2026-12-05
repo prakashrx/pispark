@@ -29,6 +29,18 @@
       .join("\n\n")
       .trim(),
   );
+  // Pictures one after another (mockups, say) sit together as a grid of thumbnails; one stays as it is.
+  const isPicture = (segment: Turn["segments"][number]) =>
+    (segment.kind === "image" || segment.kind === "svg") && !(pointOf(segment) && placed.has(pointOf(segment)!.point));
+  const runs = $derived.by(() => {
+    const out: { key: string; segments: Turn["segments"] }[] = [];
+    for (const segment of turn.segments) {
+      const last = out.at(-1);
+      if (last && isPicture(segment) && isPicture(last.segments.at(-1)!)) last.segments.push(segment);
+      else out.push({ key: segment.key, segments: [segment] });
+    }
+    return out;
+  });
   // Fork from here: a new session whose history ends with this reply, opened at once.
   const client = useSessions();
   let forking = $state(false);
@@ -70,13 +82,23 @@
   {/if}
   {#if turn.segments.length}
     <div class="response" data-purpose="assistant-turn-stream">
-      {#each turn.segments as segment (segment.key)}
-        {@const extension = pointOf(segment)}
-        {#if extension && placed.has(extension.point)}
-          <ContributionPoint point={extension.point} data={extension.data} />
+      {#each runs as run (run.key)}
+        {#if run.segments.length > 1}
+          <div class="pictures" data-count={run.segments.length}>
+            {#each run.segments as segment (segment.key)}
+              {@const View = resolveSegmentView(segment.kind)}
+              {#if View}<View {segment} {sessionId} />{/if}
+            {/each}
+          </div>
         {:else}
-          {@const View = resolveSegmentView(segment.kind)}
-          {#if View}<View {segment} {sessionId} />{/if}
+          {@const segment = run.segments[0]!}
+          {@const extension = pointOf(segment)}
+          {#if extension && placed.has(extension.point)}
+            <ContributionPoint point={extension.point} data={extension.data} />
+          {:else}
+            {@const View = resolveSegmentView(segment.kind)}
+            {#if View}<View {segment} {sessionId} />{/if}
+          {/if}
         {/if}
       {/each}
     </div>
@@ -137,6 +159,33 @@
     opacity: 1;
     background: var(--accent);
     color: var(--foreground);
+  }
+  /* Several pictures: three across (two when there are two or four), two on a phone; cropped from the top. */
+  .pictures {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.375rem;
+    max-width: 40rem;
+  }
+  .pictures[data-count="2"],
+  .pictures[data-count="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pictures :global(a.artifact) {
+    aspect-ratio: 16 / 10;
+    max-width: none;
+  }
+  .pictures :global(a.artifact img) {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    object-fit: cover;
+    object-position: top;
+  }
+  @media (max-width: 599.98px) {
+    .pictures {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .response {
     display: flex;

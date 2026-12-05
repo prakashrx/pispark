@@ -50,7 +50,9 @@ test("renders truthful unconfigured state and never submits a draft without conf
   const ask = screen.getByRole("textbox", { name: "Ask anything" });
   // Once the providers have loaded, the screen and the button both say why nothing can start.
   await vi.waitFor(() =>
-    expect(screen.getByRole("button", { name: "Start session" }).getAttribute("title")).toBe("Choose a model in Providers & models."),
+    expect(screen.getByRole("button", { name: "Start session" }).getAttribute("title")).toBe(
+      "Choose your models in Settings › Providers & models.",
+    ),
   );
   expect(screen.getByRole("heading", { name: "Connect a provider to start" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Set up a provider" }).getAttribute("href")).toBe("#/settings/providers");

@@ -86,7 +86,7 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 
 const WEB_IMAGE = /^(?:https?:\/\/|data:image\/(?:png|jpe?g|gif|webp|avif);)/i;
 
-/** Images show from the web, as data, or from the host; each opens on its own when clicked. */
+/** Images show from the web, as data, or from the host; each is a link to itself (`md-image`), which a host may open in its own viewer. */
 function placeImages(fragment: DocumentFragment, source?: ImageSource): void {
   for (const img of fragment.querySelectorAll("img")) {
     const given = img.getAttribute("src") ?? "";
@@ -99,6 +99,7 @@ function placeImages(fragment: DocumentFragment, source?: ImageSource): void {
     img.loading = "lazy";
     if (img.closest("a")) continue;
     const link = document.createElement("a");
+    link.className = "md-image";
     link.href = src;
     link.target = "_blank";
     link.rel = "noopener noreferrer";

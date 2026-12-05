@@ -124,7 +124,7 @@
             {#each group.items as session (session.id)}<SessionTree {session} name={sessionName(session)} />{/each}
           </div>
         {:else}
-          {#if screen && !client.catalogLoading && client.providers.noModel}
+          {#if screen && !client.catalogLoading && client.providers.noProvider}
             <div class="first">
               <span class="brand-mark first-mark" aria-hidden="true">π</span>
               <p class="first-title">Welcome to PiSpark</p>

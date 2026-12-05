@@ -1,8 +1,9 @@
 import { SvelteMap } from "svelte/reactivity";
 import { retryDelay, workspaceEvents } from "./live-stream";
 import { getContext, setContext } from "svelte";
-import type { Catalog, HostSettings, SessionDoc, SessionInfo } from "../../../../server/src/contract/protocol";
+import type { Catalog, FolderListing, HostSettings, SessionDoc, SessionInfo } from "../../../../server/src/contract/protocol";
 import type { ModelChoice } from "../../../../server/src/contract/provider-protocol";
+import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
 import { sessionName, sessionRoute, sessionState, type CommandUncertaintyKind } from "./session-presentation";
 import { attention } from "../../shell/attention.svelte";
 import { Session } from "./session.svelte";
@@ -32,7 +33,7 @@ export class SessionClient {
   /** Secrets by name, read when something shows them. */
   readonly secrets = new SecretsClient();
   readonly agents = new AgentClient();
-  catalog = $state<Catalog>({ home: "", recentFolders: [] });
+  catalog = $state<Catalog>({ home: "", recentFolders: [], separator: "/" });
   /** PiSpark's own settings; undefined until loaded. */
   settings = $state<HostSettings>();
   catalogLoading = $state(true);
@@ -129,7 +130,9 @@ export class SessionClient {
       this.errorKind = undefined;
       return;
     }
-    this.error = (error as Error).message;
+    // A model that can't be used says why in the server's words: no default, or which model is gone.
+    this.error =
+      error instanceof CommandFailed && error.code === "model-unavailable" && error.detail ? error.detail : (error as Error).message;
     this.errorKind = error instanceof CommandUncertainty ? error.kind : undefined;
   }
 
@@ -407,6 +410,13 @@ export class SessionClient {
     if (this.current) void this.current.reconnect();
     else if (!this.refreshTimer) void this.mount();
   }
+  /** What one folder on the host holds, by name, for completing a path as it is typed. */
+  folder(path: string, files = false): Promise<FolderListing> {
+    return this.transport.json<FolderListing>(`/api/folders?path=${encodeURIComponent(path)}${files ? "&files" : ""}`, undefined, {
+      limit: 512 * 1024,
+      timeout: 8000,
+    });
+  }
   /** New session's draft and choices, kept while the person looks elsewhere. */
   askDraft = $state("");
   /** Counts edits to the draft, so a start clears only the draft it sent, not a newer edit. */
@@ -417,12 +427,14 @@ export class SessionClient {
   }
   /** The working folder; empty until the catalog names a default. */
   askFolder = $state("");
-  /** The model as `{ provider, id }` JSON; empty for the default model. */
+  /** The model as `{ provider, id }` JSON; empty for the agent's model, or else the default. */
   askModel = $state("");
+  /** The thinking level picked for the next session; empty for the agent's, or else the model's own. */
+  askThinking = $state<ThinkingLevel | "">("");
   /** Files added to the new session's draft. They wait in the browser: the session starts on Send. */
   readonly askAttachments = new Attachments();
   /** Starts a new session with a first message, in `folder` or, without one, in its project agent's. */
-  async ask(text: string, folder: string | undefined, model?: ModelChoice, agent?: string): Promise<boolean> {
+  async ask(text: string, folder: string | undefined, model?: ModelChoice, agent?: string, thinking?: ThinkingLevel): Promise<boolean> {
     if (this.busy || !text.trim()) return false;
     const placed = this.askAttachments.placed(text);
     if (placed.length && this.askAttachments.blocked === "failed") {
@@ -439,6 +451,7 @@ export class SessionClient {
         type: "create",
         ...(folder?.trim() ? { folder: folder.trim() } : {}),
         ...(model ? { model } : {}),
+        ...(thinking ? { thinking } : {}),
         ...(agent ? { agent } : {}),
       });
       id = created.sessionId!;

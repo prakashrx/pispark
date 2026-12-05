@@ -12,26 +12,21 @@
   import SignIn from "../../sign-in/SignIn.svelte";
   import { secretName } from "../../secrets/recognise";
   import { AuthClient } from "../provider-client.svelte";
+  import { useSessions } from "../../workspace/session-client.svelte";
   import type { ProviderInfo } from "./types";
   let {
     provider,
-    defaultModel,
     busy,
-    error,
     onrefreshstatus,
     onrefreshmodels,
-    ondefault,
     ondisconnect,
     onsecret,
     ondone,
   }: {
     provider: ProviderInfo;
-    defaultModel: string;
     busy: boolean;
-    error: string;
     onrefreshstatus: () => void;
     onrefreshmodels: () => void;
-    ondefault: (id: string) => void;
     ondisconnect: () => Promise<boolean>;
     /** Choose (or with undefined, stop using) a secret for its API key. */
     onsecret: (name: string | undefined) => void;
@@ -65,7 +60,9 @@
     auth?.dispose();
     auth = undefined;
   }
-  const firstModel = $derived(provider.models.find((m) => m.available) ?? provider.models[0]);
+  const sessions = useSessions();
+  /** The person has models to choose from already. */
+  const hasModels = $derived(sessions.providers.catalog.models.length > 0);
   onDestroy(() => auth?.dispose());
   let confirming = $state(false);
 </script>
@@ -81,13 +78,20 @@
     <div class="done" role="status">
       <span class="tick" aria-hidden="true">✓</span>
       <p class="done-title">Connected to {provider.name}</p>
-      <p class="hint">{connected} · {provider.models.length} models</p>
-      <div class="done-actions">
-        <Button size="compact" variant="primary" onclick={() => (ondone ? ondone() : (connected = undefined))}>Done</Button>
-        {#if firstModel && !defaultModel}<button type="button" class="link" onclick={() => (ondefault(firstModel.id), ondone?.())}>
-            Make it the default model
-          </button>{/if}
-      </div>
+      <p class="hint">{connected}</p>
+    </div>
+    <!-- Connecting ends on choosing models: the first one ticked becomes the default when there is none. -->
+    <p class="pick-head">{hasModels ? `Add models from ${provider.name}` : "Choose the models you’ll use"}</p>
+    <ProviderModels providers={[provider]} />
+    <div class="done-actions">
+      <Button
+        size="compact"
+        variant="primary"
+        unavailable={hasModels ? undefined : "Choose at least one model"}
+        onclick={() => (ondone ? ondone() : (connected = undefined))}
+      >
+        Done
+      </Button>
     </div>
   {:else if ways.length && (!signedIn || again)}
     <SignIn
@@ -124,7 +128,8 @@
   {/if}
   <!-- Models matter once it is signed in; until then the sign-in is the whole page. -->
   {#if (signedIn && !connected) || !ways.length}
-    <ProviderModels {provider} {defaultModel} {busy} {error} onrefresh={onrefreshmodels} {ondefault} />
+    <p class="pick-head">Your models from {provider.name}</p>
+    <ProviderModels providers={[provider]} onrefresh={onrefreshmodels} />
   {/if}
   {#if provider.stored}
     <div class="danger-zone">
@@ -174,7 +179,7 @@
     align-items: center;
     text-align: center;
     gap: 0.375rem;
-    padding: 1.75rem 0 1rem;
+    padding: 1.25rem 0 0.5rem;
   }
   .tick {
     display: grid;
@@ -192,9 +197,13 @@
   }
   .done-actions {
     display: flex;
-    align-items: center;
-    gap: 1rem;
+    justify-content: flex-end;
     margin-top: 0.75rem;
+  }
+  .pick-head {
+    margin: 1rem 0 0.25rem;
+    font-size: var(--text-sm);
+    font-weight: 600;
   }
   .hint {
     font-size: var(--text-xs);

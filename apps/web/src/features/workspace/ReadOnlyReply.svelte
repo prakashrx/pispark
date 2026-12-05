@@ -5,7 +5,7 @@
    */
   import Button from "../../lib/ui/Button.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
-  import Selector from "../../lib/ui/Selector.svelte";
+  import ModelPicker from "./ModelPicker.svelte";
   import { useSession, useSessions } from "./session-client.svelte";
   import { folderName } from "./session-presentation";
 
@@ -16,7 +16,6 @@
   const provider = $derived(catalog.providers.find((p) => p.id === doc?.model?.provider));
   const signedIn = $derived(!!provider?.configured);
   const usable = $derived(signedIn && !!provider?.models.some((m) => m.id === doc?.model?.id && m.available));
-  const models = $derived(sessions.providers.modelOptions);
   const reason = $derived(
     doc?.readOnly === "agent"
       ? `its agent “${doc.agent.name}” can’t be found`
@@ -61,12 +60,7 @@
   <div class="ways">
     {#if doc?.readOnly === "model"}
       {#if provider && !signedIn}<a class="way" href="#/settings/providers">Sign in</a>{/if}
-      <Selector label="Choose a model" action options={models} searchable bind:value={choice} emptyText="No model is signed in yet">
-        {#snippet children()}<Icon name="model" class="h-3.5 w-3.5" /><span>Choose a model</span>{/snippet}
-        {#snippet footer()}<a class="text-sm font-medium text-[var(--interactive-text)] hover:underline" href="#/settings/providers">
-            Providers &amp; models
-          </a>{/snippet}
-      </Selector>
+      <ModelPicker label="Choose a model" bind:value={choice} />
     {:else if doc?.readOnly === "agent"}
       <a class="way" href="#/agents">Agents</a>
     {/if}

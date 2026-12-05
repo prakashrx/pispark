@@ -782,8 +782,8 @@ export class Session {
     reopening: boolean,
   ): Promise<AgentSession> {
     const { metadata } = this;
-    // The level chosen for this session wins over its agent's.
-    const thinkingLevel = metadata.thinking ?? setup.settings.thinking ?? "off";
+    // The level chosen for this session wins over its agent's, then the one kept with the model.
+    const thinkingLevel = metadata.thinking ?? setup.settings.thinking ?? services.modelThinking ?? "off";
     let session: AgentSession;
     try {
       ({ session } = await createAgentSession({

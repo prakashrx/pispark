@@ -1,4 +1,5 @@
 /** Safe browser projections only. Never return SDK provider/model/credential objects. */
+import type { ThinkingLevel } from "./agent-protocol.js";
 export interface ModelChoice {
   provider: string;
   id: string;
@@ -10,6 +11,13 @@ export interface CatalogModel {
   reasoning: boolean;
   contextWindow: number;
   available: boolean;
+  /** The thinking levels it takes (Pi's own list); just `off` for a model that doesn't think. */
+  thinking: ThinkingLevel[];
+}
+/** One of the person's own models: only these are offered when a model is chosen. */
+export interface YourModel extends ModelChoice {
+  /** The thinking level it starts at, when it has one of its own. */
+  thinking?: ThinkingLevel;
 }
 export interface ProviderInfo {
   id: string;
@@ -32,7 +40,10 @@ export interface ProviderInfo {
 }
 export interface ProviderCatalog {
   providers: ProviderInfo[];
+  /** Always one of `models` when there are any. */
   defaultModel: ModelChoice | null;
+  /** The person's models, in their order (stored as Pi's `enabledModels`). */
+  models: YourModel[];
   networkBlocked: boolean;
 }
 /** Where the person's browser is during a sign-in: on the PiSpark computer, or another device. */
@@ -82,6 +93,11 @@ export const providerErrorMessages: Record<string, string> = {
     "PiSpark could not read or save its private settings. Check host storage permissions; no successful save is confirmed.",
   "provider-unavailable":
     "This model or provider is unavailable. Connect its provider or ask the host owner to review configuration. The saved choice was not replaced.",
+  "no-default-model": "There's no default model yet. Choose your models in Settings › Providers & models.",
+  "default-unavailable":
+    "Your default model isn't available: its provider may be signed out, or the model is gone. Choose another model, or sign in again in Settings › Providers & models.",
+  "agent-model-unavailable":
+    "This agent's model isn't available: its provider may be signed out, or the model is gone. Choose another model, or sign in again in Settings › Providers & models.",
   "provider-busy": "Another provider operation is still running. Wait for it to finish.",
   "auth-invalid": "This sign-in prompt is no longer current or is owned by another client. Close and start again.",
   "auth-limit": "Sign-in capacity or time limit reached. Close this dialog and try again later.",

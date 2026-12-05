@@ -5,7 +5,11 @@
    * then Pi's own sign-in steps).
    */
   import { onMount } from "svelte";
-  import { modelKey } from "../provider-client.svelte";
+  import { modelKey, sameModel } from "../provider-client.svelte";
+  import ProviderModels from "./ProviderModels.svelte";
+  import { THINKING_WORDS } from "../../workspace/session-presentation";
+  import type { ThinkingLevel } from "../../../../../server/src/contract/agent-protocol";
+  import type { YourModel } from "../../../../../server/src/contract/provider-protocol";
   import Button from "../../../lib/ui/Button.svelte";
   import Card from "../../../lib/ui/Card.svelte";
   import CardRow from "../../../lib/ui/CardRow.svelte";
@@ -35,10 +39,15 @@
   const others = $derived(
     providers.filter((p) => !p.configured && !p.secret && (p.name + " " + p.id).toLowerCase().includes(query.trim().toLowerCase())),
   );
-  const defaultChoice = $derived(client.catalog.defaultModel);
-  const defaultProvider = $derived(providers.find((p) => p.id === defaultChoice?.provider));
-  const defaultModel = $derived(defaultProvider?.models.find((m) => m.id === defaultChoice?.id));
-  const modelOptions = $derived(client.modelOptions);
+  /** Choosing models from the providers set up (Your models, +). */
+  let choosing = $state(false);
+  function setThinking(model: YourModel, level: ThinkingLevel) {
+    void client.setModels(
+      client.catalog.models.map((m) =>
+        sameModel(m, model) ? { provider: m.provider, id: m.id, ...(level !== "off" ? { thinking: level } : {}) } : m,
+      ),
+    );
+  }
   const opened = $derived(providers.find((p) => p.id === open));
   const chosen = $derived(typeof adding === "string" ? providers.find((p) => p.id === adding) : undefined);
 
@@ -52,9 +61,9 @@
           ? `Set up on the host · ${available(provider)} models`
           : "Not set up";
 
-  async function setDefault(model: { provider: string; id: string } | null) {
-    if (await client.change("/default", { model }))
-      notice = model ? "Default saved. Used for new sessions; existing sessions keep their model." : "Default cleared.";
+  async function setDefault(model: { provider: string; id: string }) {
+    if (await client.change("/default", { model: { provider: model.provider, id: model.id } }))
+      notice = "Default saved. Used for new sessions; existing sessions keep their model.";
   }
   async function disconnect(provider: string) {
     const done = await client.change("/logout", { provider });
@@ -70,12 +79,9 @@
 {#snippet panel(provider: ProviderInfo)}
   <ProviderPanel
     {provider}
-    defaultModel={defaultChoice?.provider === provider.id ? defaultChoice.id : ""}
     busy={client.busy}
-    error={client.error}
     onrefreshstatus={() => void client.refresh({ check: true })}
     onrefreshmodels={() => void client.change("/refresh", { provider: provider.id })}
-    ondefault={(id) => void setDefault({ provider: provider.id, id })}
     ondisconnect={() => disconnect(provider.id)}
     onsecret={(secret) => void client.change("/secret", { provider: provider.id, secret: secret ?? null })}
     ondone={() => {
@@ -100,25 +106,59 @@
   </div>
 {/if}
 
-<Card title="Default model">
-  <CardRow label="New sessions use">
-    {#if modelOptions.length}<Selector
-        label="Default model"
-        searchable
-        options={modelOptions}
-        placeholder="Choose model"
-        bind:value={() => (defaultChoice ? modelKey(defaultChoice) : ""), (value) => void setDefault(value ? JSON.parse(value) : null)}
-      />
-    {:else}<span class="muted">Connect a provider to make models available.</span>{/if}
-  </CardRow>
-  <CardRow>
-    <p class="muted small">
-      {#if defaultChoice && !defaultModel?.available}{defaultModel?.name ?? defaultChoice.id} is unavailable; the saved choice is kept.
-      {/if}Existing sessions keep their model.
-      {#if defaultChoice}<button type="button" class="link" disabled={client.busy} onclick={() => void setDefault(null)}>
-          Clear the default
+<Card title="Your models" count={String(client.yours.length)} wide>
+  {#snippet action()}
+    {#if yours.length}<button type="button" class="icon" aria-label="Add models" title="Add models" onclick={() => (choosing = true)}>
+        <Icon name="plus" class="h-4 w-4" />
+      </button>{/if}
+  {/snippet}
+  {#each client.yours as model, index (modelKey(model))}
+    {#if model.providerName !== client.yours[index - 1]?.providerName}<p class="group">
+        {model.providerName}{#if providers.find((p) => p.id === model.provider)?.health === "expired"}<span class="expired">
+            · ! Sign in again to use these
+          </span>{/if}
+      </p>{/if}
+    <div class="model">
+      <span class="name model-name" class:muted={!model.available}>{model.name}</span>
+      {#if !model.available}<span class="expired small">! Not available</span>{/if}
+      <span class="grow"></span>
+      {#if model.levels.some((l) => l !== "off")}<Selector
+          label={`${model.name} starts thinking at`}
+          class="level"
+          options={model.levels.map((l) => ({ value: l, label: l === "off" ? "Thinking off" : `${THINKING_WORDS[l] ?? l} thinking` }))}
+          bind:value={
+            () => model.thinking ?? (model.levels.includes("off") ? "off" : model.levels[0]!),
+            (level) => void setThinking(model, level as ThinkingLevel)
+          }
+          disabled={client.busy}
+        />{/if}
+      {#if sameModel(client.catalog.defaultModel, model)}<span class="default small">Default</span>
+      {:else}<button type="button" class="make small" disabled={client.busy} onclick={() => void setDefault(model)}>
+          Make default
         </button>{/if}
-    </p>
+      <button
+        type="button"
+        class="icon"
+        aria-label={`Remove ${model.name} from your models`}
+        title="Remove from your models"
+        disabled={client.busy}
+        onclick={() => void client.setModels(client.catalog.models.filter((m) => !sameModel(m, model)))}
+      >
+        <Icon name="close" class="h-3.5 w-3.5" />
+      </button>
+    </div>
+  {:else}
+    <CardRow>
+      <div>
+        <p class="muted">{yours.length ? "None chosen yet." : "Add a provider first, then choose its models."}</p>
+        {#if yours.length}<Button class="mt-2" size="compact" variant="primary" onclick={() => (choosing = true)}>
+            Choose models
+          </Button>{/if}
+      </div>
+    </CardRow>
+  {/each}
+  <CardRow>
+    <p class="muted small">Only these appear when you choose a model. New sessions use the default; existing sessions keep theirs.</p>
   </CardRow>
 </Card>
 
@@ -155,6 +195,12 @@
 {#if opened}
   <Modal label={opened.name} title={opened.name} size="wide" onclose={() => (open = undefined)}>
     {@render panel(opened)}
+  </Modal>
+{/if}
+
+{#if choosing}
+  <Modal label="Add models" title="Add models" size="wide" onclose={() => (choosing = false)}>
+    <ProviderModels providers={yours} />
   </Modal>
 {/if}
 
@@ -261,10 +307,73 @@
     align-items: flex-end;
     gap: 0.5rem;
   }
-  .link {
-    margin-left: 0.25rem;
+  .group {
+    padding: 0.625rem 1rem 0.125rem;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  .model {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.5rem 0.25rem 1rem;
+    font-size: var(--text-sm);
+  }
+  .model + .model {
+    border-top: 1px solid var(--border);
+  }
+  .model-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .model :global(.level) {
+    --selector-weight: 400;
+    color: var(--muted-foreground);
+    font-size: var(--text-xs);
+  }
+  .default {
+    min-width: 5.5rem;
+    text-align: right;
+    font-weight: 600;
+  }
+  .make {
+    min-width: 5.5rem;
+    text-align: right;
     color: var(--interactive-text);
+  }
+  .make:hover {
     text-decoration: underline;
-    text-underline-offset: 2px;
+  }
+  /* On a phone the name has its own line; the thinking level and the default go under it. */
+  @media (max-width: 599.98px) {
+    .model {
+      flex-wrap: wrap;
+      row-gap: 0;
+      padding-block: 0.5rem;
+    }
+    .model-name {
+      flex-basis: calc(100% - 3rem);
+    }
+    .model .grow {
+      display: none;
+    }
+    .model :global(.level) {
+      margin-left: -0.5rem;
+      margin-right: auto;
+    }
+  }
+  /* "Make default" waits for the pointer, so the list reads as models, not actions. */
+  @media (hover: hover) {
+    .model .make {
+      opacity: 0;
+    }
+    .model:hover .make,
+    .model .make:focus-visible {
+      opacity: 1;
+    }
   }
 </style>

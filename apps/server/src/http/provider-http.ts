@@ -10,6 +10,7 @@ import type { ProviderSettings } from "../core/runtime/provider-settings.js";
 import { ProviderError, providerFailure } from "../core/runtime/provider-errors.js";
 import { deadline } from "../core/runtime/errors.js";
 import { validChoice } from "../core/runtime/provider-storage.js";
+import { THINKING_LEVELS } from "../contract/agent-protocol.js";
 
 /** What each request takes: exactly these keys, each of its kind and length. */
 const taking = <P extends TProperties>(properties: P) => shaped(exact(properties), () => new ProviderError("auth-invalid"));
@@ -18,6 +19,9 @@ const provider = short(128);
 const id = short(36);
 const BODIES = {
   default: taking({ model: Type.Unknown() }),
+  models: taking({
+    models: Type.Array(exact({ provider, id: short(256), thinking: Type.Optional(Type.Enum([...THINKING_LEVELS])) }), { maxItems: 64 }),
+  }),
   provider: taking({ provider }),
   secret: taking({ provider, secret: Type.Union([Type.Null(), Type.String({ pattern: "^[A-Z][A-Z0-9_]{0,63}$" })]) }),
   start: taking({ provider, method: Type.Enum(["api_key", "oauth"]) }),
@@ -65,6 +69,10 @@ export class ProviderHttp {
           const { model } = BODIES.default(input);
           if (model !== null && !validChoice(model)) throw new ProviderError("auth-invalid");
           await deadline(this.settings.setDefault(model), 15_000);
+          break;
+        }
+        case "/api/providers/models": {
+          await deadline(this.settings.setModels(BODIES.models(input).models), 15_000);
           break;
         }
         case "/api/providers/refresh":

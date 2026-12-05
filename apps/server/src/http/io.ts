@@ -86,7 +86,7 @@ export function logFailure(
 /** The fixed words of this API's paths. Anything else in a path is an id or a name, and is never logged. */
 const ROUTE_WORDS = new Set(
   (
-    "add api agents assets attachments auth callback calls cancel catalog check commands copy create default delete extension extensions file files health host items live logout mcp me oauth " +
+    "add api agents assets attachments auth callback calls cancel catalog check commands copy create default delete extension extensions file files folders health host items live logout mcp me models oauth " +
     "notes notifications observe output pair parts pending presence processes promote providers read receipts refresh remote remove resource " +
     "resources respond routines run save schedules secret secrets select sessions setting settings sign-in sign-out start state stop subscribe test unsubscribe use views write"
   ).split(" "),

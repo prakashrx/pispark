@@ -1,104 +1,176 @@
 <script lang="ts">
-  import Radio from "../../../lib/ui/Radio.svelte";
+  /**
+   * Choose your models: a provider's catalogue with a tick per model. What is ticked is all the
+   * model pickers ever offer. With no default yet, the first one ticked becomes it; "Make default"
+   * moves it. Shown when a provider is connected, in its dialog, and from Your models (+).
+   */
   import Input from "../../../lib/ui/Input.svelte";
   import Button from "../../../lib/ui/Button.svelte";
+  import { sameModel } from "../provider-client.svelte";
+  import { useSessions } from "../../workspace/session-client.svelte";
+  import { tokensShort } from "../../workspace/session-presentation";
   import type { ProviderInfo } from "./types";
   let {
-    provider,
-    defaultModel,
-    ondefault,
-    busy = false,
-    error = "",
+    providers,
     onrefresh,
   }: {
-    provider: ProviderInfo;
-    defaultModel: string;
-    ondefault: (id: string) => void;
-    busy?: boolean;
-    error?: string;
-    onrefresh: () => void;
+    /** One provider, or several (each under its name). */
+    providers: ProviderInfo[];
+    /** Refreshes one provider's catalogue (shown only for one provider). */
+    onrefresh?: () => void;
   } = $props();
+  const client = useSessions().providers;
   let query = $state("");
-  const visible = $derived(
-    provider.models.filter((model) => (model.name + " " + model.id).toLowerCase().includes(query.trim().toLowerCase())),
+  const total = $derived(providers.reduce((sum, p) => sum + p.models.length, 0));
+  const groups = $derived(
+    providers.map((p) => ({
+      provider: p,
+      models: p.models.filter((m) => (m.name + " " + m.id).toLowerCase().includes(query.trim().toLowerCase())),
+    })),
   );
+  const mine = (provider: string, id: string) => client.catalog.models.some((m) => sameModel(m, { provider, id }));
+  const isDefault = (provider: string, id: string) => sameModel(client.catalog.defaultModel, { provider, id });
+  function toggle(provider: string, id: string) {
+    const next = mine(provider, id)
+      ? client.catalog.models.filter((m) => !sameModel(m, { provider, id }))
+      : [...client.catalog.models, { provider, id }];
+    void client.setModels(next);
+  }
 </script>
 
-<section class="space-y-3" aria-label={`Models for ${provider.name}`}>
-  <div class="flex items-center justify-between gap-3 flex-wrap">
-    <div>
-      <h4 class="text-sm font-semibold">Models</h4>
-      <p class="text-[0.8125rem] text-muted-foreground mt-0.5">
-        Pick a default for new sessions. Availability isn’t proof of account access.
-      </p>
-    </div>
-    <Button size="compact" unavailable={busy ? "Provider operation pending" : undefined} onclick={onrefresh}>Refresh catalog</Button>
+<section class="pick" aria-label="Choose your models">
+  {#if total > 8}<Input label="Search models" placeholder={`Search ${total} models…`} bind:value={query} />{/if}
+  {#if client.error}<p class="inline-note" data-tone="danger" role="alert">{client.error}</p>{/if}
+  <div class="list">
+    {#each groups as group (group.provider.id)}
+      {#if providers.length > 1 && group.models.length}<p class="group">{group.provider.name}</p>{/if}
+      {#each group.models as model (model.id)}
+        {@const on = mine(group.provider.id, model.id)}
+        <div class="line" class:off={!model.available}>
+          <label class="tick">
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={client.busy || (!model.available && !on)}
+              onchange={() => toggle(group.provider.id, model.id)}
+            />
+            <span class="name">{model.name}</span>
+            <span class="meta">
+              {[
+                model.contextWindow ? tokensShort(model.contextWindow) : "",
+                model.reasoning ? "thinks" : "",
+                model.available ? "" : "not available",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </label>
+          {#if isDefault(group.provider.id, model.id)}<span class="default">Default</span>
+          {:else if on}<button
+              type="button"
+              class="make"
+              disabled={client.busy}
+              onclick={() => void client.change("/default", { model: { provider: group.provider.id, id: model.id } })}
+            >
+              Make default
+            </button>{/if}
+        </div>
+      {/each}
+    {/each}
+    {#if !groups.some((g) => g.models.length)}<p class="empty">
+        {total ? "No model matches." : "No models supplied. Refreshing the catalogue may add some."}
+      </p>{/if}
   </div>
-  {#if provider.models.length > 6}<Input
-      label="Search models"
-      placeholder={`Search ${provider.models.length} models…`}
-      bind:value={query}
-    />{/if}
-  {#if error}<p class="inline-note" data-tone="danger" role="alert">{error}</p>{/if}
-  <fieldset class="model-list">
-    <legend class="sr-only">Default model for new sessions</legend>
-    {#each visible as model}
-      <Radio
-        label={model.name}
-        name={`default-model-${provider.id}`}
-        value={model.id}
-        disabled={busy || !model.available}
-        checked={defaultModel === model.id}
-        onchange={() => ondefault(model.id)}
-      >
-        <span class="block text-xs text-subtle break-all mt-0.5 font-mono">{model.id}</span>
-        <span class="flex flex-wrap gap-1.5 mt-1.5">
-          {#if defaultModel === model.id}<span class="chip" data-tone="accent">Default</span>{/if}
-          <span class="chip" data-tone={model.available ? "success" : undefined}>{model.available ? "Available" : "Unavailable"}</span>
-          <span class="chip">{Math.round(model.contextWindow / 1000)}k context</span>
-          {#if model.reasoning}<span class="chip">Reasoning</span>{/if}
-          {#if model.input.includes("image")}<span class="chip">Image input</span>{/if}
-        </span>
-      </Radio>
-    {:else}<p class="p-4 text-sm text-muted-foreground">
-        {provider.models.length
-          ? "No matching models. Try a different search."
-          : "No models supplied. An authorized native catalog refresh may add models."}
-      </p>{/each}
-  </fieldset>
-  <p class="text-xs text-subtle" role="status">
-    {visible.length} of {provider.models.length} models · Existing sessions keep their model.
-  </p>
+  <div class="foot">
+    <p class="hint">Only the models you tick appear when you choose one.</p>
+    {#if onrefresh}<Button size="compact" variant="ghost" unavailable={client.busy ? "Working…" : undefined} onclick={onrefresh}>
+        Refresh catalogue
+      </Button>{/if}
+  </div>
 </section>
 
 <style>
-  .model-list {
-    max-height: 24rem;
+  .pick {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .list {
+    max-height: min(26rem, 55dvh);
     overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--background);
   }
-  .model-list > :global(:not(legend) + *) {
-    border-top: 1px solid var(--border);
-  }
-  .model-list :global(.ui-radio:has(input:checked)) {
-    background: var(--interactive-muted);
-  }
-  .chip {
-    font-size: 0.6875rem;
+  .group {
+    padding: 0.75rem 0 0.25rem;
+    font-size: var(--text-xs);
     font-weight: 500;
-    padding: 0.05rem 0.5rem;
-    border-radius: var(--radius-full);
-    background: var(--muted);
     color: var(--muted-foreground);
   }
-  .chip[data-tone="accent"] {
-    background: var(--interactive);
-    color: var(--interactive-foreground);
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    border-bottom: 1px solid var(--border);
   }
-  .chip[data-tone="success"] {
-    background: var(--success-muted);
-    color: var(--success-foreground);
+  .line.off .name {
+    color: var(--muted-foreground);
+  }
+  .tick {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    cursor: pointer;
+    font-size: var(--text-sm);
+  }
+  .tick input {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    accent-color: var(--interactive);
+  }
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta {
+    margin-left: auto;
+    flex: none;
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
+  }
+  .default,
+  .make {
+    flex: none;
+    min-width: 5.75rem;
+    text-align: right;
+    font-size: var(--text-xs);
+  }
+  .default {
+    font-weight: 600;
+  }
+  .make {
+    color: var(--interactive-text);
+  }
+  .make:hover {
+    text-decoration: underline;
+  }
+  .empty {
+    padding: 1rem 0;
+    font-size: var(--text-sm);
+    color: var(--muted-foreground);
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .hint {
+    flex: 1;
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
   }
 </style>

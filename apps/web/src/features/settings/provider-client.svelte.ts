@@ -1,4 +1,5 @@
-import type { ProviderCatalog, ModelChoice, AuthView } from "../../../../server/src/contract/provider-protocol";
+import type { ProviderCatalog, ModelChoice, AuthView, YourModel } from "../../../../server/src/contract/provider-protocol";
+import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
 import { providerErrorMessages } from "../../../../server/src/contract/provider-protocol";
 import { RequestFailed, ResponseTooLarge, requestJson } from "../workspace/transport";
 export async function providerRequest<T>(path: string, value?: unknown, token?: string, signal?: AbortSignal): Promise<T> {
@@ -28,13 +29,50 @@ export async function providerRequest<T>(path: string, value?: unknown, token?: 
 }
 /** How a model selector knows a model: one string for its provider and id. */
 export const modelKey = (model: { provider: string; id: string }) => JSON.stringify({ provider: model.provider, id: model.id });
+export const sameModel = (a: ModelChoice | null | undefined, b: ModelChoice | null | undefined) =>
+  !!a && !!b && a.provider === b.provider && a.id === b.id;
+
+/** One of the person's models as a picker shows it. */
+export interface PickableModel extends ModelChoice {
+  name: string;
+  providerName: string;
+  /** It can run now (signed in, still offered). */
+  available: boolean;
+  /** The thinking levels it takes; just `off` when it doesn't think. */
+  levels: ThinkingLevel[];
+  /** The level it starts at, when the person keeps one with it. */
+  thinking?: ThinkingLevel;
+}
 
 export class ProviderClient {
   catalog = $state<ProviderCatalog>({
     providers: [],
     defaultModel: null,
+    models: [],
     networkBlocked: false,
   });
+  /** A model of the catalogue as a picker shows it; one the catalogue doesn't list shows by its id. */
+  pickable(choice: ModelChoice & { thinking?: ThinkingLevel }): PickableModel {
+    const provider = this.catalog.providers.find((p) => p.id === choice.provider);
+    const model = provider?.models.find((m) => m.id === choice.id);
+    return {
+      provider: choice.provider,
+      id: choice.id,
+      name: model?.name ?? choice.id,
+      providerName: provider?.name ?? choice.provider,
+      available: !!model?.available,
+      levels: model?.thinking ?? ["off"],
+      ...(choice.thinking ? { thinking: choice.thinking } : {}),
+    };
+  }
+  /** The person's own models, each provider's together (providers in the order first chosen): all a model picker offers. */
+  readonly yours = $derived.by(() => {
+    const models = (this.catalog.models ?? []).map((m: YourModel) => this.pickable(m));
+    const order = [...new Set(models.map((m) => m.provider))];
+    return models.sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
+  });
+  /** The default model, as a picker shows it. */
+  readonly defaultPick = $derived(this.catalog.defaultModel ? this.pickable(this.catalog.defaultModel) : undefined);
   /** Every model that can be chosen now, named the way every selector names it. */
   readonly available = $derived(
     this.catalog.providers.flatMap((p) =>
@@ -44,9 +82,13 @@ export class ProviderClient {
   /** `available` as a selector's options, valued by `modelKey`. */
   readonly modelOptions = $derived(this.available.map((model) => ({ value: modelKey(model), label: model.label })));
   loading = $state(false);
-  /** Nothing to start a session with yet: no default and no available model (a truthful first run). */
-  get noModel(): boolean {
+  /** No provider gives a model yet: the first run starts by connecting one. */
+  get noProvider(): boolean {
     return !this.loading && !this.catalog.defaultModel && !this.catalog.providers.some((p) => p.models.some((m) => m.available));
+  }
+  /** Nothing to start a session with: no default model (a provider may be there, with no model chosen). */
+  get noModel(): boolean {
+    return !this.loading && !this.catalog.defaultModel;
   }
   error = $state("");
   busy = $state(false);
@@ -80,9 +122,15 @@ export class ProviderClient {
       if (generation === this.generation) this.loading = false;
     }
   }
+  /** Sets the person's models; the server keeps the default one of them. */
+  setModels(models: YourModel[]) {
+    return this.change("/models", {
+      models: models.map((m) => ({ provider: m.provider, id: m.id, ...(m.thinking ? { thinking: m.thinking } : {}) })),
+    });
+  }
   async change(
-    path: "/default" | "/logout" | "/refresh" | "/secret",
-    value: { model: ModelChoice | null } | { provider: string } | { provider: string; secret: string | null },
+    path: "/default" | "/logout" | "/refresh" | "/secret" | "/models",
+    value: { model: ModelChoice | null } | { provider: string } | { provider: string; secret: string | null } | { models: YourModel[] },
   ) {
     if (this.busy) return false;
     this.busy = true;
