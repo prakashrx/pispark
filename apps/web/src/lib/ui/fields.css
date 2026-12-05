@@ -8,6 +8,8 @@
   --field-border: var(--input);
   --field-focus: color-mix(in srgb, var(--interactive) 55%, var(--border));
   --field-halo: 0 0 0 3px color-mix(in srgb, var(--interactive) 14%, transparent);
+  /* The highlighted row of a list you move through with the arrow keys: clear in light and dark. */
+  --row-active: color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea):focus-visible {
   outline: none;

@@ -426,7 +426,7 @@
     cursor: pointer;
   }
   .slash li.active {
-    background: var(--accent);
+    background: var(--row-active);
   }
   .slash-name {
     font-family: var(--font-mono);

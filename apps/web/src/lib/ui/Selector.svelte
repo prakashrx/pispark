@@ -232,8 +232,8 @@
               aria-selected={value === option.value}
               tabindex="-1"
               disabled={option.disabled}
-              class="block w-full rounded-lg px-2.5 py-2 text-left [overflow-wrap:anywhere] hover:bg-[var(--muted)] aria-selected:font-medium aria-selected:text-[var(--interactive-text)] disabled:opacity-50"
-              class:bg-[var(--muted)]={index === active}
+              class="block w-full rounded-lg px-2.5 py-2 text-left [overflow-wrap:anywhere] hover:bg-[var(--row-active)] aria-selected:font-medium aria-selected:text-[var(--interactive-text)] disabled:opacity-50"
+              class:bg-[var(--row-active)]={index === active}
               onclick={() => choose(option)}
             >
               {#if option.detail}<span class="flex items-baseline gap-2">

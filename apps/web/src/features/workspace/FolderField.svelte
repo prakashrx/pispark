@@ -308,7 +308,7 @@
     text-align: left;
   }
   .row.active {
-    background: var(--muted);
+    background: var(--row-active);
   }
   .path {
     flex: 1;
