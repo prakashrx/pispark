@@ -5,6 +5,7 @@ import { sessionTitle } from "../../contract/session-title.js";
 import { toolOf, verbs, type Verb, type VerbName } from "../../contract/verbs.js";
 import { registerExtensionTool } from "../runtime/extension-tool.js";
 import { registerForwardTool } from "../runtime/forward-tool.js";
+import { guardUnattendedSwitches } from "../runtime/switch-guard.js";
 import { TITLE_TOOL } from "../runtime/session-title.js";
 
 /** "2026-11-13 14:30 (UTC+01:00)": the server's local time, for the agent to schedule by. */
@@ -24,6 +25,8 @@ function localNow(now = new Date()): string {
 export default function pispark(pi: ExtensionAPI): void {
   registerExtensionTool(pi);
   registerForwardTool(pi);
+  // PiSpark's data folder is two above the session's own folder (`<home>/sessions/<id>`).
+  guardUnattendedSwitches(pi, (ctx) => dirname(dirname(ctx.sessionManager.getSessionDir())));
   pi.registerTool({
     name: TITLE_TOOL,
     label: "Set session title",

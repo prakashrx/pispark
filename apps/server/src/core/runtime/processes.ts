@@ -1,3 +1,4 @@
+import { commandEnv } from "./command-env.js";
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -225,7 +226,7 @@ export class Processes {
     const stdin = commandTransport === "stdin";
     const child = spawn(shell, stdin ? args : [...args, command], {
       cwd: input.folder,
-      env: { ...process.env, ...this.host.env?.(sessionId) },
+      env: commandEnv(process.env, this.host.env?.(sessionId)),
       windowsHide: true,
       // Its own process group off Windows, so Stop ends everything it started.
       detached: process.platform !== "win32",

@@ -9,6 +9,7 @@ import { providerErrorMessages } from "../src/contract/provider-protocol.js";
 import { test } from "node:test";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { RuntimeError } from "../src/core/runtime/errors.js";
@@ -778,8 +779,44 @@ test("an agent's environment reaches its shell commands, nearest layer first; a 
     const session = await f.runtime.create({ folder: f.folder, agent: "dev" });
     await f.runtime.start(session.id, 'tool:bash:{"command":"echo ENV=$GREETING/$KEEP"}').completion;
     assert.match(sessionText(f.runtime, session.id), /ENV=from-dev\/kept/);
+    // PiSpark's own port and address never reach a command, so a project's server doesn't take PiSpark's port.
+    const saved = { PORT: process.env.PORT, HOST: process.env.HOST };
+    process.env.PORT = "3999";
+    process.env.HOST = "127.0.0.1";
+    try {
+      await f.runtime.start(session.id, 'tool:bash:{"command":"echo PORTIS=[$PORT][$HOST]"}').completion;
+      assert.match(sessionText(f.runtime, session.id), /PORTIS=\[\]\[\]/);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
     assert.throws(() => validateDefinition({ name: "X", env: { TOKEN: "${GITHUB_TOKEN}" } }), /invalid-definition/);
     assert.throws(() => validateDefinition({ name: "X", env: { "bad name": "x" } }), /invalid-definition/);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("an agent can't turn on its own routine or hold by writing a definition; other changes to it go through", async () => {
+  const f = await fixture();
+  try {
+    await f.agent("daily", {
+      name: "Daily",
+      on: ["tool:write", "tool:edit"],
+      routines: [{ id: "pick", name: "Pick", cron: "0 8 * * *", prompt: "/pick" }],
+    });
+    const file = join(f.home, "agents", "daily", "agent.json");
+    const before = await readFile(file, "utf8");
+    const session = await f.runtime.create({ folder: f.folder, agent: "daily" });
+    const definition = JSON.parse(before) as Record<string, unknown>;
+    const write = (content: object) => `tool:write:${JSON.stringify({ path: file, content: JSON.stringify(content, null, 2) })}`;
+    await f.runtime.start(session.id, write({ ...definition, on: [...((definition.on as string[]) ?? []), "routine:pick"] })).completion;
+    assert.match(sessionText(f.runtime, session.id), /routine:pick would let it work on its own/);
+    assert.equal(await readFile(file, "utf8"), before, "the definition is unchanged");
+    await f.runtime.start(session.id, write({ ...definition, description: "Picks one each day." })).completion;
+    assert.match(await readFile(file, "utf8"), /Picks one each day/);
   } finally {
     await f.cleanup();
   }

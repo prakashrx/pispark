@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type FSWatcher, mkdirSync, watch } from "node:fs";
+import { relative, resolve } from "node:path";
 import { Type } from "typebox";
 import { allow, look, places, routine, unpublished, type Places } from "./app.js";
 import { remember, settle, undo, undoable } from "./undo.js";
@@ -34,8 +35,8 @@ interface Api {
   app(agent: string): Promise<Standing>;
   startSession(fields: { brief: string; title?: string; agent?: string; folder?: string; collect?: boolean }): Promise<Answer>;
   wait(fields: { ids?: string[]; seconds?: number }, signal?: AbortSignal): Promise<Answer>;
-  /** Where this PiSpark reaches itself, on its own computer. */
-  place: { address: string };
+  /** Where this PiSpark reaches itself, on its own computer, and its data folder. */
+  place: { address: string; home: string };
 }
 
 const said = (text: string) => ({ content: [{ type: "text" as const, text }], details: undefined });
@@ -229,6 +230,21 @@ export default function appBuilder(pi: ExtensionAPI) {
     },
   };
 
+  // Outside an app's folder there is no app to build: writing one into the data folder from here makes an app
+  // without its own conversation, preview or checks. The person starts one from Home.
+  pi.on("tool_call", (event, ctx) => {
+    const path = (event.input as { path?: unknown }).path;
+    const home = host?.place.home;
+    if (at || !home || (event.toolName !== "write" && event.toolName !== "edit") || typeof path !== "string") return undefined;
+    const rel = relative(resolve(home), resolve(ctx.cwd, path.replace(/^@/, "")));
+    if (rel.startsWith("..") || !/^(agents|apps)([\\/]|$)/.test(rel)) return undefined;
+    return {
+      block: true,
+      reason:
+        "Not saved. An app is built in its own conversation, which Home opens: New app (or Change on an app's icon). Tell the person to start it there, with what they asked for.",
+    };
+  });
+
   pi.on("session_start", (_event, ctx) => {
     closed = false;
     at = places(ctx.cwd);
@@ -384,7 +400,7 @@ export default function appBuilder(pi: ExtensionAPI) {
         ]
       : [
           "## No app here",
-          "Your working folder is not an app's folder, so there is nothing to preview from this session. An app is built from Home: New app, or Change on an app's icon. Say so if the person asks for an app here.",
+          "Your working folder is not an app's folder, so there is nothing to preview from this session. An app is built from Home: New app, or Change on an app's icon. If the person asks for an app here, don't build it: tell them to start it from Home with what they want, and help shape the idea meanwhile.",
         ];
     return { systemPrompt: `${event.systemPrompt}\n\n${lines.join("\n")}` };
   });

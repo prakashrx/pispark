@@ -214,16 +214,62 @@ export default function memory(pi: ExtensionAPI) {
 
   pi.on("agent_settled", (event, ctx) => {
     const said = run.said;
-    if (event.aborted || child || !said || said.trim().length < 16 || !ctx.model) return;
+    const kept = run.kept;
+    if (event.aborted || child || !ctx.model) return;
     void (async () => {
       try {
         const s = await scopeFor(ctx);
-        await capture(ctx, s, said);
+        if (said && said.trim().length >= 16) await capture(ctx, s, said);
+        // What the run changed in this place is put in order: a newer line wins over the line it makes untrue.
+        if (kept) await tidy(ctx, s);
       } catch {
         // Nothing here may disturb the session; the agent's own saving still stands.
       }
     })();
   });
+}
+
+const TIDY = `You keep a project's memory true. You get its notes (how the project is now) and its task list. Fix only what is no longer true: when a newer line says something that makes an older one wrong (a count, a state, "not committed" after it was committed, an open task that a done line closes), correct or remove the older one. Merge lines that say the same thing. Never drop a fact that nothing contradicts, never invent one, keep the wording otherwise, and keep the task list's shape: "## Open" then "## Done lately", one line per item starting with "- ".
+
+Reply with JSON only: {"notes": "…", "tasks": "…"} with each file's full new text, or {} when nothing needs fixing.`;
+
+/** Puts a place's notes and tasks in order after a run changed them, on the session's model; kept only when each file still passes its checks. */
+async function tidy(ctx: ExtensionContext, scope: Scope): Promise<void> {
+  const all = files(scope);
+  const notes = all.find((f) => f.key === "notes")!;
+  const tasks = all.find((f) => f.key === "tasks")!;
+  const before = { notes: (await readText(notes.path)) ?? "", tasks: (await readText(tasks.path)) ?? "" };
+  if (!before.notes.trim() && !before.tasks.trim()) return;
+  const response = await ctx.modelRegistry.complete(ctx.model!, {
+    systemPrompt: TIDY,
+    messages: [
+      {
+        role: "user",
+        content: [{ type: "text", text: `notes.md:\n${before.notes}\n\ntasks.md:\n${before.tasks}` }],
+        timestamp: Date.now(),
+      },
+    ],
+  });
+  const text = response.content
+    .filter((c): c is { type: "text"; text: string } => c.type === "text")
+    .map((c) => c.text)
+    .join("");
+  const found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { notes?: unknown; tasks?: unknown };
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  for (const [file, kind, next] of [
+    [notes, "notes", found.notes],
+    [tasks, "tasks", found.tasks],
+  ] as const) {
+    if (typeof next !== "string" || !next.trim()) continue;
+    const old = kind === "notes" ? before.notes : before.tasks;
+    const fresh = `${next.trimEnd()}\n`;
+    if (fresh === old || check(kind, file.cap, fresh)) continue;
+    // A tidy that would shrink a file by more than half is more likely a loss than a fix.
+    if (fresh.length < old.length / 2) continue;
+    await keep(scope, file.path, old || undefined);
+    await mkdir(scope.placeDir, { recursive: true });
+    await writeFile(file.path, fresh);
+  }
 }
 
 const CAPTURE = `You keep a person's lasting instructions for their AI agents. You get what memory already holds and one new message from the person. Find only what should hold beyond the task at hand: a rule ("never push without asking"), a preference or taste ("quiet UI, small buttons"), a way of working ("small commits, plain English messages"), or a correction of how the agent works. Ignore requests for this task, questions, and facts about progress.
