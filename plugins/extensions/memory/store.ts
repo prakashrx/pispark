@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -29,12 +29,31 @@ export const DONE_LINES = 10;
 export const TASK_SECTIONS = ["Open", "Done lately"] as const;
 export const EMPTY_TASKS = "## Open\n\n## Done lately\n";
 
+/** The folder's real path: one spelling for one folder (Windows short names, links). */
+function real(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+/** The real path of a path that may not exist yet: its nearest existing folder's, plus the rest. */
+export function realish(path: string): string {
+  const parts: string[] = [];
+  let dir = resolve(path);
+  while (!existsSync(dir) && dirname(dir) !== dir) {
+    parts.unshift(basename(dir));
+    dir = dirname(dir);
+  }
+  return join(real(dir), ...parts);
+}
+
 /**
  * The place a folder belongs to: the repository it is in, with every worktree of it counting as
  * the same place, or the folder itself outside a repository (as PiSpark's session search says).
  */
 export function placeOf(folder: string): string {
-  const start = resolve(folder);
+  const start = real(resolve(folder));
   for (let dir = start; ; dir = dirname(dir)) {
     const git = join(dir, ".git");
     if (existsSync(git)) return repositoryOf(dir, git) ?? dir;
@@ -76,7 +95,7 @@ export interface Scope {
 }
 
 export function scopeOf(home: string, agent: string, cwd: string): Scope {
-  const root = join(home, "memory");
+  const root = realish(join(home, "memory"));
   const place = placeOf(cwd);
   return { root, agent, place, placeDir: join(root, "places", placeName(place)) };
 }
@@ -111,7 +130,7 @@ export function kindOf(
   scope: Scope,
   file: string,
 ): { kind: "you" | "agent" | "notes" | "tasks" | "detail"; cap: number } | { refused: string } | undefined {
-  const rel = relative(scope.root, resolve(file));
+  const rel = relative(scope.root, realish(file));
   if (rel.startsWith("..") || isAbsolute(rel)) return undefined;
   const parts = rel.split(sep);
   const own = relative(scope.root, scope.placeDir).split(sep);

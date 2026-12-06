@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { UUID } from "../../contract/ids.js";
 import type { Answer } from "../../contract/verbs.js";
@@ -16,12 +16,21 @@ export function sessionRef(value: string): string | undefined {
   return id && UUID.test(id) ? id : undefined;
 }
 
+/** The folder's real path: one spelling for one folder (Windows short names, links). */
+function real(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
 /**
  * The place a folder belongs to: the repository it is in, with every worktree of it counting as
  * the same place, or the folder itself outside a repository. Compared case-insensitively on Windows.
  */
 export function placeOf(folder: string): string {
-  const start = resolve(folder);
+  const start = real(resolve(folder));
   for (let dir = start; ; dir = dirname(dir)) {
     const git = join(dir, ".git");
     if (existsSync(git)) return key(repositoryOf(dir, git) ?? dir);
