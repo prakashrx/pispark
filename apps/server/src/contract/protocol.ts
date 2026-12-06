@@ -364,6 +364,11 @@ export interface HostSettings {
    * is recorded as missed; wakes whose every message matters wait for the pause to end.
    */
   unattendedPaused: boolean;
+  /**
+   * The person's name for this PiSpark ("Hydrogen"), for telling servers apart: in the pairing link and
+   * to a host. Absent: the computer's own name (`HostStatus.name` says which is in use).
+   */
+  name?: string;
 }
 /**
  * `GET /api/apps/<agent>/data`: where an app keeps its data, on the computer that runs PiSpark. An

@@ -1,5 +1,8 @@
 import type { RuntimeErrorCode, SessionInfo } from "../../../../server/src/contract/protocol";
-import { validSessionTitle } from "../../../../server/src/contract/session-title";
+import { sessionState, STATE_WORDS, type SessionState } from "../../../../server/src/contract/attention";
+// A session's state, name and source are the contract's (`contract/attention.ts`): the web's Now and
+// `GET /api/now` read them alike.
+export { goesByApp, sessionName, sessionState, sourceOf, STATE_WORDS, type SessionState } from "../../../../server/src/contract/attention";
 import type { Route } from "../../routes";
 
 export type CommandUncertaintyKind = "acceptance-unknown" | "settlement-unknown";
@@ -79,42 +82,8 @@ export function dateGroups<T extends { lastActivity: string }>(sessions: T[], no
  */
 export const sessionRoute = (session: Pick<SessionInfo, "id" | "app" | "agent">): Route =>
   session.app && session.agent ? { name: "app", id: session.agent.id } : { name: "session", id: session.id };
-export const goesByApp = (session: SessionInfo): boolean => !!session.agent?.home && !validSessionTitle(session.title);
-export function sessionName(session?: SessionInfo): string {
-  if (!session) return "This session";
-  if (validSessionTitle(session.title)) return session.title;
-  if (goesByApp(session)) return session.agent.name;
-  if (session.hasHistory === false) return "New session";
-  return "Untitled session";
-}
 
-/** A session's state, one of the shared status marks (design language §3.1); "" when idle. */
-export type SessionState = "needs-you" | "failed" | "interrupted" | "working" | "queued" | "opening" | "stopping" | "";
-/** The words for each state, the same everywhere: list, header, details, notifications. */
-export const STATE_WORDS: Record<Exclude<SessionState, "">, string> = {
-  "needs-you": "Needs you",
-  failed: "Failed",
-  interrupted: "Interrupted",
-  working: "Working",
-  queued: "Queued",
-  opening: "Opening",
-  stopping: "Stopping",
-};
 type StateFields = Pick<SessionInfo, "status" | "interrupted" | "waiting" | "queued" | "raised">;
-export function sessionState(session?: StateFields): SessionState {
-  const status = session?.status;
-  // It needs you when an extension's question waits, or when it raised something with you. A
-  // question is not always asked during a run: an extension's own code asks one too (an app's does).
-  if (session?.waiting || session?.raised) return "needs-you";
-  if (session?.queued || status === "queued") return "queued";
-  if (status === "cancelling" || status === "stopping") return "stopping";
-  if (status === "running") return "working";
-  if (status === "starting") return "opening";
-  if (status === "error") return "failed";
-  // PiSpark stopped in the middle of a run (a restart): nothing failed, and Continue picks it up.
-  if (session?.interrupted) return "interrupted";
-  return "";
-}
 /**
  * A session's mark speaks for the sessions it started, which have no rows of their own: it needs
  * you when one of them does, and it is working while any of them still has its ask open.

@@ -60,6 +60,7 @@ const sessions = new SessionHttp(
     paths.root,
     () => runtime.runningWork(),
     () => runtime.address,
+    () => runtime.serverName(),
   ),
   remote,
 );

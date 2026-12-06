@@ -42,6 +42,8 @@ export interface HostStatus {
   /** Run by the launcher. Not managed: no updates here. */
   managed: boolean;
   version: string;
+  /** What this PiSpark is called: the person's name for it (Settings), or the computer's. */
+  name: string;
   address: string;
   /**
    * Where the server reaches itself (`http://127.0.0.1:<port>`): what agents and extensions on it use.

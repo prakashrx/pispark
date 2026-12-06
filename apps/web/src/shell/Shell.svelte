@@ -20,6 +20,7 @@
   import { deviceNotifications, followPresence } from "../features/notifications/notifications.svelte";
   import ToastHost from "./ToastHost.svelte";
   import OpenPort from "../features/remote/OpenPort.svelte";
+  import { hostBridge } from "../features/host/host-bridge.svelte";
   import { layout } from "./layout.svelte";
   import { router } from "./router.svelte";
 
@@ -117,6 +118,8 @@
     void deviceNotifications.load();
     return followPresence();
   });
+  // A native shell hosting this page (the phone app) hears this server's name, Now and where you are.
+  onMount(() => hostBridge.follow(sessions, () => sessions.host.status?.version));
 
   const title = $derived(
     route.name === "session" && sessions.current?.info
