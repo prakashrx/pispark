@@ -22,14 +22,17 @@ fresh("a session that starts needing you while you are elsewhere gets a nudge; O
   await form.getByLabel("Prompt").fill("ui-confirm");
   await page.getByRole("dialog", { name: "Add a schedule" }).getByRole("button", { name: "Save" }).click();
 
-  // Elsewhere, on Background, run it: the session starts waiting for an answer.
-  await page.goto("/#/settings/background");
+  // Elsewhere, from Now's Schedules, run it: the session starts waiting for an answer.
+  await page.goto("/#/settings/appearance");
+  await page.locator('[data-purpose="now-toggle"]').click();
+  await page.getByRole("button", { name: /^Schedules/ }).click();
   await page
-    .getByRole("region", { name: "On a schedule" })
+    .getByRole("dialog", { name: "Schedules" })
     .getByRole("button", { name: /^Every day at 9:00 am/ })
     .click();
-  const schedule = page.getByRole("dialog", { name: "Schedule" });
+  const schedule = page.getByRole("dialog", { name: "Schedule", exact: true });
   await schedule.getByRole("button", { name: "Run now" }).click();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
 
   const nudge = page.getByRole("group", { name: "asks later needs you" });

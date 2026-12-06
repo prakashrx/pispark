@@ -4,7 +4,6 @@
    * that went wrong, and the newest lines of its log (what its code wrote and what failed in it).
    * Read from the session list and the app's log; nothing has to run to show it.
    */
-  import CardRow from "../../lib/ui/CardRow.svelte";
   import Disclosure from "../../lib/ui/Disclosure.svelte";
   import type { LogEntry } from "../../../../server/src/contract/log";
   import type { SessionInfo } from "../../../../server/src/contract/protocol";
@@ -54,15 +53,13 @@
   const levelWord = { info: "Note", warn: "Warning", error: "Error" } as const;
 </script>
 
-<CardRow>
-  <div class="health">
-    <p class="state"><span class="dot" data-on={running ? "" : undefined} aria-hidden="true"></span>{standing}</p>
-    {#if own?.problem}<p class="why">{own.problem}</p>{/if}
-    {#if failure}
-      <p class="failure"><strong>Last error</strong> · {time(failure.at)}<span class="text">{failure.text}</span></p>
-    {/if}
-  </div>
-</CardRow>
+<div class="health">
+  <p class="state"><span class="dot" data-on={running ? "" : undefined} aria-hidden="true"></span>{standing}</p>
+  {#if own?.problem}<p class="why">{own.problem}</p>{/if}
+  {#if failure}
+    <p class="failure"><strong>Last error</strong> · {time(failure.at)}<span class="text">{failure.text}</span></p>
+  {/if}
+</div>
 {#if entries?.length}
   <div class="log">
     <Disclosure variant="plain" title="Recent log">
@@ -80,6 +77,7 @@
 
 <style>
   .health {
+    padding: 0.25rem 0;
     display: flex;
     flex-direction: column;
     gap: 0.375rem;
@@ -114,7 +112,7 @@
     overflow-wrap: anywhere;
   }
   .log {
-    padding: 0.25rem 1rem 0.75rem;
+    padding: 0.25rem 0 0.5rem;
   }
   .lines {
     display: flex;

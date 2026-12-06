@@ -207,29 +207,32 @@ fresh(
     await expect(page.getByRole("heading", { level: 1, name: "App info" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Feed app", exact: true })).toBeVisible();
     const card = (name: string) => page.getByRole("region", { name, exact: true });
-    await expect(card("Under the hood")).toContainText("Its session is made when the app is first opened.");
-    await expect(card("Data")).toContainText("Nothing in its folder yet");
-    await expect(card("Data")).toContainText(/apps[\\/]feed-app/);
+    await expect(card("About")).toContainText("Its session is made when the app is first opened.");
+    await expect(card("About")).toContainText("Nothing in its folder yet");
+    await expect(card("About")).toContainText(/apps[\\/]feed-app/);
     expect(await own(page, "feed-app")).toHaveLength(0);
-    // Its routine, with its switch: off until switched on.
-    const routine = card("On its own").getByRole("switch", { name: "Run Morning brief" });
+    // Its routine, in Schedules with its switch: off until switched on. Its line unfolds Run now.
+    const routine = card("Schedules").getByRole("switch", { name: "Run Morning brief" });
     await expect(routine).not.toBeChecked();
     await routine.check();
-    await expect(card("On its own")).toContainText(/Next /);
-    await card("On its own").getByRole("button", { name: "Run now" }).click();
-    // What it ran is under Activity, and opens as the session it is.
-    const run = card("Activity").getByRole("link", { name: /Morning brief/ });
+    await expect(card("Schedules")).toContainText(/Next /);
+    await card("Schedules")
+      .getByRole("button", { name: /^Morning brief/ })
+      .click();
+    await card("Schedules").getByRole("button", { name: "Run now" }).click();
+    // What it ran is among its sessions, and opens as the session it is.
+    const run = card("Its sessions").getByRole("link", { name: /Morning brief/ });
     await expect(run).toBeVisible();
 
     // Open, then back: its session and its agent are one step away.
     await page.getByRole("link", { name: "Open", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Today's stories" })).toBeVisible();
     await page.goBack();
-    await card("Under the hood").getByRole("link", { name: "Its session" }).click();
+    await card("About").getByRole("link", { name: "Its session" }).click();
     await expect(page).toHaveURL(/#\/s\//);
     await expect(page.getByRole("textbox", { name: "Reply to session" })).toBeVisible();
     await page.goBack();
-    await card("Under the hood").getByRole("link", { name: "Its agent" }).click();
+    await card("About").getByRole("link", { name: "Its agent" }).click();
     await expect(page).toHaveURL(/#\/agents\/feed-app$/);
     // An app is opened, not talked to: its agent's page opens the app, and the agent is not offered for a new session.
     await expect(page.getByRole("link", { name: "Open app" })).toBeVisible();

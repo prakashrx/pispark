@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from "../../lib/ui/Button.svelte";
   import Input from "../../lib/ui/Input.svelte";
+  import SparkMark from "../../lib/ui/SparkMark.svelte";
   import { PAIRING_CODE, deviceName } from "../../../../server/src/contract/remote-protocol";
   /**
    * What a device at the remote address sees until it pairs: the code (filled in when it came from
@@ -62,7 +63,7 @@
 <svelte:head><title>PiSpark — Pair this device</title></svelte:head>
 <main class="pair-page" aria-labelledby="pair-heading">
   <form class="card" onsubmit={pair} novalidate>
-    <span class="logo" aria-hidden="true">π</span>
+    <SparkMark size={48} />
     <div>
       <h1 id="pair-heading">Pair this device</h1>
       <p class="text-sm text-muted-foreground mt-1">
@@ -136,22 +137,6 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-  }
-  /* The shell's brand mark, larger. */
-  .logo {
-    display: grid;
-    place-items: center;
-    width: 3rem;
-    height: 3rem;
-    border-radius: 0.875rem;
-    background: var(--brand-gradient);
-    color: white;
-    font-size: 1.375rem;
-    font-weight: 700;
-    line-height: 1;
-    box-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.12),
-      inset 0 1px 0 rgba(255, 255, 255, 0.25);
   }
   h1 {
     font-size: 1.375rem;

@@ -8,7 +8,7 @@ export const settingsSections = {
   secrets: { label: "Secrets", hint: "Keys, tokens and passwords" },
   extensions: { label: "Extensions & MCP", hint: "What agents can use, set up once" },
   notifications: { label: "Notifications", hint: "On this device, when a session needs you" },
-  background: { label: "Background", hint: "What runs without you" },
+  background: { label: "Background", hint: "Pause all, sessions at once" },
   remote: { label: "Remote access", hint: "Your phone and other devices" },
   about: { label: "About", hint: "Version and updates" },
 } as const;

@@ -303,6 +303,17 @@ export const icons = {
       },
     },
   ],
+  compose: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M11 5H7a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M10 14l.6-2.8L18.2 3.6a1.3 1.3 0 011.9 0l.3.3a1.3 1.3 0 010 1.9L12.8 13.4 10 14z",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "stroke-width": "1.8",
+      },
+    },
+  ],
   pencil: [
     {
       tag: "path",

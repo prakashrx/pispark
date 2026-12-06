@@ -29,6 +29,8 @@ class Layout {
   sidebarHidden = $state(false);
   /** Medium only: the sidebar is open as a drawer. */
   drawerOpen = $state(false);
+  /** The sidebar shows Now, what is for you, in place of the sessions: PiSpark's mark was pressed. */
+  now = $state(false);
   /** The window's width, for whether a side panel fits beside the screen. */
   width = $state(1440);
   /** The side panel's width where it sits beside the screen. */
@@ -55,6 +57,10 @@ class Layout {
       /* The default width when browser storage is unavailable. */
     }
     window.addEventListener("resize", () => (this.width = window.innerWidth));
+    // On a phone Now has an entry of its own in the history, so Back closes it and coming back reopens it.
+    window.addEventListener("popstate", (event) => {
+      if (this.size === "compact") this.now = !!(event.state as { now?: boolean } | null)?.now;
+    });
     compact.addEventListener("change", update);
     expanded.addEventListener("change", update);
   }
@@ -106,6 +112,15 @@ class Layout {
     } catch {
       /* Kept for this visit only. */
     }
+  }
+  /** PiSpark's mark: Now in place of the sessions, and back. */
+  toggleNow() {
+    if (this.size !== "compact") return void (this.now = !this.now);
+    if (!this.now) {
+      history.pushState({ now: true }, "");
+      this.now = true;
+    } else if ((history.state as { now?: boolean } | null)?.now) history.back();
+    else this.now = false;
   }
   /** ☰, Hide sidebar and Ctrl+B. Focus stays on the control that brings it back (or hides it). */
   toggleSidebar() {

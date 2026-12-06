@@ -7,73 +7,74 @@ const fresh = hostedTest;
 const SERVER = `node -e "console.log('ready on 5199'); setInterval(() => console.log('tick'), 200)"`;
 const start = (args: object) => `tool:pispark_start_process:${JSON.stringify(args)}`;
 
-fresh(
-  "a process the agent starts: a row in the reply, on Background naming its session, live output in the panel, Stop",
-  async ({ page }) => {
-    await page.goto("/");
-    const box = page.getByRole("textbox", { name: "Ask anything", exact: true });
-    await box.fill(start({ command: SERVER, title: "dev server" }));
-    await box.press("Enter");
+fresh("a process the agent starts: a row in the reply, in Running under its session, live output in the panel, Stop", async ({ page }) => {
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "Ask anything", exact: true });
+  await box.fill(start({ command: SERVER, title: "dev server" }));
+  await box.press("Enter");
 
-    // The reply shows the process with its state; the session's row in the sidebar counts what is still going.
-    const row = page.locator('[data-purpose="process-row"]');
-    await expect(row).toContainText("dev server");
-    await expect(row).toContainText("Running");
-    await expect(page.getByRole("navigation", { name: "Sessions" }).getByText("Still going: 1 process")).toBeAttached();
+  // The reply shows the process with its state; the session's row in the sidebar counts what is still going.
+  const row = page.locator('[data-purpose="process-row"]');
+  await expect(row).toContainText("dev server");
+  await expect(row).toContainText("Running");
+  await expect(page.getByRole("navigation", { name: "Sessions" }).getByText("Still going: 1 process")).toBeAttached();
 
-    // The sidebar's foot says something runs; it opens Background, which lists it under Running now, naming its
-    // session; its row opens the session on its output.
-    const session = page.url();
-    await page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "1 running" }).click();
-    await expect(page).toHaveURL(/#\/settings\/background$/);
-    const running = page.getByRole("region", { name: "Running now" });
-    await expect(running.getByRole("listitem")).toHaveCount(1);
-    await expect(running.getByRole("listitem")).toContainText(/tool:pispark_start_process.* · Running/);
-    await running.getByRole("button", { name: /^dev server/ }).click();
-    await expect(page).toHaveURL(session);
-    const panel = page.getByRole("complementary", { name: "Process output" });
-    await expect(panel.getByLabel("Output of dev server")).toBeVisible();
+  // Now counts what runs in the background; Running lists it under its session, and its line opens the
+  // session on its output (and closes Running).
+  const session = page.url();
+  await page.locator('[data-purpose="now-toggle"]').click();
+  await page.getByRole("button", { name: "Running in the background: 1" }).click();
+  const running = page.getByRole("dialog", { name: "Running" });
+  await expect(running.getByRole("listitem")).toHaveCount(1);
+  await expect(running).toContainText(/tool:pispark_start_process/);
+  await expect(running.getByRole("listitem")).toContainText(/dev server.*Running/);
+  await running.getByRole("button", { name: /^dev server/ }).click();
+  await expect(running).toHaveCount(0);
+  await expect(page).toHaveURL(session);
+  const panel = page.getByRole("complementary", { name: "Process output" });
+  await expect(panel.getByLabel("Output of dev server")).toBeVisible();
 
-    // Show output in the reply opens the panel on it too; output keeps coming while it runs.
-    await panel.getByRole("button", { name: "Back to Details" }).click();
-    await row.getByRole("button", { name: /^Show output/ }).click();
-    const output = panel.getByLabel("Output of dev server");
-    await expect(output).toContainText("ready on 5199");
-    await expect(output).toContainText("tick");
+  // Show output in the reply opens the panel on it too; output keeps coming while it runs.
+  await panel.getByRole("button", { name: "Back to Details" }).click();
+  await row.getByRole("button", { name: /^Show output/ }).click();
+  const output = panel.getByLabel("Output of dev server");
+  await expect(output).toContainText("ready on 5199");
+  await expect(output).toContainText("tick");
 
-    // Stop ends it; the session gets a line saying you stopped it, not a turn. On Windows, finding the process
-    // tree starts PowerShell, which can take seconds on a cold machine.
-    await panel.getByRole("button", { name: "Stop dev server" }).click();
-    await expect(panel).toContainText("Stopped", { timeout: 20_000 });
-    await expect(page.locator('[data-purpose="status-line"]')).toContainText("dev server was stopped", { timeout: 20_000 });
+  // Stop ends it; the session gets a line saying you stopped it, not a turn. On Windows, finding the process
+  // tree starts PowerShell, which can take seconds on a cold machine.
+  await panel.getByRole("button", { name: "Stop dev server" }).click();
+  await expect(panel).toContainText("Stopped", { timeout: 20_000 });
+  await expect(page.locator('[data-purpose="status-line"]')).toContainText("dev server was stopped", { timeout: 20_000 });
 
-    // Escape goes back to Details, which take focus.
-    await panel.getByRole("heading", { name: "Process output" }).focus();
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
-    await expect(page.getByRole("heading", { level: 2, name: "Details" })).toBeFocused();
+  // Escape goes back to Details, which take focus.
+  await panel.getByRole("heading", { name: "Process output" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2, name: "Details" })).toBeFocused();
 
-    // With it stopped, nothing runs, and the sidebar's foot says nothing.
-    await page.goto("/#/settings/background");
-    await expect(page.getByText(/^Nothing is running/)).toBeVisible();
-    await expect(page.locator('[data-purpose="running"]')).toHaveCount(0);
+  // With it stopped, nothing runs, and Now no longer offers Running.
+  await expect(page.getByRole("button", { name: /^Running in the background/ })).toHaveCount(0);
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  },
-);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
 
-fresh("a session is not a row on Background: a working reply shows in the session list", async ({ page }) => {
+fresh("a session is not a line in Running: a working reply shows in the session list", async ({ page }) => {
   await page.goto("/");
   await newSession(page);
   const box = page.getByRole("textbox", { name: "Ask anything", exact: true });
   await box.fill("hold the line");
   await box.press("Enter");
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-  await page.goto("/#/settings/background");
-  await expect(page.getByText(/^Nothing is running/)).toBeVisible();
-  await expect(page.getByRole("main").getByText("hold the line")).toHaveCount(0);
+  // PiSpark's mark says something works; Now has no Running for it.
+  const mark = page.locator('[data-purpose="now-toggle"]');
+  await expect(mark).toHaveAttribute("aria-label", "Now: Working");
+  await mark.click();
+  await expect(page.getByRole("navigation", { name: "Now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Running in the background/ })).toHaveCount(0);
   // The session list says it is working, and opens it.
+  await mark.click();
   const sessions = page.getByRole("navigation", { name: "Sessions" });
   await expect(sessions.getByText("Working")).toBeAttached();
   await sessions.getByRole("link", { name: "hold the line" }).click();
