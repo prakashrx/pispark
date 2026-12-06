@@ -459,3 +459,21 @@ test("allowed from App Builder's ask, an app that asked to stay awake is held", 
     await f.cleanup();
   }
 });
+
+test("App Builder outside an app's folder doesn't make an app in the data folder: the person starts one from Home", async () => {
+  const f = await fixture();
+  try {
+    const folder = await f.folder("plain");
+    const id = (await f.runtime.create({ folder, agent: "app-builder" })).id;
+    const target = join(f.home, "agents", "reading", "agent.json");
+    const run = f.runtime.start(id, `tool:write:${JSON.stringify({ path: target, content: '{ "name": "Reading" }' })}`).completion;
+    // Agent Builder, which App Builder is built on, first asks before writing outside the agent; even a yes doesn't make an app here.
+    await eventually(() => f.runtime.session(id).extensions.dialogs.length === 1);
+    f.runtime.answer(id, f.runtime.session(id).extensions.dialogs[0]!.id, true);
+    await run;
+    assert.match(JSON.stringify(f.runtime.items(id, {}).items), /An app is built in its own conversation, which Home opens: New app/);
+    assert.equal(existsSync(target), false);
+  } finally {
+    await f.cleanup();
+  }
+});

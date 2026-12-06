@@ -160,7 +160,7 @@ export class AgentStore {
     }
   }
 
-  /** First start: a Default agent with Pi's built-in tools, so a new session has full access. */
+  /** First start: a Default agent with Pi's built-in tools, so a new session has full access, and memory. */
   ensureDefault(): void {
     const dir = join(this.agentsDir, DEFAULT_AGENT);
     if (existsSync(join(dir, "agent.json"))) return;
@@ -169,7 +169,8 @@ export class AgentStore {
       name: "Default",
       description: "The base of every agent.",
       on: DEFAULT_TOOLS.map((tool) => `tool:${tool}`),
-      resources: {},
+      // Memory comes on with a new workspace; each session can switch it off from its status line.
+      resources: { extensions: ["bundled:memory"] },
     };
     writeAtomic(join(dir, "agent.json"), JSON.stringify(definition, null, 2) + "\n");
   }

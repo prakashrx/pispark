@@ -20,7 +20,7 @@ const expression = (value: unknown) => value === undefined || (text(value, 200) 
 const flag = (value: unknown) => value === undefined || typeof value === "boolean";
 const data = (value: unknown) => value === undefined || validResultData(value);
 
-/** Whether a request is one of the ten verbs, well formed. Whoever sent it (a tool, an extension) is checked the same way. */
+/** Whether a request is one of the verbs, well formed. Whoever sent it (a tool, an extension) is checked the same way. */
 export function validVerb(value: unknown): value is Verb {
   const r = value as Record<string, unknown> | undefined;
   if (!r || typeof r !== "object" || !VERBS.includes(r.verb as Verb["verb"])) return false;
@@ -59,7 +59,7 @@ export function validVerb(value: unknown): value is Verb {
     case "send":
       // Words for a session, or a new pattern for a process ("" clears it): one of the two.
       return (
-        text(r.id, 64) &&
+        text(r.id, 200) &&
         (r.text === undefined) !== (r.raise_on === undefined) &&
         optional(r.text, 64 * 1024) &&
         (r.raise_on === "" || expression(r.raise_on)) &&
@@ -74,7 +74,9 @@ export function validVerb(value: unknown): value is Verb {
         seconds(r.seconds, 7 * 86_400)
       );
     case "look":
-      return optional(r.id, 64) && (r.find === undefined || (text(r.find, 200) && !/[\r\n]/.test(r.find as string)));
+      return optional(r.id, 200) && (r.find === undefined || (text(r.find, 200) && !/[\r\n]/.test(r.find as string)));
+    case "find":
+      return text(r.query, 200) && optional(r.folder, 4096) && optional(r.agent, 64);
     case "stop":
       return text(r.id, 64);
     case "raise":

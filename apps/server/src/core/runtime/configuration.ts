@@ -1,3 +1,4 @@
+import { commandEnv } from "./command-env.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { mcpExtension, type McpHome } from "./mcp.js";
 import { realpath, stat } from "node:fs/promises";
@@ -310,15 +311,14 @@ export async function createSessionServices(options: {
   // The agent's environment for its shell commands, the same for every shell tool it has on: Pi's
   // own bash and PowerShell tools, each with the spawn hook Pi gives them to adjust a command's
   // environment. Plain values only; secrets never reach commands.
+  // PiSpark's own settings (its port, its address) are left out, so a project's server doesn't take PiSpark's port.
   const env = setup.env ?? {};
+  const spawnHook = <T extends { env: NodeJS.ProcessEnv }>(context: T): T => ({ ...context, env: commandEnv(context.env, env) });
   const shells = [
-    ["bash", () => createBashToolDefinition(cwd, { spawnHook: (context) => ({ ...context, env: { ...context.env, ...env } }) })],
-    [
-      "powershell",
-      () => createPowerShellToolDefinition(cwd, { spawnHook: (context) => ({ ...context, env: { ...context.env, ...env } }) }),
-    ],
+    ["bash", () => createBashToolDefinition(cwd, { spawnHook })],
+    ["powershell", () => createPowerShellToolDefinition(cwd, { spawnHook })],
   ] as const;
-  const withEnv = Object.keys(env).length ? shells.filter(([name]) => setup.toolsOn.includes(name) && !setup.toolsOff.includes(name)) : [];
+  const withEnv = shells.filter(([name]) => setup.toolsOn.includes(name) && !setup.toolsOff.includes(name));
   if (withEnv.length) {
     const path = "<inline:pispark-environment>";
     const sourceInfo = { path, source: "inline", scope: "temporary", origin: "top-level" } as const;

@@ -8,7 +8,7 @@ test("every screen's address reads back as the same screen", () => {
     { name: "session", id: "a1/b c" },
     { name: "session", id: "a1", panel: "details" },
     { name: "session", id: "a1", panel: "tasks" },
-    { name: "session", id: "a1", view: "mind" },
+    { name: "session", id: "a1", view: "memory" },
     { name: "session", id: "a1", view: "my board" },
     { name: "app", id: "ai feed" },
     { name: "app", id: "feed", view: "saved items" },

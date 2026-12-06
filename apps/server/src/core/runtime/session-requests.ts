@@ -23,6 +23,7 @@ import { EXTENSION_CHANNEL, type ExtensionMessage } from "./extension-tool.js";
 import { FORWARD_CHANNEL, type ForwardMessage } from "./forward-tool.js";
 import { CLOSES } from "../remote/remote-access.js";
 import { validResultData, validVerb } from "./verbs.js";
+import { sessionRef } from "./reach.js";
 import type { Session, SessionHost } from "./session.js";
 
 const UNAVAILABLE: Answer = { ok: false, text: "Not available here." };
@@ -39,7 +40,7 @@ export interface RequestState {
 }
 
 /**
- * What a session's tools and extensions ask of PiSpark on the session's event bus: the ten verbs
+ * What a session's tools and extensions ask of PiSpark on the session's event bus: the verbs
  * about what it started (`contract/verbs.ts`), keeping it loaded, changing its extensions, and
  * setting the data its answer carries.
  */
@@ -177,7 +178,7 @@ export class SessionRequests {
   }
 
   /**
-   * One of the ten verbs, from a built-in tool or an extension in this session. The session answers
+   * One of the verbs, from a built-in tool or an extension in this session. The session answers
    * for itself (`self`, at once) and asks the person before a schedule is added; the rest is about
    * what it started.
    */
@@ -196,12 +197,33 @@ export class SessionRequests {
     void (
       request.verb === "schedule"
         ? this.schedule(request)
-        : started
-          ? started.say(this.session.id, request, signal)
-          : Promise.resolve(UNAVAILABLE)
+        : request.verb === "find" || ((request.verb === "look" || request.verb === "send") && request.id && sessionRef(request.id))
+          ? this.reach(request)
+          : started
+            ? started.say(this.session.id, request, signal)
+            : Promise.resolve(UNAVAILABLE)
     )
       .catch((error: unknown) => ({ ok: false, text: `That did not work (${runtimeError(error, "execution").code}).` }))
       .then((answer) => message.reply(answer));
+  }
+
+  /**
+   * `find`, and `look` or `send` with a session's link: sessions this one did not start. When the
+   * person must say yes first, they are asked here, in this session.
+   */
+  private reach(request: Extract<Verb, { verb: "find" | "look" | "send" }>): Promise<Answer> {
+    const { reach } = this.host;
+    if (!reach) return Promise.resolve(UNAVAILABLE);
+    const ask = async (title: string, text: string) => {
+      const ui = this.state.ui();
+      return !!ui && !!(await ui.context.confirm(title, text));
+    };
+    const owner = this.session.id;
+    if (request.verb === "find") return reach.find(owner, request, ask);
+    const target = sessionRef(request.id!)!;
+    if (request.verb === "look") return reach.look(owner, target, request.find, ask);
+    if (request.text === undefined) return Promise.resolve({ ok: false, text: "A session is sent text; raise_on is for a process." });
+    return reach.send(owner, target, request.text, ask);
   }
 
   /** The calling session: what it has loaded, or a reload with its agent's current setup when this turn ends. */

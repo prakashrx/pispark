@@ -44,7 +44,7 @@ The editor's **+** picker lists available resources. A file becomes active throu
 - `bundled:<name>` refers to a resource shipped in the running app's `plugins/` directory, for example `plugins/extensions/web-research/`. An app update supplies the new copy. A newly bundled plugin is available to select. Bundled extensions:
   - `web-research`: web search and reading (needs a Tavily key, set in its settings or asked for when first used).
   - `browser`: a browser of the agent's own, to open a web page, read it, act on it and check how it looks at phone and desktop size. It uses a browser already on the machine PiSpark runs on and downloads none. See [its README](../plugins/extensions/browser/README.md).
-  - `mind`: what an agent keeps for itself in its working folder (`.mind/`: notes, tasks, attachments and skills), so you don't repeat yourself and it can carry its own work. Your lasting instructions go into `AGENTS.md` or the agent's own instructions. See [its README](../plugins/extensions/mind/README.md).
+  - `memory`: what each agent remembers across sessions: `you.md` about you, read by every agent, and the agent's own notes, open items and learned skills in `agents/<agent>/memory/`. An agent built on another inherits its setup, not its memory. See [its README](../plugins/extensions/memory/README.md).
 - `shared:<name>` refers to a resource you install under `<data folder>/resources/`. Several agents can use one copy.
 - `local:<name>` refers to a resource in the declaring agent or session layer. An inherited local reference still points to its owner.
 
@@ -68,7 +68,7 @@ A layer selects only what its definition's `resources` names; a file in its fold
 
 ## Default and layering
 
-`agents/default/` is created on first start with Pi's built-in tools (`read, bash, edit, write, grep, find, ls`). It is always the first layer of every agent, is never listed in `base`, has no parents and can't be deleted. Edit it from **Agents → Default**; changes reach every agent unless an agent switches them off.
+`agents/default/` is created on first start with Pi's built-in tools (`read, bash, edit, write, grep, find, ls`) and the `memory` extension. It is always the first layer of every agent, is never listed in `base`, has no parents and can't be deleted. Edit it from **Agents → Default**; changes reach every agent unless an agent switches them off.
 
 One rule resolves any number of parents:
 
