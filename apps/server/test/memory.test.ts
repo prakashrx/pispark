@@ -95,6 +95,7 @@ test("memory: the brief is loaded each session, writes are checked and kept, and
     assert.match(memoryOf(h.provider.requests.at(-1)!), /- Rotate keys/);
 
     // The status line switches memory off for this session: nothing reaches the agent, nothing is saved, and it stays off after a reload.
+    const other0 = () => session.id;
     const status = () => runtime.session(next.id).extensions.views.find((v) => v.point === "session.status" && v.key === "memory");
     await eventually(() => status() !== undefined);
     assert.deepEqual(status()?.props, { off: false });
@@ -107,6 +108,15 @@ test("memory: the brief is loaded each session, writes are checked and kept, and
     assert.match(await readFile(tasks, "utf8"), /Rotate keys/);
     await runtime.reload(next.id);
     await eventually(() => (status()?.props as { off?: boolean } | undefined)?.off === true);
+    // A session another one starts has memory off unless the person turns it on.
+    await runtime.start(other0(), call("pispark_start_session", { brief: "check the shop's README", agent: "keeper" })).completion;
+    const childAsk = h.provider.requests.find(
+      (r) =>
+        JSON.stringify(r.context.messages).includes("check the shop's README") &&
+        !JSON.stringify(r.context.messages).includes("tool:pispark_start_session"),
+    );
+    assert.ok(childAsk, "the child was asked");
+    assert.equal(memoryOf(childAsk), "", "the child works without memory");
     // Other sessions keep it.
     const other = await runtime.create({ folder: place, agent: "keeper" });
     await runtime.start(other.id, "hello").completion;

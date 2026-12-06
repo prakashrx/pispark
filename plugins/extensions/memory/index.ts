@@ -136,11 +136,14 @@ export default function memory(pi: ExtensionAPI) {
       },
     });
 
-  pi.on("session_start", (_event, ctx) => {
+  pi.on("session_start", async (_event, ctx) => {
     frozen = undefined;
-    off = false;
+    let chosen: boolean | undefined;
     for (const entry of ctx.sessionManager.getBranch())
-      if (entry.type === "custom" && entry.customType === STATE) off = (entry.data as { off?: unknown } | undefined)?.off === true;
+      if (entry.type === "custom" && entry.customType === STATE) chosen = (entry.data as { off?: unknown } | undefined)?.off === true;
+    // A session another one started is off unless the person turned it on: its brief from that session is what it needs.
+    await scopeFor(ctx);
+    off = chosen ?? child;
     show();
   });
   pi.on("session_compact", () => {
