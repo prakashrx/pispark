@@ -20,6 +20,8 @@ export class RemoteHttp {
     readonly access: RemoteAccess,
     /** Ends the open streams of one device, or of every remote device. */
     private readonly ended: (device?: string) => void = () => {},
+    /** What this PiSpark is called, for the pairing link. */
+    private readonly name: () => string = () => "",
   ) {}
 
   /** Whether PiSpark accepts this Host header besides its loopback addresses: an address remote access serves at. */
@@ -85,7 +87,7 @@ export class RemoteHttp {
     const port = request.socket.localPort!;
     // A device sees itself marked, and pairs the next one at the address it uses.
     const asking = who.local ? undefined : { origin: `https://${request.headers.host}`, device: who.device!.id };
-    if (request.method === "GET") return sendJson(response, 200, await this.access.status(port, this.target(request), asking));
+    if (request.method === "GET") return sendJson(response, 200, await this.access.status(port, this.target(request), asking, this.name()));
     if (request.method !== "POST") return sendJson(response, 405, { error: "invalid-input" });
     const action = validRemoteAction(await body(request, 4096));
     if (!action) return sendJson(response, 400, { error: "invalid-input" });
@@ -135,6 +137,6 @@ export class RemoteHttp {
         if (!action.on) await this.access.closeAll();
         break;
     }
-    sendJson(response, 200, await this.access.status(port, this.target(request), asking));
+    sendJson(response, 200, await this.access.status(port, this.target(request), asking, this.name()));
   }
 }

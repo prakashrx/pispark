@@ -7,7 +7,12 @@
    * What a device at the remote address sees until it pairs: the code (filled in when it came from
    * the QR code) and a name for the device. Pairing sets the device's cookie and opens PiSpark.
    */
-  const scanned = /^#(\d{6})$/.exec(location.hash)?.[1];
+  // The QR code's link carries the code and the server's name after `#` (`#code=123456&name=Hydrogen`);
+  // a link from before carries the code alone (`#123456`).
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const scanned =
+    /^#(\d{6})$/.exec(location.hash)?.[1] ?? (PAIRING_CODE.test(fragment.get("code") ?? "") ? fragment.get("code")! : undefined);
+  const server = deviceName(fragment.get("name") ?? "");
   let code = $state(scanned ?? "");
   let codeShown = $state(!scanned);
   let name = $state(guessName());
@@ -65,7 +70,9 @@
   <form class="card" onsubmit={pair} novalidate>
     <SparkMark size={48} />
     <div>
-      <h1 id="pair-heading">Pair this device</h1>
+      <h1 id="pair-heading">
+        Pair this device{#if server}<span class="server"> with {server}</span>{/if}
+      </h1>
       <p class="text-sm text-muted-foreground mt-1">
         {#if codeShown}Type the 6-digit code, or scan its QR code with this device’s camera.{:else}The code came with the QR code. Give this
           device a name so you can recognise it in PiSpark.{/if}

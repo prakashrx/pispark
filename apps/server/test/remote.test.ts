@@ -5,7 +5,7 @@ import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { deviceName, validPairRequest, validRemoteAction } from "../src/contract/remote-protocol.js";
 import { PAIRING_MS, RemoteDevices } from "../src/core/remote/devices.js";
@@ -207,7 +207,7 @@ test("remote access: only paired devices at the address, and every paired device
   status = (await call("/api/remote", { origin: local, body: { action: "pair" } })).body;
   const code: string = status.pairing.code;
   assert.match(code, /^\d{6}$/);
-  assert.equal(status.pairing.url, `https://${remoteHost}/pair#${code}`);
+  assert.equal(status.pairing.url, `https://${remoteHost}/pair#${new URLSearchParams({ code, name: hostname() })}`);
   const wrong = code === "000000" ? "000001" : "000000";
   assert.equal((await call("/api/remote/pair", { ...remote, body: { code: wrong, name: "Phone" } })).status, 403);
   const paired = await call("/api/remote/pair", { ...remote, body: { code, name: "Phone" } });
@@ -225,7 +225,7 @@ test("remote access: only paired devices at the address, and every paired device
   status = (await call("/api/remote", { ...remote, cookie, body: { action: "rename", device: seen.self, name: "S21" } })).body;
   assert.equal(status.devices[0].name, "S21");
   status = (await call("/api/remote", { ...remote, cookie, body: { action: "pair" } })).body;
-  assert.equal(status.pairing.url, `https://${remoteHost}/pair#${status.pairing.code}`);
+  assert.equal(status.pairing.url, `https://${remoteHost}/pair#${new URLSearchParams({ code: status.pairing.code, name: hostname() })}`);
   await call("/api/remote", { ...remote, cookie, body: { action: "cancel-pairing" } });
   // A device that isn't paired manages nothing.
   assert.equal((await call("/api/remote", remote)).status, 401);
@@ -347,7 +347,7 @@ test("own addresses: accepted while listed, checked through the proxy, and dropp
   assert.deepEqual((await call("/api/remote/me", own)).body, { remote: true });
   assert.equal((await call("/api/sessions", own)).status, 401);
   status = (await call("/api/remote", { body: { action: "pair" } })).body;
-  assert.equal(status.pairing.url, `https://pi.example.com/pair#${status.pairing.code}`);
+  assert.equal(status.pairing.url, `https://pi.example.com/pair#${new URLSearchParams({ code: status.pairing.code, name: hostname() })}`);
   // What a check finds says what to change.
   for (const [response, problem] of [
     [() => new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }), /proxy_set_header Host \$host/],

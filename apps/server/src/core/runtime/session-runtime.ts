@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import { DependencyPreparationError } from "./extension-dependencies.js";
 import { mcpCredentials } from "./pi-boundary.js";
 import type { McpHome } from "./mcp.js";
@@ -137,6 +138,8 @@ export class SessionRuntime {
   /** Commands sessions run in the background, owned here so they outlive an idle session. */
   private readonly processes: Processes;
   private unattendedPaused: boolean;
+  /** The person's name for this PiSpark; the computer's when absent. */
+  private name?: string;
   private ticker?: ReturnType<typeof setInterval>;
   private checking?: Promise<void>;
   /** Sessions started by other sessions. */
@@ -167,6 +170,7 @@ export class SessionRuntime {
     const stored = readSettings(this.settingsPath);
     this.slots = new RunSlots(configuration.maxRunning ?? stored.maxRunning);
     this.unattendedPaused = stored.unattendedPaused;
+    this.name = stored.name;
     this.timeout = configuration.operationTimeoutMs ?? 10_000;
     if (![this.maxLive, this.timeout].every((value) => Number.isSafeInteger(value) && value > 0)) throw new RuntimeError("configuration");
     this.storage = new SessionStorage(paths.sessions);
@@ -399,12 +403,18 @@ export class SessionRuntime {
 
   /** PiSpark's own settings. */
   settings(): HostSettings {
-    return { maxRunning: this.slots.max, unattendedPaused: this.unattendedPaused };
+    return { maxRunning: this.slots.max, unattendedPaused: this.unattendedPaused, ...(this.name ? { name: this.name } : {}) };
+  }
+  /** What this PiSpark is called: the person's name for it, or the computer's. */
+  serverName(): string {
+    return this.name ?? hostname();
   }
   /** Saves a settings change; a new run limit applies at once (running sessions keep running). */
   updateSettings(input: unknown): HostSettings {
-    const settings = { ...this.settings(), ...validSettings(input) };
+    const { name, ...rest } = { ...this.settings(), ...validSettings(input) };
+    const settings: HostSettings = { ...rest, ...(name ? { name } : {}) };
     writeSettings(this.settingsPath, settings);
+    this.name = settings.name;
     this.slots.setLimit(settings.maxRunning);
     this.unattendedPaused = settings.unattendedPaused;
     for (const session of this.live.values()) session.changed();

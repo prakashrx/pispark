@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { hostname } from "node:os";
+import { fromHost, nowSummary, type ServerNow } from "../src/contract/host-bridge.js";
+import type { AttentionItem } from "../src/contract/attention.js";
+import { httpFixture } from "./fixtures/http-host.js";
+
+test("a host's message is read only when it is small, this version and a type the page knows", () => {
+  const host = JSON.stringify({ v: 1, type: "host", name: "PiSpark for Android", version: "0.1.4", can: ["places", "teleport"] });
+  assert.deepEqual(fromHost(host), { v: 1, type: "host", name: "PiSpark for Android", version: "0.1.4", can: ["places"] });
+  assert.deepEqual(fromHost(JSON.stringify({ v: 1, type: "open", route: "#/s/abc" })), { v: 1, type: "open", route: "#/s/abc" });
+  for (const bad of [
+    JSON.stringify({ v: 2, type: "open", route: "#/s/abc" }),
+    JSON.stringify({ v: 1, type: "open", route: "https://elsewhere.example/" }),
+    JSON.stringify({ v: 1, type: "open", route: "javascript:alert(1)" }),
+    JSON.stringify({ v: 1, type: "eval", code: "1" }),
+    JSON.stringify({ v: 1, type: "host", name: "x", version: "1", can: "places" }),
+    "{not json",
+    "x".repeat(17 * 1024),
+    { v: 1, type: "open", route: "#/" },
+  ])
+    assert.equal(fromHost(bad), undefined);
+});
+
+test("a host is told the counts and at most twenty lines, waiting first, with where each leads", () => {
+  const line = (key: string, kind: AttentionItem["kind"]): AttentionItem => ({
+    key,
+    kind,
+    title: key,
+    detail: "",
+    href: `#/s/${key}`,
+    sessions: [key],
+  });
+  const away = Array.from({ length: 25 }, (_, i) => line(`a${i}`, "away"));
+  const summary = nowSummary({ waiting: [line("w", "waiting")], failed: [line("f", "failed")], away, live: true });
+  assert.equal(summary.items.length, 20);
+  assert.deepEqual(summary.items.slice(0, 2), [
+    { key: "w", kind: "waiting", title: "w", detail: "", route: "#/s/w" },
+    { key: "f", kind: "failed", title: "f", detail: "", route: "#/s/f" },
+  ]);
+  assert.deepEqual([summary.waiting, summary.failed, summary.live], [1, 1, true]);
+});
+
+test("a server is called by its computer's name until the person names it; GET /api/now says so and empties nothing", async (t) => {
+  const f = await httpFixture(t);
+  const settings = (body: unknown) =>
+    fetch(`${f.base}/api/settings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: f.base },
+      body: JSON.stringify(body),
+    });
+  const now = async () => (await (await fetch(`${f.base}/api/now`)).json()) as ServerNow;
+
+  assert.deepEqual(await now(), { v: 1, name: hostname(), version: "development", waiting: 0, failed: 0, live: false, items: [] });
+  assert.equal(((await (await fetch(`${f.base}/api/host`)).json()) as { name: string }).name, hostname());
+
+  const saved = await settings({ name: "  Hydrogen  " });
+  assert.equal(saved.status, 200);
+  assert.equal(((await saved.json()) as { name?: string }).name, "Hydrogen");
+  assert.equal((await now()).name, "Hydrogen");
+  assert.equal(((await (await fetch(`${f.base}/api/host`)).json()) as { name: string }).name, "Hydrogen");
+  assert.equal((await settings({ name: "bad\u0007name" })).status, 400);
+  assert.equal((await settings({ name: 7 })).status, 400);
+
+  // An empty name goes back to the computer's; it is not kept.
+  const cleared = await settings({ name: "" });
+  assert.equal(((await cleared.json()) as { name?: string }).name, undefined);
+  assert.equal((await now()).name, hostname());
+
+  // A session read since it last did something is not news; asking twice gives the same answer.
+  await f.create("a");
+  assert.deepEqual(await now(), await now());
+});

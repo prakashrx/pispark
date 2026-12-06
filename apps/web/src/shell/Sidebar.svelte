@@ -21,6 +21,7 @@
   import { nowOf, sparkOf } from "../features/now/now";
   import { sourcesOf } from "../features/started/work";
   import { layout } from "./layout.svelte";
+  import { hostBridge } from "../features/host/host-bridge.svelte";
   import { router } from "./router.svelte";
 
   let { screen = false }: { screen?: boolean } = $props();
@@ -71,8 +72,18 @@
       onclick={() => layout.toggleNow()}
     >
       <SparkMark count={spark.count} failed={spark.failed} live={spark.live} />
-      <span class="brand-name">PiSpark</span>
+      {#if !hostBridge.can("places")}<span class="brand-name">PiSpark</span>{/if}
     </button>
+    <!-- Hosted by an app that keeps several servers: the server's name, which opens the app's list of them. -->
+    {#if hostBridge.can("places")}<button
+        type="button"
+        class="server"
+        aria-label={`${client.host.status?.name ?? "This server"}: your servers`}
+        data-purpose="places"
+        onclick={() => hostBridge.places()}
+      >
+        <span class="brand-name truncate">{client.host.status?.name ?? "PiSpark"}</span><Icon name="chevronDown" class="h-4 w-4 shrink-0" />
+      </button>{/if}
     <!-- Quiet when the server is reached; otherwise said in words, not only colour. -->
     <span
       class="backend"
@@ -202,6 +213,18 @@
     padding: 0 0.5rem 0 0.25rem;
     border-radius: var(--radius-sm);
   }
+  .server {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    min-height: 2.25rem;
+    margin-right: 0.5rem;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-sm);
+    color: var(--sidebar-foreground);
+  }
+  .server:hover,
   .brand:hover,
   .brand[aria-pressed="true"] {
     background: var(--sidebar-hover);

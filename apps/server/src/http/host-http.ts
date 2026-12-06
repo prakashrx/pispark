@@ -17,13 +17,21 @@ export class HostHttp {
     private readonly data: string,
     private readonly running: () => RunningWork,
     private readonly self: () => string = () => "",
+    private readonly name: () => string = () => "PiSpark",
   ) {}
+  /** Who this PiSpark is, for a host: its name, its version and a newer one ready to install. */
+  identity(): { name: string; version: string; update?: string } {
+    const launcher = this.link.launcher();
+    const update = launcher?.update.phase === "available" ? launcher.update.version : undefined;
+    return { name: this.name(), version: launcher?.version ?? "development", ...(update ? { update } : {}) };
+  }
   status(request: IncomingMessage): HostStatus {
     const launcher = this.link.launcher();
     const { version, ...rest } = launcher ?? { version: "development" };
     return {
       managed: this.link.managed,
       version,
+      name: this.name(),
       // A loopback Host is plain HTTP; the remote address (Tailscale Serve) is HTTPS.
       address: `${/^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(request.headers.host ?? "") ? "http" : "https"}://${request.headers.host}`,
       ...(this.self() ? { self: this.self() } : {}),
@@ -34,7 +42,7 @@ export class HostHttp {
   }
   /** What changes in the status, without the per-request address: for the workspace stream. */
   changes(): unknown {
-    return { launcher: this.link.launcher(), running: this.running() };
+    return { launcher: this.link.launcher(), running: this.running(), name: this.name() };
   }
   /** The notes of the version that runs; of the checkout's own version when it was started from its source. */
   notes(response: ServerResponse) {

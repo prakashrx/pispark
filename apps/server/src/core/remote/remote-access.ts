@@ -40,6 +40,10 @@ export const addressFor = (dnsName: string, port: number) => {
   return `https://${dnsName}${https === 443 ? "" : `:${https}`}`;
 };
 
+/** What a pairing QR opens: the address's pair page, with the code and the server's name after `#`, never sent to a server. */
+export const pairingLink = (address: string, code: string, name?: string): string =>
+  `${address}/pair#${new URLSearchParams({ code, ...(name ? { name } : {}) }).toString()}`;
+
 /** How long a check of an own address waits for it to answer. */
 const CHECK_MS = 8000;
 
@@ -72,9 +76,10 @@ export class RemoteAccess {
 
   /**
    * `target`: where Tailscale proxies to, this server's own loopback address. `origin`: the address a
-   * paired device asks from, which its pairing link then uses too.
+   * paired device asks from, which its pairing link then uses too. `name`: what this PiSpark is called,
+   * carried in the pairing link so a device can say which server it pairs with.
    */
-  async status(port: number, target: string, asking?: { origin?: string; device?: string }): Promise<RemoteStatus> {
+  async status(port: number, target: string, asking?: { origin?: string; device?: string }, name?: string): Promise<RemoteStatus> {
     const info = await this.cli.info();
     const address = info.dnsName ? addressFor(info.dnsName, port) : undefined;
     const on = !!info.dnsName && this.devices.address === address && (await this.cli.serving(info.dnsName, httpsPortFor(port), target));
@@ -91,7 +96,7 @@ export class RemoteAccess {
       own,
       ...(this.checked && own.includes(this.checked.address) ? { checked: this.checked } : {}),
       devices: this.devices.list(),
-      ...(pairing ? { pairing: { ...pairing, url: `${where}/pair#${pairing.code}` } } : {}),
+      ...(pairing ? { pairing: { ...pairing, url: pairingLink(where!, pairing.code, name) } } : {}),
       ...(asking?.device ? { self: asking.device } : {}),
       forwarding: this.devices.forwarding,
       forwards: [...this.opened.values()].map((each) => each.open),

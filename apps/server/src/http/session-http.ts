@@ -18,6 +18,8 @@ import type { RemoteAccess } from "../core/remote/remote-access.js";
 import { type SessionRuntime, RuntimeError } from "../core/runtime/session-runtime.js";
 import { AgentHttp } from "./agent-http.js";
 import { Commands, validCommand } from "./commands.js";
+import { attentionOf } from "../contract/attention.js";
+import { HOST_CONTRACT, nowSummary, type ServerNow } from "../contract/host-bridge.js";
 import { HostHttp } from "./host-http.js";
 import { body, failure, logFailure, sendJson, statusOf } from "./io.js";
 import { LiveStreams, MAX_FOLLOWED } from "./live-streams.js";
@@ -118,9 +120,16 @@ export class SessionHttp {
         runtime.dataFolder,
         () => runtime.runningWork(),
         () => runtime.address,
+        () => runtime.serverName(),
       );
     this.agents = new AgentHttp(runtime.agents, (target) => runtime.discoverTools(target));
-    this.remote = remote && new RemoteHttp(remote, (device) => this.endRemote(device));
+    this.remote =
+      remote &&
+      new RemoteHttp(
+        remote,
+        (device) => this.endRemote(device),
+        () => runtime.serverName(),
+      );
     this.commands = new Commands(runtime, this.logger);
     this.secrets = new SecretsHttp(runtime.secrets, this.logger);
     this.mcp = new McpHttp(
@@ -365,6 +374,19 @@ export class SessionHttp {
         sendJson(response, 202, {});
         return true;
       }
+    }
+    // What is for the person, for a host showing this server off screen: read only, it empties nothing.
+    if (path === "/api/now" && plain && method === "GET") {
+      const attention = attentionOf(
+        {
+          sessions: this.runtime.list(),
+          schedules: this.runtime.listSchedules().schedules,
+          routines: this.runtime.listRoutines().routines,
+        },
+        Date.now(),
+      );
+      sendJson(response, 200, { v: HOST_CONTRACT, ...this.host.identity(), ...nowSummary(attention) } satisfies ServerNow);
+      return true;
     }
     // Routines agents offer: every one (`GET`), switch one on or off (`POST {on}`), run one now.
     if (path === "/api/routines" && plain && method === "GET") {

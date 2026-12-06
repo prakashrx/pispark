@@ -34,6 +34,14 @@
   let adding = $state("");
   let addError = $state("");
   let renaming = $state<string>();
+  /** This PiSpark's own name is being edited. */
+  let naming = $state(false);
+  const serverName = $derived(sessions.host.status?.name ?? "");
+  /** Names this PiSpark; an empty name goes back to the computer's. */
+  async function nameServer(name: string) {
+    await sessions.saveSettings({ name });
+    await sessions.host.refresh().catch(() => {});
+  }
   /** The proxy lines are open for this address. */
   let showing = $state<string>();
   /** A change that would cut this device off, waiting to be confirmed. */
@@ -155,6 +163,31 @@
 {/snippet}
 
 <span class="sr-only" role="status">{copied}</span>
+
+<Card title="Name">
+  <div class="device">
+    {#if naming}
+      <InlineEdit
+        value={sessions.settings?.name ?? serverName}
+        label="Name for this PiSpark"
+        maxlength={60}
+        onsave={nameServer}
+        ondone={() => (naming = false)}
+        class="flex-1"
+      />
+    {:else}
+      <div class="min-w-0 flex-1">
+        <p class="font-medium truncate" data-purpose="server-name">{serverName}</p>
+        <p class="text-xs text-muted-foreground">
+          Tells your servers apart when you pair a device and in the PiSpark app.{sessions.settings?.name
+            ? ""
+            : " This computer’s name until you give it one."}
+        </p>
+      </div>
+      <button type="button" class="text-action" aria-label="Rename this PiSpark" onclick={() => (naming = true)}>Rename</button>
+    {/if}
+  </div>
+</Card>
 
 {#if status && (open || status.devices.length)}
   <Card title="Devices" count={String(status.devices.length + 1)}>

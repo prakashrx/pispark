@@ -1,0 +1,103 @@
+/**
+ * The host contract: how PiSpark's page talks to a native shell that hosts it (the phone app), never
+ * to "a phone". The host gives the page one object, `pisparkHost`, and only on its server's own
+ * origin. Messages are small JSON objects with the contract's version and a type; each side ignores
+ * what it doesn't know. In a browser there is no host and none of this runs.
+ *
+ * `GET /api/now` serves the same summary of what is for the person (`ServerNow`) to a paired host
+ * showing a server that is not on screen. Design: the host contract change in the design repo.
+ */
+import type { Attention, AttentionKind } from "./attention.js";
+
+export const HOST_CONTRACT = 1;
+/** The most a message may be, in characters of its JSON. */
+export const HOST_MESSAGE_MAX = 16 * 1024;
+/** What a host may offer. `places`: it shows its own list of servers when asked. */
+export type HostCapability = "places";
+const CAPABILITIES: readonly HostCapability[] = ["places"];
+
+/** One line of Now, as a host shows it. */
+export interface NowLine {
+  key: string;
+  kind: AttentionKind;
+  title: string;
+  detail: string;
+  /** Whose it is (an app or an agent), for its mark. */
+  source?: string;
+  /** Where it leads, as the page's address (`#/s/<id>`, `#/app/<id>`): what `open` takes. */
+  route?: string;
+}
+/** What the mark shows, and the first lines of Now. */
+export interface NowSummary {
+  waiting: number;
+  failed: number;
+  /** A session is at work. */
+  live: boolean;
+  items: NowLine[];
+}
+/** `GET /api/now`: who this server is, and its Now. */
+export interface ServerNow extends NowSummary {
+  v: typeof HOST_CONTRACT;
+  name: string;
+  version: string;
+  /** A newer PiSpark ready to install here. */
+  update?: string;
+}
+
+/** What the page tells the host. */
+export type ToHost =
+  | { v: 1; type: "hello"; app: "pispark"; version: string }
+  | { v: 1; type: "identity"; name: string; version: string; update?: string }
+  | ({ v: 1; type: "now" } & NowSummary)
+  | { v: 1; type: "where"; route: string; title: string }
+  /** The person pressed the server's name: the host shows its servers. */
+  | { v: 1; type: "places" };
+
+/** What the host tells the page. */
+export type FromHost =
+  /** The host's answer to `hello`: who it is and what it offers. */
+  | { v: 1; type: "host"; name: string; version: string; can: HostCapability[] }
+  /** Go to a page address (a notification or a shortcut was tapped). */
+  | { v: 1; type: "open"; route: string };
+
+const LINES = 20;
+/** Now, for a host: the counts and the first lines, waiting first. */
+export function nowSummary(attention: Attention): NowSummary {
+  const items = [...attention.waiting, ...attention.failed, ...attention.away]
+    .slice(0, LINES)
+    .map(({ key, kind, title, detail, source, href }): NowLine => ({
+      key,
+      kind,
+      title,
+      detail,
+      ...(source ? { source } : {}),
+      ...(href ? { route: href } : {}),
+    }));
+  return { waiting: attention.waiting.length, failed: attention.failed.length, live: attention.live, items };
+}
+
+const text = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
+
+/** A message from the host, or nothing: too large, not JSON, another version or a type this page doesn't know. */
+export function fromHost(message: unknown): FromHost | undefined {
+  if (typeof message !== "string" || message.length > HOST_MESSAGE_MAX) return;
+  let value: unknown;
+  try {
+    value = JSON.parse(message);
+  } catch {
+    return;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const v = value as Record<string, unknown>;
+  if (v.v !== HOST_CONTRACT) return;
+  if (v.type === "host" && text(v.name, 80) && text(v.version, 40) && Array.isArray(v.can))
+    return {
+      v: 1,
+      type: "host",
+      name: v.name,
+      version: v.version,
+      can: CAPABILITIES.filter((each) => (v.can as unknown[]).includes(each)),
+    };
+  if (v.type === "open" && text(v.route, 512) && v.route.startsWith("#/")) return { v: 1, type: "open", route: v.route };
+  return;
+}
