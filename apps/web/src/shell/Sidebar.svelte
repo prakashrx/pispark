@@ -9,6 +9,7 @@
   import Icon from "../lib/ui/Icon.svelte";
   import Input from "../lib/ui/Input.svelte";
   import InputFrame from "../lib/ui/InputFrame.svelte";
+  import SparkMark from "../lib/ui/SparkMark.svelte";
   import StatusMark from "../lib/ui/StatusMark.svelte";
   import AppIcons from "../features/apps/AppIcons.svelte";
   import SessionTree from "../features/workspace/SessionTree.svelte";
@@ -76,7 +77,7 @@
 <div class="sidebar" class:screen>
   <div class="head">
     <a href="#/" class="brand">
-      <span class="brand-mark" aria-hidden="true">π</span>
+      <SparkMark />
       <span class="brand-name">PiSpark</span>
     </a>
     <!-- Quiet when the server is reached; otherwise said in words, not only colour. -->
@@ -134,14 +135,14 @@
         {:else}
           {#if screen && !client.catalogLoading && client.providers.noProvider}
             <div class="first">
-              <span class="brand-mark first-mark" aria-hidden="true">π</span>
+              <span class="first-mark"><SparkMark size={44} /></span>
               <p class="first-title">Welcome to PiSpark</p>
               <p class="first-text">Connect a model provider first, such as OpenAI or Anthropic. It takes a minute.</p>
               <a class="ui-button" data-variant="primary" href="#/settings/providers">Set up a provider</a>
             </div>
           {:else if screen && !client.catalogLoading}
             <div class="first">
-              <span class="brand-mark first-mark" aria-hidden="true">π</span>
+              <span class="first-mark"><SparkMark size={44} /></span>
               <p class="first-title">No sessions yet</p>
               <p class="first-text">Ask anything to start one. Sessions keep running here, even with the browser closed.</p>
               <a class="ui-button" data-variant="primary" href="#/new">New session</a>
@@ -227,21 +228,6 @@
     font-size: var(--text-lg);
     font-weight: 600;
     letter-spacing: -0.01em;
-  }
-  /* PiSpark's own mark: π on the theme's brand gradient. */
-  .brand-mark {
-    display: inline-grid;
-    place-items: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    border-radius: var(--radius-sm);
-    background: var(--brand-gradient);
-    color: #fff;
-    font-weight: 700;
-    line-height: 1;
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 0.12),
-      inset 0 1px 0 rgb(255 255 255 / 0.25);
   }
   .backend {
     display: inline-flex;
@@ -373,10 +359,6 @@
     text-align: center;
   }
   .first-mark {
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: var(--radius-md);
-    font-size: var(--text-xl);
     margin-bottom: 0.25rem;
   }
   .first-title {
