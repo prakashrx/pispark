@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { edited } from "../../../plugins/extensions/memory/index.js";
-import { CAPS, check, claimPlace, EMPTY_TASKS, kindOf, scopeOf } from "../../../plugins/extensions/memory/store.js";
+import { CAPS, check, EMPTY_TASKS, kindOf, scopeOf } from "../../../plugins/extensions/memory/store.js";
 import { testHome } from "./fixtures/home.js";
 import { eventually, type LocalRequest } from "./fixtures/local-provider.js";
 import { sessionText } from "./fixtures/session.js";
@@ -16,26 +16,26 @@ const memoryOf = (request: LocalRequest) =>
     ?.memory ?? "";
 const call = (name: string, args: object) => `tool:${name}:${JSON.stringify(args)}`;
 
-test("memory layout: each scope's own files, nothing else, and each with its cap", () => {
-  const s = scopeOf("/home/p/.pispark", "builder", "/work/shop");
-  const own = s.placeDir;
+test("memory layout: you.md for every agent, and each agent's own memory inside its folder; nothing else", () => {
+  const s = scopeOf("/home/p/.pispark", "builder");
+  const own = join(s.home, "agents", "builder", "memory");
+  assert.equal(s.own, own);
   assert.deepEqual(kindOf(s, join(s.root, "you.md")), { kind: "you", cap: CAPS.you });
-  assert.match((kindOf(s, join(s.root, "agents", "builder.md")) as { refused: string }).refused, /goes in that agent/);
-  assert.equal(s.placeDir, join(s.root, "places", "shop"), "a place's folder is named after it");
-  assert.deepEqual(kindOf(s, join(s.root, "skills", "pr-summary", "SKILL.md")), { kind: "skill", cap: 8000, skill: "pr-summary" });
-  assert.equal((kindOf(s, join(own, "skills", "live-test", "scripts", "check.sh")) as { kind: string }).kind, "skill-file");
-  assert.match((kindOf(s, join(own, "skills", "Live Test", "SKILL.md")) as { refused: string }).refused, /folder of its own/);
-  assert.match((kindOf(s, join(own, "place.json")) as { refused: string }).refused, /kept by memory/);
+  assert.match((kindOf(s, join(s.root, "notes.md")) as { refused: string }).refused, /only you\.md/);
+  assert.match((kindOf(s, join(s.root, ".history", "x")) as { refused: string }).refused, /history/);
   assert.deepEqual(kindOf(s, join(own, "notes.md")), { kind: "notes", cap: CAPS.notes });
   assert.deepEqual(kindOf(s, join(own, "tasks.md")), { kind: "tasks", cap: CAPS.tasks });
   assert.equal((kindOf(s, join(own, "tasks", "open-ports.md")) as { kind: string }).kind, "detail");
   assert.match((kindOf(s, join(own, "tasks", "Open Ports.md")) as { refused: string }).refused, /lowercase/);
-  assert.match((kindOf(s, join(s.root, "places", "elsewhere-12345678", "notes.md")) as { refused: string }).refused, /another place/);
-  assert.match((kindOf(s, join(s.root, ".history", "x")) as { refused: string }).refused, /history/);
+  assert.deepEqual(kindOf(s, join(own, "skills", "release", "SKILL.md")), { kind: "skill", cap: 8000, skill: "release" });
+  assert.equal((kindOf(s, join(own, "skills", "release", "scripts", "check.sh")) as { kind: string }).kind, "skill-file");
+  assert.match((kindOf(s, join(own, "skills", "Release", "SKILL.md")) as { refused: string }).refused, /folder of its own/);
+  assert.match((kindOf(s, join(s.home, "agents", "default", "memory", "notes.md")) as { refused: string }).refused, /another agent/);
+  assert.equal(kindOf(s, join(s.home, "agents", "builder", "agent.json")), undefined, "the agent's own setup is not memory");
   assert.equal(kindOf(s, "/work/shop/README.md"), undefined, "a project file is not memory");
 });
 
-test("memory checks: a cap refuses with what to do; the task list keeps one line per item and ten done", () => {
+test("memory checks: a cap refuses with what to do; the task list keeps one line per item and ten done; a skill is named and described", () => {
   assert.equal(check("notes", CAPS.notes, "short"), undefined);
   assert.match(check("notes", CAPS.notes, "x".repeat(CAPS.notes + 1))!, /over its 2000\. Make room first/);
   assert.equal(check("tasks", CAPS.tasks, EMPTY_TASKS), undefined);
@@ -56,45 +56,49 @@ test("memory checks: a cap refuses with what to do; the task list keeps one line
   assert.equal(check("skill", 8000, skill, "pr-summary"), undefined);
   assert.match(check("skill", 8000, skill, "other")!, /folder's name/);
   assert.match(check("skill", 8000, "Steps only", "pr-summary")!, /frontmatter/);
+  assert.match(check("skill", 8000, skill.replace("written, for", "written: for"), "pr-summary")!, /not valid YAML/);
   assert.match(check("skill", 8000, skill.replace(/description: .*/, "description: PRs"), "pr-summary")!, /when to use it/);
   assert.equal(edited("a b c", { edits: [{ oldText: "b", newText: "B" }] }), "a B c");
   assert.equal(edited("a b b", { edits: [{ oldText: "b", newText: "B" }] }), undefined, "an ambiguous edit can't be previewed");
 });
 
-test("memory places: named after their folder, a second of the same name gets -2, and a repository that moved keeps its memory", async (t) => {
-  const { mkdtemp, rm, rename } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const root = await mkdtemp(join(tmpdir(), "pispark-memory-places-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const home = join(root, "home");
-  const repo = async (path: string, remote?: string) => {
-    await mkdir(join(path, ".git"), { recursive: true });
-    await writeFile(join(path, ".git", "config"), remote ? `[remote "origin"]\n\turl = ${remote}\n` : "");
-  };
-  await repo(join(root, "a", "shop"), "git@github.com:me/shop.git");
-  await repo(join(root, "b", "shop"));
-  const first = scopeOf(home, "builder", join(root, "a", "shop"));
-  await claimPlace(first);
-  assert.equal(first.placeDir, join(first.root, "places", "shop"));
-  const second = scopeOf(home, "builder", join(root, "b", "shop"));
-  assert.equal(second.placeDir, join(second.root, "places", "shop-2"), "another folder of the same name is its own place");
-  assert.equal(scopeOf(home, "builder", join(root, "a", "shop")).known, true, "the same folder finds its place again");
-  // The repository moves: its remote says it is the same place, and the place now names the new folder.
-  await rename(join(root, "a", "shop"), join(root, "c-shop"));
-  const moved = scopeOf(home, "builder", join(root, "c-shop"));
-  assert.equal(moved.placeDir, first.placeDir);
-  await claimPlace(moved);
-  assert.equal(scopeOf(home, "builder", join(root, "c-shop")).known, true);
+test("memory: each agent keeps its own, in any folder; an agent built on another doesn't inherit what it remembers", async () => {
+  const h = await testHome("pispark-memory-agents-");
+  h.provider.automatic = true;
+  const runtime = new SessionRuntime(h.configuration);
+  try {
+    const folder = await h.folder("shared");
+    await h.agent("keeper", { name: "Keeper", resources: { extensions: ["bundled:memory"] } });
+    await h.agent("helper", { name: "Helper", base: ["keeper"] });
+    await mkdir(join(h.home, "memory"), { recursive: true });
+    await writeFile(join(h.home, "memory", "you.md"), "Prefers quiet UI.\n");
+    await mkdir(join(h.home, "agents", "keeper", "memory"), { recursive: true });
+    await writeFile(join(h.home, "agents", "keeper", "memory", "notes.md"), "Keeper's own note.\n");
+
+    const keeper = await runtime.create({ folder, agent: "keeper" });
+    await runtime.start(keeper.id, "hello").completion;
+    assert.match(memoryOf(h.provider.requests.at(-1)!), /Keeper's own note/);
+    // Same folder, an agent built on keeper: it has memory (the extension is inherited), you.md, and none of keeper's.
+    const helper = await runtime.create({ folder, agent: "helper" });
+    await runtime.start(helper.id, "hello").completion;
+    const brief = memoryOf(h.provider.requests.at(-1)!);
+    assert.match(brief, /Prefers quiet UI/);
+    assert.doesNotMatch(brief, /Keeper's own note/);
+    assert.match(brief, /agents[\\/]+helper[\\/]+memory/);
+  } finally {
+    await runtime.shutdown();
+    await h.remove();
+  }
 });
 
-test("memory: the brief is loaded each session, writes are checked and kept, and another place's memory is refused", async () => {
+test("memory: the brief is loaded each session, writes are checked and kept, skills load, and it can be switched off", async () => {
   const h = await testHome("pispark-memory-");
   h.provider.automatic = true;
   const runtime = new SessionRuntime(h.configuration);
   try {
     const place = await h.folder("shop", { "README.md": "A shop." });
     await h.agent("keeper", { name: "Keeper", resources: { extensions: ["bundled:memory"] } });
-    const s = scopeOf(h.home, "keeper", place);
+    const s = scopeOf(h.home, "keeper");
     await mkdir(join(h.home, "memory"), { recursive: true });
     await writeFile(join(h.home, "memory", "you.md"), "Prefers quiet UI.\n");
 
@@ -103,32 +107,32 @@ test("memory: the brief is loaded each session, writes are checked and kept, and
     const first = memoryOf(h.provider.requests.at(-1)!);
     assert.match(first, /## Memory/);
     assert.match(first, /Prefers quiet UI\./);
-    assert.match(first, /How this place \(.*shop\) is now/);
+    assert.match(first, /What you, the keeper agent, know/);
     assert.match(first, /pispark_find searches them/);
 
     // A good write is saved, says so, and its earlier version is kept.
-    const tasks = join(s.placeDir, "tasks.md");
+    const tasks = join(s.own, "tasks.md");
     await runtime.start(session.id, call("write", { path: tasks, content: "## Open\n- Add TLS\n\n## Done lately\n" })).completion;
     assert.equal(await readFile(tasks, "utf8"), "## Open\n- Add TLS\n\n## Done lately\n");
-    assert.match(sessionText(runtime, session.id), /Saved to memory: places/);
+    assert.match(sessionText(runtime, session.id), /Saved to memory: agents/);
     await runtime.start(session.id, call("write", { path: tasks, content: "## Open\n- Add TLS\n- Rotate keys\n\n## Done lately\n" }))
       .completion;
     assert.equal(readdirSync(join(h.home, "memory", ".history")).length, 1, "the version it replaced is kept");
 
-    // Over a cap, a wrong shape, or another place: refused with the reason, and nothing changes.
-    await runtime.start(session.id, call("write", { path: join(s.placeDir, "notes.md"), content: "x".repeat(CAPS.notes + 10) })).completion;
+    // Over a cap, or another agent's memory: refused with the reason, and nothing changes.
+    await runtime.start(session.id, call("write", { path: join(s.own, "notes.md"), content: "x".repeat(CAPS.notes + 10) })).completion;
     assert.match(sessionText(runtime, session.id), /Not saved\. It would hold 2010 characters/);
-    assert.equal(existsSync(join(s.placeDir, "notes.md")), false);
-    await runtime.start(session.id, call("write", { path: join(h.home, "memory", "places", "other-00000000", "notes.md"), content: "x" }))
+    assert.equal(existsSync(join(s.own, "notes.md")), false);
+    await runtime.start(session.id, call("write", { path: join(h.home, "agents", "other", "memory", "notes.md"), content: "x" }))
       .completion;
-    assert.match(sessionText(runtime, session.id), /another place's memory/);
+    assert.match(sessionText(runtime, session.id), /another agent's memory/);
 
-    // A new session sees what was saved; the brief stays the same within a session.
+    // A new session sees what was saved.
     const next = await runtime.create({ folder: place, agent: "keeper" });
     await runtime.start(next.id, "hello").completion;
     assert.match(memoryOf(h.provider.requests.at(-1)!), /- Rotate keys/);
-    // A skill written into this place's memory loads in the next session, like any other skill.
-    const skillFile = join(s.placeDir, "skills", "restock", "SKILL.md");
+    // A skill the agent writes loads in its next session, like any other skill.
+    const skillFile = join(s.own, "skills", "restock", "SKILL.md");
     await runtime.start(
       next.id,
       call("write", {
@@ -143,7 +147,6 @@ test("memory: the brief is loaded each session, writes are checked and kept, and
     assert.match(JSON.stringify(h.provider.requests.at(-1)!.context.messages), /restock/);
 
     // The status line switches memory off for this session: nothing reaches the agent, nothing is saved, and it stays off after a reload.
-    const other0 = () => session.id;
     const status = () => runtime.session(next.id).extensions.views.find((v) => v.point === "session.status" && v.key === "memory");
     await eventually(() => status() !== undefined);
     assert.deepEqual(status()?.props, { off: false });
@@ -157,7 +160,7 @@ test("memory: the brief is loaded each session, writes are checked and kept, and
     await runtime.reload(next.id);
     await eventually(() => (status()?.props as { off?: boolean } | undefined)?.off === true);
     // A session another one starts has memory off unless the person turns it on.
-    await runtime.start(other0(), call("pispark_start_session", { brief: "check the shop's README", agent: "keeper" })).completion;
+    await runtime.start(session.id, call("pispark_start_session", { brief: "check the shop's README", agent: "keeper" })).completion;
     const childAsk = h.provider.requests.find(
       (r) =>
         JSON.stringify(r.context.messages).includes("check the shop's README") &&

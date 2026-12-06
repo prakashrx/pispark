@@ -1,13 +1,14 @@
 import { homedir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { check, claimPlace, details, files, keep, kindOf, readText, realish, scopeOf, skillDirs, type Scope } from "./store.js";
+import { check, details, files, keep, kindOf, readText, scopeOf, skillDir, type Scope } from "./store.js";
 
 /**
- * memory: what an agent remembers across sessions, kept by PiSpark outside every project.
+ * memory: what an agent remembers across sessions, kept inside the agent itself (and what is about the person, once).
  *
  * A few small files are put in front of the agent at the start of each session: about the person,
- * and how this place stands with its open items. Skills it keeps load like any other. Each file has a cap, so
+ * and what this agent knows with its open items, kept inside the agent's own folder. Skills it
+ * learned load like any other, for this agent only. Each file has a cap, so
  * what is always loaded stays small; a write over a cap is refused with what to do instead. Detail
  * goes in files read only when needed, and anything older is in the sessions themselves, which the
  * agent searches with PiSpark's `pispark_find` and reads with `pispark_look`. See README.md.
@@ -50,7 +51,7 @@ export function edited(before: string | undefined, input: Record<string, unknown
 export async function brief(scope: Scope, child: boolean): Promise<string> {
   const parts = [
     "## Memory",
-    `What you remember across sessions. PiSpark keeps it outside the project, in ${scope.root}, as plain files you change with your ordinary file tools. These are loaded at the start of each session; each has a cap, and a write over it is refused, so keep them short and true. A file that doesn't exist yet is created by writing it.`,
+    `What you remember across sessions: you.md about the person, for every agent, and your own memory in your agent's folder (${scope.own}), which no other agent reads. Plain files you change with your ordinary file tools. These are loaded at the start of each session; each has a cap, and a write over it is refused, so keep them short and true. A file that doesn't exist yet is created by writing it.`,
   ];
   for (const file of files(scope)) {
     const text = ((await readText(file.path)) ?? "").trim();
@@ -58,15 +59,15 @@ export async function brief(scope: Scope, child: boolean): Promise<string> {
   }
   const index = await details(scope);
   parts.push(
-    `### Detail, read when needed (${scope.placeDir})\n${index.length ? index.map((name) => `- ${name}`).join("\n") : "(none yet)"}`,
+    `### Detail, read when needed (${scope.own})\n${index.length ? index.map((name) => `- ${name}`).join("\n") : "(none yet)"}`,
     [
       "### Where things go",
       "- How the person likes to work, their taste and preferences: you.md.",
-      "- How this place is now (its setup, what is true and will matter): notes.md, rewritten as things change; detail in notes/<topic>.md.",
+      "- What you know about your work (setups, decisions, what is true and will matter): notes.md, rewritten as things change; detail in notes/<topic>.md.",
       '- Each unfinished thing: one line under "## Open" in tasks.md, with its full state in tasks/<name>.md. When it is done, its line moves to "## Done lately" as "YYYY-MM-DD: what was done or decided".',
       '- A lasting instruction ("always", "never", "from now on") is saved at once, where it belongs; a correction you only inferred, ask about once.',
-      `- A procedure: a skill. When the person asks you to remember how to do something, or you follow the same steps a second time, write it as skills/<name>/SKILL.md (frontmatter with name: <name> and a description of what it does and when to use it, then the steps): in ${join(scope.placeDir, "skills")} when it is about this place, in ${join(scope.root, "skills")} when it holds anywhere. Fix a skill you used that turned out wrong. Skills load at the next session.`,
-      `- A skill that belongs to one agent's role, not to the person or this place: ask the person once, then move its folder to ${join(scope.agentDir, "skills")} and add "local:<name>" to resources.skills in ${join(scope.agentDir, "agent.json")}. The other way too: an agent's skill that holds for any agent can move into memory.`,
+      `- A procedure: a skill. When the person asks you to remember how to do something, or you follow the same steps a second time, write it as skills/<name>/SKILL.md (frontmatter with name: <name> and a description of what it does and when to use it, then the steps) in ${skillDir(scope)}. Fix a skill you used that turned out wrong. Skills load at your next session.`,
+      "- Facts every agent working in a repository should know belong in that repository's AGENTS.md, not in your memory.",
       "- Never keep secrets. Don't copy what the project's own files already say: point to them.",
       "- Older detail lives in earlier sessions: pispark_find searches them, pispark_look reads one. Look there before asking the person something they may have settled.",
     ].join("\n"),
@@ -111,11 +112,21 @@ export default function memory(pi: ExtensionAPI) {
   let run = { worked: false, kept: false, reminded: false, said: undefined as string | undefined };
   const pending = new Map<string, { file: string; before: string | undefined }>();
 
+  /** PiSpark's data folder: as PiSpark says, else two above the session's own folder (`<home>/sessions/<id>`). */
+  const homeOf = (ctx: ExtensionContext) => {
+    if (home) return home;
+    try {
+      return dirname(dirname(ctx.sessionManager.getSessionDir()));
+    } catch {
+      return join(homedir(), ".pispark");
+    }
+  };
+
   const scopeFor = async (ctx: ExtensionContext) => {
     if (scope) return scope;
     const { agent, startedBy } = await self();
     child = startedBy !== undefined;
-    scope = scopeOf(home ?? join(homedir(), ".pispark"), agent ?? "default", ctx.cwd);
+    scope = scopeOf(homeOf(ctx), agent ?? "default");
     return scope;
   };
 
@@ -137,8 +148,11 @@ export default function memory(pi: ExtensionAPI) {
       },
     });
 
-  // The skills memory keeps load like any other, for every place and for this one (again on reload).
-  pi.on("resources_discover", (event) => ({ skillPaths: skillDirs(scopeOf(home ?? join(homedir(), ".pispark"), "default", event.cwd)) }));
+  // The skills this agent learned load like any other, for this agent only (again on reload).
+  pi.on("resources_discover", async (_event, ctx) => {
+    const { agent } = await self();
+    return { skillPaths: [skillDir(scopeOf(homeOf(ctx), agent ?? "default"))] };
+  });
 
   pi.on("session_start", async (_event, ctx) => {
     frozen = undefined;
@@ -194,7 +208,6 @@ export default function memory(pi: ExtensionAPI) {
     const after = event.toolName === "write" ? (typeof input.content === "string" ? input.content : undefined) : edited(before, input);
     const reason = after === undefined ? undefined : check(kind.kind, kind.cap, after, kind.skill);
     if (reason) return { block: true, reason: `Not saved. ${reason}` };
-    if (realish(file).startsWith(s.placeDir)) await claimPlace(s);
     await keep(s, file, before);
     pending.set(event.toolCallId, { file, before });
     return undefined;
@@ -219,7 +232,7 @@ export default function memory(pi: ExtensionAPI) {
     return {
       content: [
         ...event.content,
-        { type: "text" as const, text: `\n(Saved to memory: ${relative(s.root, change.file)}. Later sessions see it.)` },
+        { type: "text" as const, text: `\n(Saved to memory: ${relative(s.home, change.file)}. Later sessions see it.)` },
       ],
     };
   });
@@ -238,7 +251,7 @@ export default function memory(pi: ExtensionAPI) {
       rules
         ? `1. Check what you did against the person's rules and preferences, and do now anything they call for that you haven't (for example committing, or how things should look):\n${rules}`
         : "1. Check what you did against what the person asked for.",
-      `2. Bring memory up to date${run.kept ? " if something changed since you last saved" : ""}: a task that started, changed or finished, or a note about this place that is no longer true.`,
+      `2. Bring memory up to date${run.kept ? " if something changed since you last saved" : ""}: a task that started, changed or finished, or a note that is no longer true.`,
       "If nothing needs doing, end your turn without saying anything more.",
     ].join("\n");
     return {
@@ -257,7 +270,7 @@ export default function memory(pi: ExtensionAPI) {
       try {
         const s = await scopeFor(ctx);
         if (said && said.trim().length >= 16) await capture(ctx, s, said);
-        // What the run changed in this place is put in order: a newer line wins over the line it makes untrue.
+        // What the run changed is put in order: a newer line wins over the line it makes untrue.
         if (kept) await tidy(ctx, s);
       } catch {
         // Nothing here may disturb the session; the agent's own saving still stands.
@@ -266,11 +279,11 @@ export default function memory(pi: ExtensionAPI) {
   });
 }
 
-const TIDY = `You keep a project's memory true. You get its notes (how the project is now) and its task list. Fix only what is no longer true: when a newer line says something that makes an older one wrong (a count, a state, "not committed" after it was committed, an open task that a done line closes), correct or remove the older one. Merge lines that say the same thing. Never drop a fact that nothing contradicts, never invent one, keep the wording otherwise, and keep the task list's shape: "## Open" then "## Done lately", one line per item starting with "- ".
+const TIDY = `You keep an agent's memory true. You get its notes (what it knows) and its task list. Fix only what is no longer true: when a newer line says something that makes an older one wrong (a count, a state, "not committed" after it was committed, an open task that a done line closes), correct or remove the older one. Merge lines that say the same thing. Never drop a fact that nothing contradicts, never invent one, keep the wording otherwise, and keep the task list's shape: "## Open" then "## Done lately", one line per item starting with "- ".
 
 Reply with JSON only: {"notes": "…", "tasks": "…"} with each file's full new text, or {} when nothing needs fixing.`;
 
-/** Puts a place's notes and tasks in order after a run changed them, on the session's model; kept only when each file still passes its checks. */
+/** Puts the agent's notes and tasks in order after a run changed them, on the session's model; kept only when each file still passes its checks. */
 async function tidy(ctx: ExtensionContext, scope: Scope): Promise<void> {
   const all = files(scope);
   const notes = all.find((f) => f.key === "notes")!;
@@ -292,7 +305,7 @@ async function tidy(ctx: ExtensionContext, scope: Scope): Promise<void> {
     .map((c) => c.text)
     .join("");
   const found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { notes?: unknown; tasks?: unknown };
-  const { writeFile } = await import("node:fs/promises");
+  const { mkdir, writeFile } = await import("node:fs/promises");
   for (const [file, kind, next] of [
     [notes, "notes", found.notes],
     [tasks, "tasks", found.tasks],
@@ -304,16 +317,16 @@ async function tidy(ctx: ExtensionContext, scope: Scope): Promise<void> {
     // A tidy that would shrink a file by more than half is more likely a loss than a fix.
     if (fresh.length < old.length / 2) continue;
     await keep(scope, file.path, old || undefined);
-    await claimPlace(scope);
+    await mkdir(scope.own, { recursive: true });
     await writeFile(file.path, fresh);
   }
 }
 
 const CAPTURE = `You keep a person's lasting instructions for their AI agents. You get what memory already holds and one new message from the person. Find only what should hold beyond the task at hand: a rule ("never push without asking"), a preference or taste ("quiet UI, small buttons"), a way of working ("small commits, plain English messages"), or a correction of how the agent works. Ignore requests for this task, questions, and facts about progress.
 
-Each item goes to "you" when it is about how the person likes things done anywhere, or to "place" when it only concerns this project. Leave out what memory already says, even in other words. Write each item as one short line in plain words.
+Each item goes to "you" when it is about how the person likes things done anywhere, or to "agent" when it is a fact about this agent's work (a setup, a decision, how something is done here). Leave out what memory already says, even in other words. Write each item as one short line in plain words.
 
-Reply with JSON only: {"you": ["…"], "place": ["…"]}. Both lists are usually empty.`;
+Reply with JSON only: {"you": ["…"], "agent": ["…"]}. Both lists are usually empty.`;
 
 /** Keeps what holds beyond this run from the person's own words, on the session's model, appended to you.md or notes.md within their caps. */
 async function capture(ctx: ExtensionContext, scope: Scope, said: string): Promise<void> {
@@ -333,14 +346,14 @@ async function capture(ctx: ExtensionContext, scope: Scope, said: string): Promi
     .filter((c): c is { type: "text"; text: string } => c.type === "text")
     .map((c) => c.text)
     .join("");
-  const found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { you?: unknown; place?: unknown };
+  const found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { you?: unknown; agent?: unknown };
   const lines = (value: unknown) =>
     Array.isArray(value)
       ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0).map((v) => v.trim().slice(0, 200))
       : [];
   for (const [file, add] of [
     [you!, lines(found.you)],
-    [notes!, lines(found.place)],
+    [notes!, lines(found.agent)],
   ] as const) {
     if (!add.length) continue;
     const before = (await readText(file.path)) ?? "";
@@ -348,7 +361,6 @@ async function capture(ctx: ExtensionContext, scope: Scope, said: string): Promi
     // Over its cap, nothing is added here: the agent is told to make room when it next writes.
     if (next.length > file.cap) continue;
     await keep(scope, file.path, before || undefined);
-    if (file.key === "notes") await claimPlace(scope);
     const { mkdir, writeFile } = await import("node:fs/promises");
     const { dirname } = await import("node:path");
     await mkdir(dirname(file.path), { recursive: true });
