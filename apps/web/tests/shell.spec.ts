@@ -18,10 +18,12 @@ test("phone: the session list is the first screen, and each screen goes back to 
   await page.goto("/");
   const list = page.getByRole("main", { name: "Sessions" });
   await expect(list.getByText("No sessions yet")).toBeVisible();
-  // The destinations are a bar at the bottom.
-  const bar = page.locator(".foot.bar");
-  for (const name of ["Agents", "Settings"]) await expect(bar.getByRole("link", { name })).toBeVisible();
-  expect((await bar.boundingBox())!.y + (await bar.boundingBox())!.height).toBeCloseTo(844, 0);
+  // Agents, Settings and New session are icons in the head, beside PiSpark's mark; no bar at the bottom.
+  for (const name of ["Agents", "Settings", "New session"]) {
+    const link = list.getByRole("link", { name, exact: true }).first();
+    await expect(link).toBeVisible();
+    expect((await link.boundingBox())!.y).toBeLessThan(60);
+  }
 
   await list.getByRole("link", { name: "New session" }).first().click();
   await expect(page.getByRole("heading", { name: "New session", level: 1 })).toBeVisible();
@@ -38,7 +40,7 @@ test("phone: the session list is the first screen, and each screen goes back to 
   await page.goBack();
 
   // Settings: the list of sections, each its own screen with back to the list.
-  await page.locator(".foot.bar").getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("main", { name: "Sessions" }).getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: /Providers & models/ }).click();
   await expect(page.getByRole("heading", { name: "Providers & models", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Back" }).click();

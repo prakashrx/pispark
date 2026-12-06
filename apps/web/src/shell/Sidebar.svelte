@@ -1,23 +1,25 @@
 <script lang="ts">
   /**
-   * The app's navigation (design language §1.1): New session and Search, Apps, sessions by date,
-   * Archived; at the foot, app-wide facts worth knowing (a run that failed, what runs now), then
-   * Agents and Settings. The same content is the sidebar on expanded, the drawer on medium and the
-   * first screen on compact, where its destinations become a bar at the bottom.
+   * The app's navigation: PiSpark's mark, then Agents, Settings and New session as icons; Search,
+   * Apps (on compact), sessions by date, Archived. The mark is also the status: it says when a
+   * session works, how many wait for you and when a run didn't work, and pressing it shows Now in
+   * place of the sessions. The same content is the sidebar on expanded, the drawer on medium and
+   * the first screen on compact.
    */
   import { untrack } from "svelte";
   import Icon from "../lib/ui/Icon.svelte";
   import Input from "../lib/ui/Input.svelte";
   import InputFrame from "../lib/ui/InputFrame.svelte";
   import SparkMark from "../lib/ui/SparkMark.svelte";
-  import StatusMark from "../lib/ui/StatusMark.svelte";
   import AppIcons from "../features/apps/AppIcons.svelte";
   import SessionTree from "../features/workspace/SessionTree.svelte";
   import SessionRow from "../features/workspace/SessionRow.svelte";
   import { useSessions } from "../features/workspace/session-client.svelte";
-  import { dateGroups, sessionName, sessionRoute, sessionState } from "../features/workspace/session-presentation";
-  import { go, href, type Route } from "../routes";
-  import { everywhere, isFailedRun, isRunning, sourcesOf } from "../features/started/work";
+  import { dateGroups, sessionName } from "../features/workspace/session-presentation";
+  import type { Route } from "../routes";
+  import NowList from "../features/now/NowList.svelte";
+  import { nowOf, sparkOf } from "../features/now/now";
+  import { sourcesOf } from "../features/started/work";
   import { layout } from "./layout.svelte";
   import { router } from "./router.svelte";
 
@@ -27,7 +29,6 @@
   function restoreList(node: HTMLElement) {
     if (screen) node.scrollTop = client.phoneList.top;
   }
-  let step = 0;
 
   const backend = $derived(
     ["Connected", "Live", "Unloaded"].includes(client.connection) ? "ok" : client.connection === "Disconnected" ? "offline" : "connecting",
@@ -51,35 +52,27 @@
     if (openAt < 0) return;
     sessionsNav?.querySelector<HTMLElement>('a[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   });
-  const needsYou = $derived(newestFirst.filter((session) => sessionState(session) === "needs-you"));
-  // What runs without you speaks at the foot only when there is something to say: a run that
-  // failed first, else what runs now. Nothing at all while everything is fine and still.
-  const works = $derived(everywhere(sourcesOf(client), Date.now()));
-  const failed = $derived(works.filter(isFailedRun));
-  const running = $derived(works.filter(isRunning).length);
-  const failedText = $derived(
-    failed.length > 1
-      ? `${failed.length} runs failed`
-      : failed[0]?.kind === "routine"
-        ? `${failed[0].title} failed`
-        : `Scheduled run failed · ${failed[0]?.of ?? ""}`,
-  );
+  // What is for you, and the mark that says so. Read again as the lists change.
+  const now = $derived(nowOf(sourcesOf(client), Date.now()));
+  const spark = $derived(sparkOf(now, client.sessions));
   const route = $derived(router.route);
   const at = (name: Route["name"]) => (route.name === name ? "page" : undefined);
-  const atBackground = $derived(route.name === "settings" && route.section === "background" ? "page" : undefined);
-
-  function nextNeedingYou() {
-    const session = needsYou[step++ % needsYou.length];
-    if (session) go(sessionRoute(session));
-  }
 </script>
 
 <div class="sidebar" class:screen>
   <div class="head">
-    <a href="#/" class="brand">
-      <SparkMark />
+    <button
+      type="button"
+      class="brand"
+      aria-pressed={layout.now}
+      aria-label={`Now${spark.label ? `: ${spark.label}` : ""}`}
+      title={layout.now ? "Back to sessions" : spark.label || "Now"}
+      data-purpose="now-toggle"
+      onclick={() => layout.toggleNow()}
+    >
+      <SparkMark count={spark.count} failed={spark.failed} live={spark.live} />
       <span class="brand-name">PiSpark</span>
-    </a>
+    </button>
     <!-- Quiet when the server is reached; otherwise said in words, not only colour. -->
     <span
       class="backend"
@@ -91,26 +84,35 @@
       {#if backend !== "ok"}<span aria-hidden="true">{backend === "offline" ? "Offline" : "Connecting…"}</span>{/if}
     </span>
     <span class="grow"></span>
-    {#if screen}
-      <a class="new-round" href="#/new" aria-label="New session"><Icon name="plus" class="h-5 w-5" /></a>
-    {:else if layout.size === "expanded"}
+    <a
+      class="tap"
+      href="#/agents"
+      aria-label="Agents"
+      title="Agents"
+      aria-current={at("agents")}
+      onclick={() => client.agents.collection()}
+    >
+      <Icon name="people" class="h-4 w-4" />
+    </a>
+    <a class="tap" href="#/settings" aria-label="Settings" title="Settings" aria-current={at("settings")}>
+      <Icon name="settings" class="h-4 w-4" />
+    </a>
+    <a class="tap" href="#/new" aria-label="New session" title="New session" aria-current={at("new")}>
+      <Icon name="compose" class="h-4 w-4" />
+    </a>
+    {#if !screen && layout.size === "expanded"}
       <button type="button" class="tap" aria-label="Hide sidebar" aria-expanded="true" onclick={() => layout.toggleSidebar()}>
         <Icon name="collapse" class="h-4 w-4" />
       </button>
     {/if}
   </div>
 
-  <div class="top">
-    {#if !screen}<a class="new" href="#/new" aria-current={at("new")}><Icon name="plus" class="h-4 w-4" />New session</a>{/if}
-    {#if client.sessions.length}<InputFrame variant="filled" class="search">
+  {#if client.sessions.length && !layout.now}<div class="top">
+      <InputFrame variant="filled" class="search">
         {#snippet leading()}<Icon name="search" class="h-4 w-4" />{/snippet}
         <Input type="search" appearance="bare" label="Search sessions" placeholder="Search" bind:value={query} />
-      </InputFrame>{/if}
-    {#if needsYou.length}<button type="button" class="need" onclick={nextNeedingYou}>
-        <span aria-hidden="true" class="inline-flex"><StatusMark kind="attention" label="Needs you" /></span>
-        <span>{needsYou.length} {needsYou.length === 1 ? "needs" : "need"} you</span>
-      </button>{/if}
-  </div>
+      </InputFrame>
+    </div>{/if}
 
   <div
     class="list"
@@ -119,75 +121,44 @@
       if (screen) client.phoneList.top = event.currentTarget.scrollTop;
     }}
   >
-    {#if screen && !needle}<AppIcons />{/if}
-    <nav aria-label="Sessions" bind:this={sessionsNav}>
-      {#if needle}
-        <p class="label">Results</p>
-        {#each found as session (session.id)}<SessionRow {session} name={sessionName(session)} />{:else}<p class="empty">
-            No session matches “{query.trim()}”.
-          </p>{/each}
-      {:else}
-        {#each groups as group (group.label)}
-          <p class="label">{group.label}</p>
-          <div class="space-y-px">
-            {#each group.items as session (session.id)}<SessionTree {session} name={sessionName(session)} />{/each}
-          </div>
+    <!-- Now holds only what is for you: an app is a line there when it waits, fails or finishes. -->
+    {#if screen && !layout.now && !needle}<AppIcons />{/if}
+    {#if layout.now}<nav aria-label="Now"><NowList {now} /></nav>
+    {:else}<nav aria-label="Sessions" bind:this={sessionsNav}>
+        {#if needle}
+          <p class="label">Results</p>
+          {#each found as session (session.id)}<SessionRow {session} name={sessionName(session)} />{:else}<p class="empty">
+              No session matches “{query.trim()}”.
+            </p>{/each}
         {:else}
-          {#if screen && !client.catalogLoading && client.providers.noProvider}
-            <div class="first">
-              <span class="first-mark"><SparkMark size={44} /></span>
-              <p class="first-title">Welcome to PiSpark</p>
-              <p class="first-text">Connect a model provider first, such as OpenAI or Anthropic. It takes a minute.</p>
-              <a class="ui-button" data-variant="primary" href="#/settings/providers">Set up a provider</a>
+          {#each groups as group (group.label)}
+            <p class="label">{group.label}</p>
+            <div class="space-y-px">
+              {#each group.items as session (session.id)}<SessionTree {session} name={sessionName(session)} />{/each}
             </div>
-          {:else if screen && !client.catalogLoading}
-            <div class="first">
-              <span class="first-mark"><SparkMark size={44} /></span>
-              <p class="first-title">No sessions yet</p>
-              <p class="first-text">Ask anything to start one. Sessions keep running here, even with the browser closed.</p>
-              <a class="ui-button" data-variant="primary" href="#/new">New session</a>
-            </div>
-          {:else}<p class="empty">No sessions yet.</p>{/if}
-        {/each}
-        {#if client.archivedCount}<a class="nav-item archived" href="#/archived" aria-current={at("archived")}>
-            <Icon name="archive" class="h-4 w-4" /><span class="flex-1">Archived</span>
-            <span class="count">{client.archivedCount}</span>
-          </a>{/if}
-      {/if}
-    </nav>
-  </div>
-
-  <div class="foot" class:bar={screen}>
-    {#if client.host.available}<a class="footrow" href={href({ name: "settings", section: "about" })} data-purpose="update-available">
-        <Icon name="arrowUp" class="h-4 w-4 shrink-0" /><span class="flex-1 truncate">Update available · v{client.host.available}</span>
-      </a>{/if}
-    {#if client.schedules.paused}<a class="footrow" href={href({ name: "settings", section: "background" })} data-purpose="runs-paused">
-        <Icon name="clock" class="h-4 w-4 shrink-0" /><span class="flex-1 truncate">Unattended runs paused</span>
-      </a>{/if}
-    {#if failed.length}<a
-        class="footrow failed"
-        href={href({ name: "settings", section: "background" })}
-        aria-current={atBackground}
-        data-purpose="runs-failed"
-      >
-        <Icon name="alert" class="h-4 w-4 shrink-0" /><span class="flex-1 truncate">{failedText}</span>
-      </a>{:else if running && !client.schedules.paused}<a
-        class="footrow quiet"
-        href={href({ name: "settings", section: "background" })}
-        aria-current={atBackground}
-        data-purpose="running"
-      >
-        <span class="live" aria-hidden="true"></span><span class="flex-1 truncate">{running} running</span>
-        <Icon name="chevronRight" class="h-4 w-4 shrink-0" />
-      </a>{/if}
-    <div class="dests">
-      <a class="nav-item" href="#/agents" aria-current={at("agents")} onclick={() => client.agents.collection()}>
-        <Icon name="people" class="h-4 w-4" /><span class="name">Agents</span>
-      </a>
-      <a class="nav-item" href="#/settings" aria-current={at("settings")}>
-        <Icon name="settings" class="h-4 w-4" /><span class="name">Settings</span>
-      </a>
-    </div>
+          {:else}
+            {#if screen && !client.catalogLoading && client.providers.noProvider}
+              <div class="first">
+                <span class="first-mark"><SparkMark size={44} /></span>
+                <p class="first-title">Welcome to PiSpark</p>
+                <p class="first-text">Connect a model provider first, such as OpenAI or Anthropic. It takes a minute.</p>
+                <a class="ui-button" data-variant="primary" href="#/settings/providers">Set up a provider</a>
+              </div>
+            {:else if screen && !client.catalogLoading}
+              <div class="first">
+                <span class="first-mark"><SparkMark size={44} /></span>
+                <p class="first-title">No sessions yet</p>
+                <p class="first-text">Ask anything to start one. Sessions keep running here, even with the browser closed.</p>
+                <a class="ui-button" data-variant="primary" href="#/new">New session</a>
+              </div>
+            {:else}<p class="empty">No sessions yet.</p>{/if}
+          {/each}
+          {#if client.archivedCount}<a class="nav-item archived" href="#/archived" aria-current={at("archived")}>
+              <Icon name="archive" class="h-4 w-4" /><span class="flex-1">Archived</span>
+              <span class="count">{client.archivedCount}</span>
+            </a>{/if}
+        {/if}
+      </nav>{/if}
   </div>
 </div>
 
@@ -199,9 +170,13 @@
     min-height: 0;
     background: var(--sidebar);
     color: var(--sidebar-foreground);
+    /* For the lines of Now and the badge on the mark: this place's own colours. */
+    --line-hover: var(--sidebar-hover);
+    --badge-ring: var(--sidebar);
   }
   .sidebar.screen {
     background: var(--background);
+    --badge-ring: var(--background);
   }
   .screen :global([data-session-link]) {
     font-size: 1rem;
@@ -214,15 +189,22 @@
   .head {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
     min-height: 3rem;
-    padding: 0.25rem 0.5rem 0.25rem 1rem;
+    padding: 0.25rem 0.5rem 0.25rem 0.75rem;
   }
+  /* The mark and the name are one control: Now, and back. */
   .brand {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.625rem;
+    min-height: 2.25rem;
+    margin-right: 0.5rem;
+    padding: 0 0.5rem 0 0.25rem;
     border-radius: var(--radius-sm);
+  }
+  .brand:hover,
+  .brand[aria-pressed="true"] {
+    background: var(--sidebar-hover);
   }
   .brand-name {
     font-size: var(--text-lg);
@@ -272,18 +254,20 @@
     border-radius: var(--radius-sm);
     color: var(--muted-foreground);
   }
-  .tap:hover {
+  .tap:hover,
+  .tap[aria-current="page"] {
     background: var(--sidebar-hover);
     color: var(--foreground);
   }
-  .new-round {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: var(--radius-full);
-    background: var(--interactive);
-    color: var(--interactive-foreground);
+  /* Touch: full-size targets. */
+  @media (hover: none) {
+    .tap {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+    .brand {
+      min-height: 2.75rem;
+    }
   }
   .top {
     display: flex;
@@ -291,39 +275,11 @@
     gap: 0.375rem;
     padding: 0.25rem 0.75rem 0.5rem;
   }
-  .new {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.5rem;
-    padding: 0 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--background);
-    font-size: var(--text-md);
-    font-weight: 500;
-  }
-  .new:hover {
-    background: var(--sidebar-hover);
-  }
   .sidebar :global(.search) {
     min-height: 2.25rem;
   }
   .sidebar :global(.search .ui-input) {
     font-size: var(--text-md);
-  }
-  .need {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.25rem;
-    padding: 0 0.75rem;
-    border-radius: var(--radius);
-    border: 1.5px solid var(--interactive);
-    background: var(--interactive-muted);
-    color: var(--interactive-text);
-    font-size: var(--text-sm);
-    font-weight: 600;
   }
   .list {
     flex: 1;
@@ -369,83 +325,5 @@
     margin-bottom: 0.25rem;
     font-size: var(--text-sm);
     color: var(--muted-foreground);
-  }
-  .foot {
-    padding: 0.5rem;
-    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--sidebar-border);
-  }
-  .dests {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-  .dests .name {
-    flex: 1;
-  }
-  .footrow {
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
-    min-height: 2.25rem;
-    margin-bottom: 0.25rem;
-    padding: 0.375rem 0.75rem;
-    border-radius: var(--radius-sm);
-    background: var(--muted);
-    font-size: var(--text-sm);
-  }
-  .footrow.failed {
-    font-weight: 500;
-  }
-  /* What runs is a fact, not an alarm: no fill, a small live dot. */
-  .footrow.quiet {
-    background: transparent;
-    color: var(--muted-foreground);
-  }
-  .footrow.quiet:hover,
-  .footrow[aria-current="page"] {
-    background: var(--sidebar-hover);
-    color: var(--foreground);
-  }
-  .live {
-    width: 0.5rem;
-    height: 0.5rem;
-    margin: 0 0.25rem;
-    flex-shrink: 0;
-    border-radius: var(--radius-full);
-    background: var(--success);
-    animation: live 2s ease-in-out infinite;
-  }
-  @keyframes live {
-    50% {
-      opacity: 0.35;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .live {
-      animation: none;
-    }
-  }
-  /* Phone: the destinations side by side, icon over label, like a tab bar. */
-  .bar {
-    padding-top: 0.25rem;
-    padding-bottom: calc(0.25rem + env(safe-area-inset-bottom));
-  }
-  .bar .dests {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 0.25rem;
-  }
-  .bar .dests .nav-item {
-    position: relative;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.125rem;
-    min-height: 3.25rem;
-    padding: 0.375rem 0;
-  }
-  .bar .dests .name {
-    flex: none;
-    font-size: var(--text-xs);
   }
 </style>

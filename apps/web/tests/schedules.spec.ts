@@ -42,14 +42,14 @@ fresh("a session's schedules: a dialog from Details, run now, switch off, on Bac
   await expect(row).toHaveCount(1);
   await expect(row.getByText("Every weekday at 9:30 am")).toBeVisible();
   await expect(row.getByText(/^Next /)).toBeVisible();
-  // A schedule is listed where it belongs, in "Started here" and on Background; the session's row carries a clock while it is on.
+  // A schedule is listed where it belongs, in "Started here" and in Schedules; the session's row carries a clock while it is on.
   const sessions = page.getByRole("navigation", { name: "Sessions" });
   await expect(sessions.getByText("On a schedule")).toBeAttached();
   await expect(sessions.getByText(/Still going/)).toHaveCount(0);
 
   // Run now, in the schedule's dialog, sends the prompt at once; the run is recorded and the turn says it was scheduled.
   await row.getByRole("button", { name: /^Every weekday at 9:30 am/ }).click();
-  const schedule = page.getByRole("dialog", { name: "Schedule" });
+  const schedule = page.getByRole("dialog", { name: "Schedule", exact: true });
   await schedule.getByRole("button", { name: "Run now" }).click();
   await expect(schedule.getByText(/Ran now, by hand/)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -62,17 +62,23 @@ fresh("a session's schedules: a dialog from Details, run now, switch off, on Bac
   await expect(row.getByText(/^Ran .* · Off$/)).toBeVisible();
   await expect(sessions.getByText("On a schedule")).toHaveCount(0);
 
-  // Background lists it among what is scheduled, naming its session; Pause all is saved and says so in the sidebar.
-  await page.goto("/#/settings/background");
-  const group = page.getByRole("region", { name: "On a schedule" });
+  // Schedules, over Now, lists it naming its session, switched off; Pause all is saved in Settings › Background and
+  // Now says so.
+  await page.locator('[data-purpose="now-toggle"]').click();
+  await page.getByRole("button", { name: /^Schedules: 0 on/ }).click();
+  const group = page.getByRole("dialog", { name: "Schedules" });
   await expect(group.getByRole("listitem")).toContainText(/daily digest · Ran .* · Off/);
   await expect(group.getByRole("switch", { name: "Run Every weekday at 9:30 am" })).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.goto("/#/settings/background");
   await page.getByRole("switch", { name: "Pause all unattended runs" }).click();
   await expect(page.getByText(/^Paused\. Schedules and routines don’t run/)).toBeVisible();
+  // Now stayed open beside Settings, and says so.
   await expect(page.locator('[data-purpose="runs-paused"]')).toBeVisible();
   expect((await (await page.request.get("/api/settings")).json()).unattendedPaused).toBe(true);
 
-  // The same dialog opens from Background; Delete asks first; Escape keeps it; Delete removes it.
+  // The same dialog opens from Schedules; Delete asks first; Escape keeps it; Delete removes it.
+  await page.getByRole("button", { name: /^Schedules/ }).click();
   await group.getByRole("button", { name: /^Every weekday at 9:30 am/ }).click();
   await expect(schedule.getByText(/Ran now, by hand/)).toBeVisible();
   await schedule.getByRole("button", { name: "Delete" }).click();
@@ -82,9 +88,10 @@ fresh("a session's schedules: a dialog from Details, run now, switch off, on Bac
   await schedule.getByRole("button", { name: "Delete" }).click();
   await schedule.getByRole("group", { name: "Delete this schedule" }).getByRole("button", { name: "Delete" }).click();
   await expect(schedule).toHaveCount(0);
-  await expect(page.getByText(/^Nothing is scheduled/)).toBeVisible();
+  await expect(group.getByText(/^Nothing is scheduled/)).toBeVisible();
+  await page.keyboard.press("Escape");
 
-  // Sessions working at once is set here, a step at a time.
+  // Sessions working at once is set in Settings › Background, a step at a time.
   const atOnce = page.getByRole("group", { name: "Sessions working at once" });
   const before = (await (await page.request.get("/api/settings")).json()).maxRunning as number;
   await atOnce.getByRole("button", { name: "More" }).click();
