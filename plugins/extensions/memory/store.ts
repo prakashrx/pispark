@@ -84,7 +84,12 @@ export function scopeOf(home: string, agent: string, cwd: string): Scope {
 /** The always-loaded files of a scope, each with its cap and what it is for. */
 export function files(scope: Scope) {
   return [
-    { key: "you", path: join(scope.root, "you.md"), cap: CAPS.you, what: "About the person, in every place and with every agent" },
+    {
+      key: "you",
+      path: join(scope.root, "you.md"),
+      cap: CAPS.you,
+      what: "The person's rules and preferences: follow them in everything you do, in every place",
+    },
     {
       key: "agent",
       path: join(scope.root, "agents", `${scope.agent}.md`),

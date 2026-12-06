@@ -16,8 +16,6 @@ import { check, details, files, keep, kindOf, readText, scopeOf, type Scope } fr
 /** Tools that change nothing worth remembering. */
 const QUIET = new Set(["read", "grep", "find", "ls", "tool_search", "pispark_set_title", "pispark_find", "pispark_look"]);
 const REMINDER = "memory-reminder";
-/** Words that mark a lasting instruction. Kept narrow: a false match costs the person a needless extra turn. */
-const LASTING = /\b(from now on|always|never|next time|every time|in future|going forward|remember (to|that)|i told you)\b/i;
 
 /** What a write would leave in the file, when its replacements can be applied exactly; else nothing. */
 export function edited(before: string | undefined, input: Record<string, unknown>): string | undefined {
@@ -50,7 +48,7 @@ export function edited(before: string | undefined, input: Record<string, unknown
 export async function brief(scope: Scope, child: boolean): Promise<string> {
   const parts = [
     "## Memory",
-    `What you remember across sessions. PiSpark keeps it outside the project, in ${scope.root}, as plain files you change with your ordinary file tools. These are loaded at the start of each session; each has a cap, and a write over it is refused, so keep them short and true.`,
+    `What you remember across sessions. PiSpark keeps it outside the project, in ${scope.root}, as plain files you change with your ordinary file tools. These are loaded at the start of each session; each has a cap, and a write over it is refused, so keep them short and true. A file that doesn't exist yet is created by writing it.`,
   ];
   for (const file of files(scope)) {
     const text = ((await readText(file.path)) ?? "").trim();
@@ -106,6 +104,7 @@ export default function memory(pi: ExtensionAPI) {
   let child = false;
   /** The brief as it was when the session began: kept the same all session, so the prompt cache holds. */
   let frozen: string | undefined;
+  /** What this run did: other work, writes to memory , the reminder, what the person said. */
   let run = { worked: false, kept: false, reminded: false, said: undefined as string | undefined };
   const pending = new Map<string, { file: string; before: string | undefined }>();
 
@@ -128,7 +127,12 @@ export default function memory(pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event, ctx) => {
     const s = await scopeFor(ctx);
     if (!(event.messageType === "custom" && event.message.customType === REMINDER))
-      run = { worked: false, kept: false, reminded: false, said: event.messageType === "user" ? event.prompt : undefined };
+      run = {
+        worked: false,
+        kept: false,
+        reminded: false,
+        said: event.messageType === "user" ? event.prompt : undefined,
+      };
     frozen ??= await brief(s, child);
     event.systemPromptOptions.sections.memory = frozen;
   });
@@ -186,23 +190,84 @@ export default function memory(pi: ExtensionAPI) {
   // ---- At the end of a run that changed something, one reminder ---------------------------------
 
   pi.on("agent_before_settle", async (event, ctx) => {
-    if (event.outcome !== "completed" || run.reminded || run.kept) return undefined;
-    if (!(run.worked || (run.said && LASTING.test(run.said)))) return undefined;
-    await scopeFor(ctx);
+    if (event.outcome !== "completed" || run.reminded || !run.worked) return undefined;
+    const s = await scopeFor(ctx);
     if (child) return undefined;
     run.reminded = true;
+    // A rule kept in memory only helps if it is acted on: the run's work is checked against it before it ends.
+    const rules = ((await readText(files(s)[0].path)) ?? "").trim();
+    const content = [
+      "Before you finish:",
+      rules
+        ? `1. Check what you did against the person's rules and preferences, and do now anything they call for that you haven't (for example committing, or how things should look):\n${rules}`
+        : "1. Check what you did against what the person asked for.",
+      `2. Bring memory up to date${run.kept ? " if something changed since you last saved" : ""}: a task that started, changed or finished, or a note about this place that is no longer true.`,
+      "If nothing needs doing, end your turn without saying anything more.",
+    ].join("\n");
     return {
-      entries: [
-        ...event.entries,
-        {
-          type: "custom_message" as const,
-          customType: REMINDER,
-          content:
-            "Before you finish, bring memory up to date for this run: a task that started, changed or finished; a note about this place that is no longer true; a lasting instruction or a lesson worth keeping. Keep each file short. If nothing needs changing, write nothing and end your turn without saying anything more.",
-          display: false,
-        },
-      ],
+      entries: [...event.entries, { type: "custom_message" as const, customType: REMINDER, content, display: false }],
       continue: true,
     };
   });
+
+  // ---- After a run: what the person said that holds beyond it is kept, whatever the agent did ----
+
+  pi.on("agent_settled", (event, ctx) => {
+    const said = run.said;
+    if (event.aborted || child || !said || said.trim().length < 16 || !ctx.model) return;
+    void (async () => {
+      try {
+        const s = await scopeFor(ctx);
+        await capture(ctx, s, said);
+      } catch {
+        // Nothing here may disturb the session; the agent's own saving still stands.
+      }
+    })();
+  });
+}
+
+const CAPTURE = `You keep a person's lasting instructions for their AI agents. You get what memory already holds and one new message from the person. Find only what should hold beyond the task at hand: a rule ("never push without asking"), a preference or taste ("quiet UI, small buttons"), a way of working ("small commits, plain English messages"), or a correction of how the agent works. Ignore requests for this task, questions, and facts about progress.
+
+Each item goes to "you" when it is about how the person likes things done anywhere, or to "place" when it only concerns this project. Leave out what memory already says, even in other words. Write each item as one short line in plain words.
+
+Reply with JSON only: {"you": ["…"], "place": ["…"]}. Both lists are usually empty.`;
+
+/** Keeps what holds beyond this run from the person's own words, on the session's model, appended to you.md or notes.md within their caps. */
+async function capture(ctx: ExtensionContext, scope: Scope, said: string): Promise<void> {
+  const [you, notes] = files(scope).filter((f) => f.key === "you" || f.key === "notes");
+  const held = `you.md:\n${(await readText(you!.path)) ?? ""}\n\nnotes.md:\n${(await readText(notes!.path)) ?? ""}`;
+  const response = await ctx.modelRegistry.complete(ctx.model!, {
+    systemPrompt: CAPTURE,
+    messages: [
+      {
+        role: "user",
+        content: [{ type: "text", text: `Memory now:\n${held}\n\nThe person's message:\n${said.slice(0, 4000)}` }],
+        timestamp: Date.now(),
+      },
+    ],
+  });
+  const text = response.content
+    .filter((c): c is { type: "text"; text: string } => c.type === "text")
+    .map((c) => c.text)
+    .join("");
+  const found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { you?: unknown; place?: unknown };
+  const lines = (value: unknown) =>
+    Array.isArray(value)
+      ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0).map((v) => v.trim().slice(0, 200))
+      : [];
+  for (const [file, add] of [
+    [you!, lines(found.you)],
+    [notes!, lines(found.place)],
+  ] as const) {
+    if (!add.length) continue;
+    const before = (await readText(file.path)) ?? "";
+    const next = `${before.trimEnd()}${before.trim() ? "\n" : ""}${add.map((line) => `- ${line}`).join("\n")}\n`;
+    // Over its cap, nothing is added here: the agent is told to make room when it next writes.
+    if (next.length > file.cap) continue;
+    await keep(scope, file.path, before || undefined);
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const { dirname } = await import("node:path");
+    await mkdir(dirname(file.path), { recursive: true });
+    await writeFile(file.path, next);
+  }
 }
