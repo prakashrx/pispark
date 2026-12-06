@@ -33,7 +33,7 @@ export function placeOf(folder: string): string {
   const start = real(resolve(folder));
   for (let dir = start; ; dir = dirname(dir)) {
     const git = join(dir, ".git");
-    if (existsSync(git)) return key(repositoryOf(dir, git) ?? dir);
+    if (existsSync(git)) return key(real(repositoryOf(dir, git) ?? dir));
     if (dirname(dir) === dir) return key(start);
   }
 }
