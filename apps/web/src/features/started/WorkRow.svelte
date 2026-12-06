@@ -1,11 +1,13 @@
 <script lang="ts">
   /**
-   * One row for anything a session started. A child session, a process, a schedule and a routine
-   * look and behave alike: the row opens the thing itself, and its one control stops it or
-   * switches it.
+   * One line for anything a session started. A child session, a process, a schedule and a routine
+   * look and behave alike: the line opens the thing itself, a quiet word stops it (or runs a failed
+   * one again), and a schedule or a routine has its switch.
    */
   import type { Routine, ScheduleSummary } from "../../../../server/src/contract/schedule-protocol";
   import Icon from "../../lib/ui/Icon.svelte";
+  import IdentityMark from "../../lib/ui/IdentityMark.svelte";
+  import Line, { type LineAction } from "../../lib/ui/Line.svelte";
   import Toggle from "../../lib/ui/Toggle.svelte";
   import { details } from "../workspace/details.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
@@ -15,18 +17,24 @@
   let {
     work,
     named = false,
+    mark,
     expanded,
     onschedule,
     onroutine,
+    onopened,
   }: {
     work: Work;
     /** Say whom it belongs to: on Background, where the rows of every conversation meet. */
     named?: boolean;
+    /** Whose it is, as that name's mark at the start of the line, where lines of several owners meet. */
+    mark?: string;
     /** A routine's row unfolds what it sends and its runs, under it: whether that shows. */
     expanded?: boolean;
     /** A schedule's row opens its form, which whoever lists the rows shows. */
     onschedule: (schedule: ScheduleSummary) => void;
     onroutine?: (routine: Routine) => void;
+    /** The line opened what it leads to: where it is listed over a page (Running) closes. */
+    onopened?: () => void;
   } = $props();
   const client = useSessions();
   const ICON: Record<Exclude<WorkKind, "session">, "terminal" | "clock" | "pin"> = {
@@ -44,6 +52,7 @@
     else if (work.routine) onroutine?.(work.routine);
     else if (work.kind === "process" && work.owner) details.show(work.owner.id, "tasks", work.ref);
     else if (work.owner) client.open(work.owner.id);
+    onopened?.();
   }
   /** Stop is the same act for every kind; a child also stops what it started. */
   function stop() {
@@ -60,117 +69,49 @@
         .then(() => client.refresh())
         .catch(() => {});
   }
+  /** A schedule's or a routine's failed run, once more, now. */
+  function again() {
+    if (work.schedule) void client.schedules.run(work.schedule.id).catch(() => {});
+    else if (work.routine)
+      void client.routines
+        .run(work.routine)
+        .then(() => client.refresh())
+        .catch(() => {});
+  }
   const timer = $derived(work.schedule ?? work.routine);
+  const actions = $derived<LineAction[]>(
+    timer
+      ? work.failed && timer.on
+        ? [{ label: "Run again", name: `Run ${work.title} again`, onselect: again, primary: true }]
+        : []
+      : work.open
+        ? [{ label: work.kind === "kept" ? "Let it sleep" : "Stop", name: `Stop ${work.title}`, onselect: stop }]
+        : [],
+  );
 </script>
 
-<div class="work" data-purpose="work-row" data-kind={work.kind}>
-  <button
-    type="button"
-    class="open"
-    aria-haspopup={work.schedule ? "dialog" : undefined}
-    aria-expanded={work.routine ? !!expanded : undefined}
-    onclick={open}
-  >
-    <span class="lead">
-      {#if work.kind === "session"}{#if work.state}<AskMark state={work.state} />{/if}{:else}<Icon
-          name={ICON[work.kind]}
-          class="h-4 w-4"
-        />{/if}
-    </span>
-    <span class="text">
-      <span class="title" class:mono={work.kind === "process"}>{work.title}</span>
-      <span class="detail" class:bad={work.failed}>{detail}</span>
-    </span>
-  </button>
-  {#if timer}
-    <Toggle
-      label={`Run ${work.title}`}
-      checked={timer.on}
-      disabled={!!work.schedule?.held}
-      onchange={(event) => switched((event.currentTarget as HTMLInputElement).checked)}
-    />
-  {:else if work.open}
-    <button type="button" class="stop" aria-label={`Stop ${work.title}`} title="Stop" onclick={stop}>
-      <Icon name="stop" class="h-4 w-4" />
-    </button>
-  {/if}
-</div>
-
-<style>
-  .work {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-height: 2.75rem;
-  }
-  .open {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
-    min-height: 2.75rem;
-    padding: 0.25rem 0.5rem;
-    margin-left: -0.5rem;
-    border-radius: var(--radius-sm);
-    text-align: left;
-  }
-  .open:hover {
-    background: var(--muted);
-  }
-  .lead {
-    width: 1.125rem;
-    display: inline-grid;
-    place-items: center;
-    flex-shrink: 0;
-    color: var(--muted-foreground);
-  }
-  .text {
-    flex: 1;
-    min-width: 0;
-  }
-  .title,
-  .detail {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .title {
-    font-size: var(--text-sm);
-  }
-  .mono {
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-  }
-  .detail {
-    font-size: var(--text-xs);
-    color: var(--muted-foreground);
-    font-variant-numeric: tabular-nums;
-  }
-  /* A failed last run stands out by weight, not by colour alone. */
-  .bad {
-    font-weight: 600;
-    color: var(--foreground);
-  }
-  .stop {
-    width: 2rem;
-    height: 2rem;
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-    border-radius: var(--radius-sm);
-    color: var(--muted-foreground);
-  }
-  /* Compact: a full-size tap target. */
-  @media (max-width: 599px) {
-    .stop {
-      width: 2.75rem;
-      height: 2.75rem;
-    }
-  }
-  .stop:hover {
-    background: var(--muted);
-    color: var(--foreground);
-  }
-</style>
+<Line
+  title={work.title}
+  {detail}
+  mono={work.kind === "process"}
+  strong={work.failed}
+  popup={!!work.schedule}
+  expanded={work.routine ? !!expanded : undefined}
+  onopen={open}
+  {actions}
+  purpose="work-row"
+>
+  {#snippet lead()}
+    {#if mark}<IdentityMark name={mark} />
+    {:else if work.kind === "session"}{#if work.state}<AskMark state={work.state} />{/if}
+    {:else}<Icon name={ICON[work.kind]} class="h-4 w-4" />{/if}
+  {/snippet}
+  {#snippet trailing()}
+    {#if timer}<Toggle
+        label={`Run ${work.title}`}
+        checked={timer.on}
+        disabled={!!work.schedule?.held}
+        onchange={(event) => switched((event.currentTarget as HTMLInputElement).checked)}
+      />{/if}
+  {/snippet}
+</Line>
