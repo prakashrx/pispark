@@ -1,13 +1,13 @@
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { check, details, files, keep, kindOf, readText, scopeOf, type Scope } from "./store.js";
+import { check, claimPlace, details, files, keep, kindOf, readText, realish, scopeOf, skillDirs, type Scope } from "./store.js";
 
 /**
  * memory: what an agent remembers across sessions, kept by PiSpark outside every project.
  *
  * A few small files are put in front of the agent at the start of each session: about the person,
- * about its own way of working, and how this place stands with its open items. Each has a cap, so
+ * and how this place stands with its open items. Skills it keeps load like any other. Each file has a cap, so
  * what is always loaded stays small; a write over a cap is refused with what to do instead. Detail
  * goes in files read only when needed, and anything older is in the sessions themselves, which the
  * agent searches with PiSpark's `pispark_find` and reads with `pispark_look`. See README.md.
@@ -62,10 +62,11 @@ export async function brief(scope: Scope, child: boolean): Promise<string> {
     [
       "### Where things go",
       "- How the person likes to work, their taste and preferences: you.md.",
-      "- A lesson about doing your work well, true in any place: your agent file.",
       "- How this place is now (its setup, what is true and will matter): notes.md, rewritten as things change; detail in notes/<topic>.md.",
       '- Each unfinished thing: one line under "## Open" in tasks.md, with its full state in tasks/<name>.md. When it is done, its line moves to "## Done lately" as "YYYY-MM-DD: what was done or decided".',
       '- A lasting instruction ("always", "never", "from now on") is saved at once, where it belongs; a correction you only inferred, ask about once.',
+      `- A procedure: a skill. When the person asks you to remember how to do something, or you follow the same steps a second time, write it as skills/<name>/SKILL.md (frontmatter with name: <name> and a description of what it does and when to use it, then the steps): in ${join(scope.placeDir, "skills")} when it is about this place, in ${join(scope.root, "skills")} when it holds anywhere. Fix a skill you used that turned out wrong. Skills load at the next session.`,
+      `- A skill that belongs to one agent's role, not to the person or this place: ask the person once, then move its folder to ${join(scope.agentDir, "skills")} and add "local:<name>" to resources.skills in ${join(scope.agentDir, "agent.json")}. The other way too: an agent's skill that holds for any agent can move into memory.`,
       "- Never keep secrets. Don't copy what the project's own files already say: point to them.",
       "- Older detail lives in earlier sessions: pispark_find searches them, pispark_look reads one. Look there before asking the person something they may have settled.",
     ].join("\n"),
@@ -136,6 +137,9 @@ export default function memory(pi: ExtensionAPI) {
       },
     });
 
+  // The skills memory keeps load like any other, for every place and for this one (again on reload).
+  pi.on("resources_discover", (event) => ({ skillPaths: skillDirs(scopeOf(home ?? join(homedir(), ".pispark"), "default", event.cwd)) }));
+
   pi.on("session_start", async (_event, ctx) => {
     frozen = undefined;
     let chosen: boolean | undefined;
@@ -188,8 +192,9 @@ export default function memory(pi: ExtensionAPI) {
     if (child) return { block: true, reason: "Not saved. A session started by another one doesn't write memory: put it in your answer." };
     const before = await readText(file);
     const after = event.toolName === "write" ? (typeof input.content === "string" ? input.content : undefined) : edited(before, input);
-    const reason = after === undefined ? undefined : check(kind.kind, kind.cap, after);
+    const reason = after === undefined ? undefined : check(kind.kind, kind.cap, after, kind.skill);
     if (reason) return { block: true, reason: `Not saved. ${reason}` };
+    if (realish(file).startsWith(s.placeDir)) await claimPlace(s);
     await keep(s, file, before);
     pending.set(event.toolCallId, { file, before });
     return undefined;
@@ -203,7 +208,7 @@ export default function memory(pi: ExtensionAPI) {
     const after = await readText(change.file);
     const kind = kindOf(s, change.file);
     // An edit that couldn't be checked beforehand is checked now, and put back if it broke the file.
-    const reason = after !== undefined && kind && !("refused" in kind) ? check(kind.kind, kind.cap, after) : undefined;
+    const reason = after !== undefined && kind && !("refused" in kind) ? check(kind.kind, kind.cap, after, kind.skill) : undefined;
     if (reason) {
       const { writeFile, rm } = await import("node:fs/promises");
       if (change.before === undefined) await rm(change.file, { force: true });
@@ -287,7 +292,7 @@ async function tidy(ctx: ExtensionContext, scope: Scope): Promise<void> {
     .map((c) => c.text)
     .join("");
   const found = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { notes?: unknown; tasks?: unknown };
-  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { writeFile } = await import("node:fs/promises");
   for (const [file, kind, next] of [
     [notes, "notes", found.notes],
     [tasks, "tasks", found.tasks],
@@ -299,7 +304,7 @@ async function tidy(ctx: ExtensionContext, scope: Scope): Promise<void> {
     // A tidy that would shrink a file by more than half is more likely a loss than a fix.
     if (fresh.length < old.length / 2) continue;
     await keep(scope, file.path, old || undefined);
-    await mkdir(scope.placeDir, { recursive: true });
+    await claimPlace(scope);
     await writeFile(file.path, fresh);
   }
 }
@@ -343,6 +348,7 @@ async function capture(ctx: ExtensionContext, scope: Scope, said: string): Promi
     // Over its cap, nothing is added here: the agent is told to make room when it next writes.
     if (next.length > file.cap) continue;
     await keep(scope, file.path, before || undefined);
+    if (file.key === "notes") await claimPlace(scope);
     const { mkdir, writeFile } = await import("node:fs/promises");
     const { dirname } = await import("node:path");
     await mkdir(dirname(file.path), { recursive: true });
