@@ -19,6 +19,8 @@ A place is a repository, with its worktrees counting as the same place, or a fol
 
 ## How it works
 
+- **On for a new workspace.** Default is made with memory, so every agent has it. Turn it off for an agent in its settings, or for one session with **Memory** in the status line under the message box: from the next message nothing is shown to the agent and nothing is saved, until it is turned on again. The choice is kept with the session.
+
 - **Loaded at the start of each session.** The four small files and the list of detail files are put in front of the agent, the same all session long, so the model's prompt cache holds.
 - **Capped.** A write that would take a file over its limit is refused with what to do instead: merge, shorten, move detail out, or drop what no longer matters. Nothing is trimmed silently. The task list has two sections, `## Open` and `## Done lately`, one line per item, and keeps the ten newest done lines.
 - **Scoped.** An agent writes only you.md, its own agent file and this place's files. A session started by another one reads memory but doesn't write it: it says what should be kept in its answer.

@@ -67,7 +67,8 @@ test("Agent Builder ships with its skills and extension, and without shell or se
     setup.instructions.map((i) => i.name),
     ["agent-builder"],
   );
-  assert.equal(setup.extensionPaths.length, 1);
+  // Its own extension, and memory from Default as a first start makes it.
+  assert.deepEqual(setup.extensionPaths.map((path) => path.split(/[\\/]/).at(-2)).sort(), ["agent-builder", "memory"]);
   const skills = await readdir(join(AGENT_BUILDER, "skills"));
   assert.deepEqual(setup.skillDirs.map((dir) => dir.split(/[\\/]/).at(-1)).sort(), skills.sort());
   // No shell, and none of the verbs about what a session starts.

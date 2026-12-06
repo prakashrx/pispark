@@ -7,7 +7,7 @@ import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { edited } from "../../../plugins/extensions/memory/index.js";
 import { CAPS, check, EMPTY_TASKS, kindOf, placeName, scopeOf } from "../../../plugins/extensions/memory/store.js";
 import { testHome } from "./fixtures/home.js";
-import type { LocalRequest } from "./fixtures/local-provider.js";
+import { eventually, type LocalRequest } from "./fixtures/local-provider.js";
 import { sessionText } from "./fixtures/session.js";
 
 type SystemMessage = { role: string; sections?: Record<string, string> };
@@ -92,6 +92,24 @@ test("memory: the brief is loaded each session, writes are checked and kept, and
     // A new session sees what was saved; the brief stays the same within a session.
     const next = await runtime.create({ folder: place, agent: "keeper" });
     await runtime.start(next.id, "hello").completion;
+    assert.match(memoryOf(h.provider.requests.at(-1)!), /- Rotate keys/);
+
+    // The status line switches memory off for this session: nothing reaches the agent, nothing is saved, and it stays off after a reload.
+    const status = () => runtime.session(next.id).extensions.views.find((v) => v.point === "session.status" && v.key === "memory");
+    await eventually(() => status() !== undefined);
+    assert.deepEqual(status()?.props, { off: false });
+    assert.equal(await runtime.call(next.id, "session.status", "memory", "toggle", undefined as never), true);
+    await eventually(() => (status()?.props as { off?: boolean } | undefined)?.off === true);
+    await runtime.start(next.id, "hello again").completion;
+    assert.equal(memoryOf(h.provider.requests.at(-1)!), "");
+    await runtime.start(next.id, call("write", { path: tasks, content: "## Open\n\n## Done lately\n" })).completion;
+    assert.match(sessionText(runtime, next.id), /switched memory off in this session/);
+    assert.match(await readFile(tasks, "utf8"), /Rotate keys/);
+    await runtime.reload(next.id);
+    await eventually(() => (status()?.props as { off?: boolean } | undefined)?.off === true);
+    // Other sessions keep it.
+    const other = await runtime.create({ folder: place, agent: "keeper" });
+    await runtime.start(other.id, "hello").completion;
     assert.match(memoryOf(h.provider.requests.at(-1)!), /- Rotate keys/);
   } finally {
     await runtime.shutdown();

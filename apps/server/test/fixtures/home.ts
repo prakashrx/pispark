@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { RuntimeConfiguration } from "../../src/core/runtime/configuration.js";
 import { ITEM_TYPES, type AgentDefinition, type AgentResources, type ItemType } from "../../src/contract/agent-protocol.js";
 import { WORKSPACE_POINTS } from "../../src/http/workspace-points.js";
+import { DEFAULT_TOOLS } from "../../src/core/agents/format.js";
 import { LocalProviderControl } from "./local-provider.js";
 
 export const controlledExtension = fileURLToPath(new URL("./controlled-extension.mjs", import.meta.url));
@@ -109,6 +110,13 @@ export async function testHome(prefix = "pispark-test-") {
   const root = await mkdtemp(join(tmpdir(), prefix));
   const home = join(root, "home");
   await mkdir(home, { recursive: true });
+  // Default as a first start makes it, but without memory: its background model calls would be
+  // turns of their own to every test's scripted provider. Memory's tests select it themselves.
+  await writeAgent(home, "default", {
+    name: "Default",
+    description: "The base of every agent.",
+    on: DEFAULT_TOOLS.map((t) => `tool:${t}`),
+  });
   const provider = new LocalProviderControl();
   const configuration: RuntimeConfiguration = {
     home,

@@ -68,7 +68,7 @@ A layer selects only what its definition's `resources` names; a file in its fold
 
 ## Default and layering
 
-`agents/default/` is created on first start with Pi's built-in tools (`read, bash, edit, write, grep, find, ls`). It is always the first layer of every agent, is never listed in `base`, has no parents and can't be deleted. Edit it from **Agents → Default**; changes reach every agent unless an agent switches them off.
+`agents/default/` is created on first start with Pi's built-in tools (`read, bash, edit, write, grep, find, ls`) and the `memory` extension. It is always the first layer of every agent, is never listed in `base`, has no parents and can't be deleted. Edit it from **Agents → Default**; changes reach every agent unless an agent switches them off.
 
 One rule resolves any number of parents:
 

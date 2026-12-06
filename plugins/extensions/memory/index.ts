@@ -16,6 +16,8 @@ import { check, details, files, keep, kindOf, readText, scopeOf, type Scope } fr
 /** Tools that change nothing worth remembering. */
 const QUIET = new Set(["read", "grep", "find", "ls", "tool_search", "pispark_set_title", "pispark_find", "pispark_look"]);
 const REMINDER = "memory-reminder";
+/** Whether memory is off in this session, as `pi.appendEntry` entries on its branch. */
+const STATE = "memory-state";
 
 /** What a write would leave in the file, when its replacements can be applied exactly; else nothing. */
 export function edited(before: string | undefined, input: Record<string, unknown>): string | undefined {
@@ -116,8 +118,30 @@ export default function memory(pi: ExtensionAPI) {
     return scope;
   };
 
-  pi.on("session_start", () => {
+  /** Switched off in this session by the person, from the status line: nothing is shown to the agent or saved. Kept with the session. */
+  let off = false;
+  const show = () =>
+    pi.events.emit("pispark:view", {
+      point: "session.status",
+      key: "memory",
+      component: new URL("./Status.svelte", import.meta.url),
+      props: { off },
+      calls: {
+        toggle: () => {
+          off = !off;
+          pi.appendEntry(STATE, { off });
+          show();
+          return off;
+        },
+      },
+    });
+
+  pi.on("session_start", (_event, ctx) => {
     frozen = undefined;
+    off = false;
+    for (const entry of ctx.sessionManager.getBranch())
+      if (entry.type === "custom" && entry.customType === STATE) off = (entry.data as { off?: unknown } | undefined)?.off === true;
+    show();
   });
   pi.on("session_compact", () => {
     // After a compaction the prompt is new anyway: memory is read again.
@@ -125,6 +149,10 @@ export default function memory(pi: ExtensionAPI) {
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
+    if (off) {
+      run = { worked: false, kept: false, reminded: true, said: undefined };
+      return;
+    }
     const s = await scopeFor(ctx);
     if (!(event.messageType === "custom" && event.message.customType === REMINDER))
       run = {
@@ -152,6 +180,7 @@ export default function memory(pi: ExtensionAPI) {
       run.worked = true;
       return undefined;
     }
+    if (off) return { block: true, reason: "Not saved. The person switched memory off in this session." };
     if ("refused" in kind) return { block: true, reason: `Not saved. ${kind.refused}` };
     if (child) return { block: true, reason: "Not saved. A session started by another one doesn't write memory: put it in your answer." };
     const before = await readText(file);
@@ -190,7 +219,7 @@ export default function memory(pi: ExtensionAPI) {
   // ---- At the end of a run that changed something, one reminder ---------------------------------
 
   pi.on("agent_before_settle", async (event, ctx) => {
-    if (event.outcome !== "completed" || run.reminded || !run.worked) return undefined;
+    if (off || event.outcome !== "completed" || run.reminded || !run.worked) return undefined;
     const s = await scopeFor(ctx);
     if (child) return undefined;
     run.reminded = true;
@@ -215,7 +244,7 @@ export default function memory(pi: ExtensionAPI) {
   pi.on("agent_settled", (event, ctx) => {
     const said = run.said;
     const kept = run.kept;
-    if (event.aborted || child || !ctx.model) return;
+    if (off || event.aborted || child || !ctx.model) return;
     void (async () => {
       try {
         const s = await scopeFor(ctx);
