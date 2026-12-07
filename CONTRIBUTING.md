@@ -10,6 +10,8 @@ Small, readable changes with clear boundaries are welcome.
 4. **Test what changed.** Tests use real Pi sessions with a deterministic local provider. Don't present unbuilt features as working.
 5. **Before a PR:** `npm run check` (it checks formatting too: `npm run format` fixes it), `npm test`, `npm run build` and `npm run smoke`. For UI changes, also the browser suite in [development](docs/development.md), at narrow and wide widths and with the keyboard. Update the docs when behavior, commands or boundaries change.
 
+Every change reaches `main` through a pull request whose checks pass on Linux and Windows; `main` takes no direct pushes, the owner's included, because each commit to it is published as a build people install ([releasing](docs/releasing.md)).
+
 Commit the root lockfile when dependencies change. Never commit credentials, environment files, private work records, runtime data or private screenshots, and keep machine-specific paths out of public docs.
 
 Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.

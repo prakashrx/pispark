@@ -15,6 +15,8 @@ An install follows one channel ([install](install.md)): Stable sees only Stable 
 
 ## Merging to main
 
+`main` is protected: changes arrive only through pull requests, and both Verify checks (Linux and Windows) must pass first. Nobody pushes to it directly, the owner included.
+
 1. The change comes with its notes: lines added to `docs/releases/<version>.md` for the version in `package.json` (see [Release notes](#release-notes)).
 2. CI (`.github/workflows/ci.yml`) runs the checks, the tests, the build, the smoke run and the browser suite. A pull request that changes how releases are made or what goes in them (the release workflow or script, package files, the launcher) also rehearses the release: `<version>-pr.<number>` is built for every platform and its archives collected and checked as publishing would, with nothing signed or published.
 3. After the merge, when CI passes on main, `.github/workflows/release.yml` builds the archives for Windows x64, Linux x64 and Linux arm64 and publishes a Latest prerelease, `<version>-main.<run>`, whose text is the notes file. It keeps the newest 10 builds of main and deletes older ones.
@@ -25,7 +27,7 @@ Nothing else is needed: a Latest install offers the new build on its About page.
 
 1. Read `docs/releases/<version>.md` through: it is what people will be told. Tidy it if several changes left it uneven.
 2. Push the tag `v<version>`, which must match `package.json`. The same workflow builds and publishes the release, with the notes file as its text.
-3. Raise the version in `package.json` (and `package-lock.json`) and start `docs/releases/<new version>.md`, in one commit to main. Until the version is raised the workflow refuses to publish builds of main, so that they always sort after the newest Stable release.
+3. Raise the version in `package.json` (and `package-lock.json`) and start `docs/releases/<new version>.md`, in one pull request. Until the version is raised the workflow refuses to publish builds of main, so that they always sort after the newest Stable release.
 
 Pushing a tag publishes: it needs the owner's word like any other publication.
 
