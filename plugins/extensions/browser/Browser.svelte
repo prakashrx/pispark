@@ -59,12 +59,17 @@
   const live = $derived(!step && !asleep);
   const mark = $derived(step ? step.at : fresh !== undefined && fresh === last?.n ? last.at : undefined);
 
-  // The view is on screen: the browser stays awake, and the agent can be told someone is watching.
+  // The view is on screen: the browser stays awake, the page shows live, and the agent can be told someone is watching.
+  // Saying it often lets the live pictures stop soon after the view closes or its tab is hidden.
   $effect(() => {
     const say = () => document.visibilityState === "visible" && void host.call("watching").catch(() => {});
     say();
-    const timer = setInterval(say, 60_000);
-    return () => clearInterval(timer);
+    const timer = setInterval(say, 15_000);
+    document.addEventListener("visibilitychange", say);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", say);
+    };
   });
   $effect(() => {
     fresh = last?.n;
