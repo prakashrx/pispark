@@ -342,7 +342,12 @@ describe("the browser tools, with this machine's browser", () => {
     assert.ok(saved?.at && saved.at.x > 0 && saved.at.x < 390 && saved.at.y > 0, "a click is kept with where it landed");
     const files = readdirSync(view.files!);
     for (const step of view.props!.steps) assert.ok(files.includes(`step-${step.picture}.jpg`), `step ${step.n} has its picture`);
-    assert.ok(view.props!.frame > 0 && files.includes(`page-${view.props!.frame}.jpg`), "the newest live picture is there");
+    assert.equal(view.props!.frame, 0, "nobody watches yet: no live pictures");
+    await view.calls!.watching!(undefined);
+    for (let waited = 0; tools.view()!.props!.frame === 0 && waited < 3000; waited += 100)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    const frame = tools.view()!.props!.frame;
+    assert.ok(frame > 0 && readdirSync(view.files!).includes(`page-${frame}.jpg`), "once watched, the newest live picture is there");
 
     await view.calls!.size!("desktop");
     assert.match((await tools.run("look", {})).text, /Size: 1280×800 \(desktop\)/);

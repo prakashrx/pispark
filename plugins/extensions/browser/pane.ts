@@ -7,8 +7,8 @@ import { SIZES, type Size } from "./visit.js";
 const FRAME_MS = 250;
 const MAX_STEPS = 30;
 const MAX_PROBLEMS = 5;
-/** The view says it is on screen once a minute; after this long without word it is taken to be closed. */
-const WATCHED_MS = 90_000;
+/** The view says it is on screen every 15 seconds; after this long without word it is taken to be closed. */
+const WATCHED_MS = 40_000;
 
 export interface Point {
   x: number;
@@ -53,8 +53,10 @@ export class Pane {
   /** The newest step's picture, to tell whether the next one looks any different. */
   private shown?: Buffer;
   private writing?: NodeJS.Timeout;
-  /** The size the live pictures are taken at. */
+  /** The size the live pictures are taken at, while they are. */
   private cast?: Size;
+  /** Stops the live pictures once the view has not said it is on screen for a while. */
+  private unwatched?: NodeJS.Timeout;
   /** The view asked to be shown once; after that the person opens it when they want it. */
   private asked = false;
   /** The line above the reply box as it was last offered: it is offered again only when it changes. */
@@ -69,9 +71,12 @@ export class Pane {
     return Date.now() - this.seen < WATCHED_MS;
   }
 
-  /** The view says it is on screen. */
-  watching(): void {
+  /** The view says it is on screen: live pictures come until it stops saying so. */
+  async watching(): Promise<void> {
     this.seen = Date.now();
+    clearTimeout(this.unwatched);
+    this.unwatched = setTimeout(() => void this.sized(), WATCHED_MS);
+    await this.sized();
   }
 
   /** Shows this page, and follows it as it changes. A tab the page opened, or the page a sleeping browser woke on, carries on the same steps. */
@@ -85,15 +90,19 @@ export class Pane {
     await this.sized();
   }
 
-  /** The window may have changed size: live pictures are taken at the size it has now. */
+  /**
+   * The window may have changed size, or the person opened or left the view. Live pictures are
+   * taken only while someone watches, since each one is sent to every client, and at the size the
+   * window has now.
+   */
   async sized(): Promise<void> {
     const page = this.page;
     if (!page) return;
-    const size = page.viewportSize() ?? SIZES.desktop;
-    if (this.cast?.width !== size.width || this.cast.height !== size.height) {
+    const size = this.watched ? (page.viewportSize() ?? SIZES.desktop) : undefined;
+    if (this.cast?.width !== size?.width || this.cast?.height !== size?.height) {
       if (this.cast) await page.screencast.stop().catch(() => {});
       this.cast = size;
-      await page.screencast.start({ onFrame: ({ data }) => this.live(data), quality: 60, size });
+      if (size) await page.screencast.start({ onFrame: ({ data }) => this.live(data), quality: 60, size });
     }
     this.offer();
   }

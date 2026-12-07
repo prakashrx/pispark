@@ -87,10 +87,10 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void): R
   };
 
   return {
-    /** The view is on screen: the browser stays awake. */
+    /** The view is on screen: the browser stays awake, and the page shows live. */
     watching: async () => {
-      pane.watching();
       visit.touch();
+      await pane.watching();
     },
     wake: async () => void (await page()),
     /** Puts the view on screen, on the page the browser has or last had; without one, on the address given. */
