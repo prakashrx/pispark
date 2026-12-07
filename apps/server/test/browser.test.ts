@@ -350,7 +350,9 @@ describe("the browser tools, with this machine's browser", () => {
     assert.ok(frame > 0 && readdirSync(view.files!).includes(`page-${frame}.jpg`), "once watched, the newest live picture is there");
 
     await view.calls!.size!("desktop");
-    assert.match((await tools.run("look", {})).text, /Size: 1280×800 \(desktop\)/);
+    const watched = (await tools.run("look", {})).text;
+    assert.match(watched, /^The person has the Browser view open and sees what you do\.$/m, "the agent is told someone watches");
+    assert.match(watched, /Size: 1280×800 \(desktop\)/);
     assert.equal(tools.view()?.props?.size.width, 1280, "the view is told the new size");
     const before = tools.view()!.props!.frame;
     await tools.run("act", { action: "run", value: "document.body.style.background = 'teal'" });
@@ -575,7 +577,8 @@ describe("the browser tools, with this machine's browser", () => {
     const told = await tools.run("look", { depth: 1 });
     assert.match(
       told.text,
-      /^The person has the Browser view open and sees what you do\.\nSince you last looked, the person: clicked textbox "Note"; typed; pressed Backspace; opened http:\/\/127\.0\.0\.1:\d+\/next; went back\.\nPage: Kit\n/,
+      // Told again only if the view went quiet since an earlier test watched it, which depends on how fast this machine is.
+      /^(The person has the Browser view open and sees what you do\.\n)?Since you last looked, the person: clicked textbox "Note"; typed; pressed Backspace; opened http:\/\/127\.0\.0\.1:\d+\/next; went back\.\nPage: Kit\n/,
     );
     assert.doesNotMatch((await tools.run("look", { depth: 1 })).text, /the person/i, "told once");
   });
