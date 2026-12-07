@@ -11,7 +11,10 @@
   import Toggle from "../../lib/ui/Toggle.svelte";
   import type { NotifyEvent } from "../../../../server/src/contract/notification-protocol";
   import { deviceNotifications as n } from "./notifications.svelte";
+  import { hostBridge } from "../host/host-bridge.svelte";
 
+  // An app that hosts this page and brings notifications to the device itself: the browser's aren't used here.
+  const hosted = $derived(hostBridge.can("notify"));
   onMount(() => void n.load());
   let tested = $state("");
   const EVENTS: { event: NotifyEvent; label: string; hint?: string }[] = [
@@ -37,50 +40,65 @@
   }
 </script>
 
-<div class="cards">
-  <Card title="This device">
-    {#snippet action()}
-      {#if n.support === "yes" && n.permission !== "denied"}<Toggle
-          label="Notifications on this device"
-          checked={n.subscribed}
-          disabled={n.busy}
-          onchange={(event) => void ((event.currentTarget as HTMLInputElement).checked ? n.enable() : n.disable())}
-        />{/if}
-    {/snippet}
-    <CardRow label="Browser"><span class="value" class:ok={n.permission === "granted" && n.support === "yes"}>{browser}</span></CardRow>
-    {#if n.subscribed}<CardRow label="Try it">
-        <Button size="compact" onclick={() => void test()}>Send a test</Button>
-        <span class="muted small" role="status">{tested}</span>
-      </CardRow>{/if}
-    {#if n.error}<CardRow><p role="alert" class="danger small">{n.error}</p></CardRow>{/if}
-  </Card>
+{#if hosted}
+  <p class="hosted">
+    Notifications on this device come from {hostBridge.host?.name ?? "the app"}.
+    <button type="button" class="link" onclick={() => hostBridge.settings("notify")}>Open its settings</button>
+  </p>
+{:else}<div class="cards">
+    <Card title="This device">
+      {#snippet action()}
+        {#if n.support === "yes" && n.permission !== "denied"}<Toggle
+            label="Notifications on this device"
+            checked={n.subscribed}
+            disabled={n.busy}
+            onchange={(event) => void ((event.currentTarget as HTMLInputElement).checked ? n.enable() : n.disable())}
+          />{/if}
+      {/snippet}
+      <CardRow label="Browser"><span class="value" class:ok={n.permission === "granted" && n.support === "yes"}>{browser}</span></CardRow>
+      {#if n.subscribed}<CardRow label="Try it">
+          <Button size="compact" onclick={() => void test()}>Send a test</Button>
+          <span class="muted small" role="status">{tested}</span>
+        </CardRow>{/if}
+      {#if n.error}<CardRow><p role="alert" class="danger small">{n.error}</p></CardRow>{/if}
+    </Card>
 
-  <Card title="Tell me when">
-    {#each EVENTS as { event, label, hint } (event)}
+    <Card title="Tell me when">
+      {#each EVENTS as { event, label, hint } (event)}
+        <CardRow>
+          <div class="choice">
+            <span class="event">
+              <span>{label}</span>{#if hint}<span class="muted small">{hint}</span>{/if}
+            </span>
+            <Toggle
+              {label}
+              checked={n.events.includes(event)}
+              onchange={(e) => void n.setEvent(event, (e.currentTarget as HTMLInputElement).checked)}
+            />
+          </div>
+        </CardRow>
+      {/each}
       <CardRow>
-        <div class="choice">
-          <span class="event">
-            <span>{label}</span>{#if hint}<span class="muted small">{hint}</span>{/if}
-          </span>
-          <Toggle
-            {label}
-            checked={n.events.includes(event)}
-            onchange={(e) => void n.setEvent(event, (e.currentTarget as HTMLInputElement).checked)}
-          />
-        </div>
+        <p class="muted small">
+          Only when PiSpark isn’t open and in view; otherwise a nudge shows inside the app. Notifications go through your browser’s push
+          service (Apple, Google, Microsoft or Mozilla), which learns only that something happened: this device then reads the session’s
+          name and what happened from PiSpark.
+        </p>
       </CardRow>
-    {/each}
-    <CardRow>
-      <p class="muted small">
-        Only when PiSpark isn’t open and in view; otherwise a nudge shows inside the app. Notifications go through your browser’s push
-        service (Apple, Google, Microsoft or Mozilla), which learns only that something happened: this device then reads the session’s name
-        and what happened from PiSpark.
-      </p>
-    </CardRow>
-  </Card>
-</div>
+    </Card>
+  </div>{/if}
 
 <style>
+  .hosted {
+    font-size: var(--text-base);
+    line-height: 1.6;
+  }
+  .link {
+    color: var(--interactive);
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
   .cards {
     display: grid;
     gap: 1rem;

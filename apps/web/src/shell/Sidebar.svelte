@@ -78,11 +78,14 @@
     {#if hostBridge.can("places")}<button
         type="button"
         class="server"
-        aria-label={`${client.host.status?.name ?? "This server"}: your servers`}
+        aria-label={`${hostBridge.serverName ?? client.host.status?.name ?? "This server"}: your servers`}
         data-purpose="places"
         onclick={() => hostBridge.places()}
       >
-        <span class="brand-name truncate">{client.host.status?.name ?? "PiSpark"}</span><Icon name="chevronDown" class="h-4 w-4 shrink-0" />
+        <span class="brand-name truncate">{hostBridge.serverName ?? client.host.status?.name ?? "PiSpark"}</span><Icon
+          name="chevronDown"
+          class="h-4 w-4 shrink-0"
+        />
       </button>{/if}
     <!-- Quiet when the server is reached; otherwise said in words, not only colour. -->
     <span

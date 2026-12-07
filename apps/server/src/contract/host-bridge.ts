@@ -7,14 +7,23 @@
  * `GET /api/now` serves the same summary of what is for the person (`ServerNow`) to a paired host
  * showing a server that is not on screen. Design: the host contract change in the design repo.
  */
-import type { Attention, AttentionKind } from "./attention.js";
+import type { Attention, AttentionKind, SessionState } from "./attention.js";
 
 export const HOST_CONTRACT = 1;
 /** The most a message may be, in characters of its JSON. */
 export const HOST_MESSAGE_MAX = 16 * 1024;
-/** What a host may offer. `places`: it shows its own list of servers when asked. */
-export type HostCapability = "places";
-const CAPABILITIES: readonly HostCapability[] = ["places"];
+/**
+ * What a host may offer, named by the job, never by the device:
+ * - `places`: it shows its own list of servers when asked;
+ * - `notify`: it brings this server's notifications to the device itself, so the browser's own aren't needed
+ *   here; the page says so and can open the host's settings for them;
+ * - `swipe`: it moves between servers with a sideways swipe, and needs to know when a touch is on something
+ *   that scrolls sideways itself.
+ */
+export type HostCapability = "places" | "notify" | "swipe";
+const CAPABILITIES: readonly HostCapability[] = ["places", "notify", "swipe"];
+/** What the page offers back: `touch`, it says for each touch whether that spot scrolls sideways. */
+export type PageCapability = "touch";
 
 /** One line of Now, as a host shows it. */
 export interface NowLine {
@@ -26,6 +35,8 @@ export interface NowLine {
   source?: string;
   /** Where it leads, as the page's address (`#/s/<id>`, `#/app/<id>`): what `open` takes. */
   route?: string;
+  /** How its session stands now ("" at rest; "working" while it works). Absent for a schedule or routine. */
+  state?: SessionState;
 }
 /** What the mark shows, and the first lines of Now. */
 export interface NowSummary {
@@ -46,32 +57,39 @@ export interface ServerNow extends NowSummary {
 
 /** What the page tells the host. */
 export type ToHost =
-  | { v: 1; type: "hello"; app: "pispark"; version: string }
+  | { v: 1; type: "hello"; app: "pispark"; version: string; can: PageCapability[] }
   | { v: 1; type: "identity"; name: string; version: string; update?: string }
   | ({ v: 1; type: "now" } & NowSummary)
   | { v: 1; type: "where"; route: string; title: string }
   /** The person pressed the server's name: the host shows its servers. */
-  | { v: 1; type: "places" };
+  | { v: 1; type: "places" }
+  /** Open the host's own settings for something it does here (`notify`). */
+  | { v: 1; type: "settings"; for: "notify" }
+  /** A touch began (only with `swipe`): whether the spot under it scrolls sideways or takes swipes itself. */
+  | { v: 1; type: "touch"; sideways: boolean };
 
 /** What the host tells the page. */
 export type FromHost =
   /** The host's answer to `hello`: who it is and what it offers. */
   | { v: 1; type: "host"; name: string; version: string; can: HostCapability[] }
   /** Go to a page address (a notification or a shortcut was tapped). */
-  | { v: 1; type: "open"; route: string };
+  | { v: 1; type: "open"; route: string }
+  /** What the person calls this server on the host; the page shows it in place of the server's own name. */
+  | { v: 1; type: "named"; name: string };
 
 const LINES = 20;
 /** Now, for a host: the counts and the first lines, waiting first. */
 export function nowSummary(attention: Attention): NowSummary {
   const items = [...attention.waiting, ...attention.failed, ...attention.away]
     .slice(0, LINES)
-    .map(({ key, kind, title, detail, source, href }): NowLine => ({
+    .map(({ key, kind, title, detail, source, href, state }): NowLine => ({
       key,
       kind,
       title,
       detail,
       ...(source ? { source } : {}),
       ...(href ? { route: href } : {}),
+      ...(state !== undefined ? { state } : {}),
     }));
   return { waiting: attention.waiting.length, failed: attention.failed.length, live: attention.live, items };
 }
@@ -99,5 +117,6 @@ export function fromHost(message: unknown): FromHost | undefined {
       can: CAPABILITIES.filter((each) => (v.can as unknown[]).includes(each)),
     };
   if (v.type === "open" && text(v.route, 512) && v.route.startsWith("#/")) return { v: 1, type: "open", route: v.route };
+  if (v.type === "named" && text(v.name, 80) && v.name.trim()) return { v: 1, type: "named", name: v.name.trim() };
   return;
 }
