@@ -233,11 +233,13 @@ export class SessionHttp {
     const plain = !url.search;
     const device = who.local ? undefined : who.device?.id;
     const remotePath = path === "/api/remote" || path.startsWith("/api/remote/");
+    // A service returning from a sign-in PiSpark started: matched by its one-time state, not by device,
+    // since the browser it lands in may not send the pairing cookie (or never paired: the phone app).
+    if (path === "/oauth/callback" && method === "GET") return this.mcp.callback(request, response);
     // A device at the remote address that hasn't paired may only ask what it is, and pair.
     if (!who.local && !who.device && !(remotePath && ["/api/remote/me", "/api/remote/pair"].includes(path)))
       return sendJson(response, 401, { error: "unpaired" });
     if (remotePath && this.remote && plain) return this.remote.handle(request, response, path, who);
-    if (path === "/oauth/callback" && method === "GET") return this.mcp.callback(request, response);
     if ((path === "/api/mcp" || path.startsWith("/api/mcp/")) && plain) return this.mcp.handle(request, response, path, who);
     if (path === "/api/agents" || path.startsWith("/api/agents/")) return this.agents.handle(request, response);
     if (path.startsWith("/api/notifications/") && plain && method === "POST")

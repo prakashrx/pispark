@@ -163,7 +163,11 @@ test("remote access: only paired devices at the address, and every paired device
           let text = "";
           res.on("data", (c) => (text += c));
           res.on("end", () =>
-            resolve({ status: res.statusCode!, body: text ? JSON.parse(text) : undefined, cookie: res.headers["set-cookie"]?.[0] }),
+            resolve({
+              status: res.statusCode!,
+              body: text && res.headers["content-type"]?.includes("json") ? JSON.parse(text) : text || undefined,
+              cookie: res.headers["set-cookie"]?.[0],
+            }),
           );
         },
       );
@@ -196,6 +200,11 @@ test("remote access: only paired devices at the address, and every paired device
   // On, unpaired: only "what am I" and pairing.
   assert.deepEqual((await call("/api/sessions", remote)).body, { error: "unpaired" });
   assert.equal((await call("/api/sessions", remote)).status, 401);
+  // A service returning from a sign-in reaches the callback without the pairing cookie (gone: no sign-in waiting).
+  assert.equal(
+    (await call("/oauth/callback?code=x&state=unknown", { host: remoteHost, headers: { "sec-fetch-site": "cross-site" } })).status,
+    410,
+  );
   assert.deepEqual((await call("/api/remote/me", remote)).body, { remote: true });
   assert.deepEqual((await call("/api/remote/me")).body, { remote: false });
   // The address over plain HTTP, or from another site, is refused.
