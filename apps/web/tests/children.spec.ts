@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { hostedTest } from "./isolated-host";
 import { openAgent, openTab } from "./agent-journey";
+import { openDetails } from "./panels";
 
 // Each test gets its own data folder.
 const fresh = hostedTest;
@@ -58,6 +59,7 @@ fresh(
       .click();
     await expect(page.locator('[data-purpose="ask-row"]')).toContainText("answered");
     // Brought back, it is listed again with what has finished.
+    await openDetails(page);
     await details.getByRole("button", { name: /^Finished/ }).click();
     await expect(details.getByRole("list", { name: "Finished" })).toContainText("answered");
 
@@ -90,9 +92,11 @@ fresh("manual forks appear beneath their source and are listed separately from s
   await ask.fill("Original context");
   await ask.press("Enter");
   await expect(page.getByText("local:Original context", { exact: true })).toBeVisible();
+  const source = page.url();
   await page.getByRole("button", { name: "Session actions" }).click();
   await page.getByRole("menuitem", { name: "Fork session" }).click();
-  const details = page.getByRole("complementary", { name: "Details" });
+  await expect(page).not.toHaveURL(source);
+  const details = await openDetails(page);
   await expect(details.getByText("Forked from", { exact: true })).toBeVisible();
   await expect(page.getByText("local:Original context", { exact: true })).toBeVisible();
   await details.getByRole("button", { name: "Original context", exact: true }).click();

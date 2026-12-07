@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** The view each session showed last, for Views to reopen. */
+  const lastView = new Map<string, string>();
+</script>
+
 <script lang="ts">
   import Button from "../../lib/ui/Button.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
@@ -16,7 +21,7 @@
 
   /**
    * What a session's top bar holds after its name (design language §1.2): an extension's title
-   * chips (where there is room), its state, the side panel's button, and ⋯.
+   * chips (where there is room), its state, Views (only while its extensions offer a view), Details, and ⋯.
    */
   let { onrename }: { onrename?: () => void } = $props();
   const client = useSessions();
@@ -68,16 +73,18 @@
   // A command runs as if it were typed in the reply box and sent, so it needs what a reply needs.
   const ready = $derived(doc?.status === "idle" && !doc.compacting && session.connection === "Live" && !client.busy);
   let picking = $state(false);
-  // The side panel shows a view an extension offers, or the session's Details.
-  const panelOpen = $derived(!!session.shownView || details.view(session.id) !== undefined);
-  // What waits in a view that is not on screen shows on the button.
+  // What waits in a view that is not on screen shows on the Views button.
   const badged = $derived(session.views.find((view) => view.badge && view.key !== session.shownView));
-  function togglePanel() {
-    if (compact) return details.show(session.id);
-    if (!session.shownView) return details.toggle(session.id);
-    details.close(session.id);
-    session.showView();
+  const detailsOpen = $derived(details.view(session.id) !== undefined);
+  /** Views open on the one with news, else the one shown last, else the first; pressed again, they close. */
+  function toggleViews() {
+    if (session.shownView) return session.showView();
+    const last = lastView.get(session.id);
+    session.showView((badged ?? session.views.find((view) => view.key === last) ?? session.views[0])?.key);
   }
+  $effect(() => {
+    if (session.shownView) lastView.set(session.id, session.shownView);
+  });
   async function copyLink() {
     const link = new URL(href({ name: "session", id: session.id }), location.href).href;
     try {
@@ -133,18 +140,31 @@
       </span>
     {:else}<StatusMark kind={kinds[current]} {label} words={!compact} detail={since ? elapsed(clock.now - since) : undefined} />{/if}
   </span>{/if}
-<!-- Details: the side panel beside the conversation, or their own screen on compact. -->
+<!-- Views: the session's extension views in a split beside the conversation, or the whole width where two don't fit. -->
+{#if session.views.length}<Button
+    variant="ghost"
+    size="compact"
+    data-views-toggle
+    aria-label={badged ? `Views. ${badged.title ?? badged.key}: ${badged.badge}` : "Views"}
+    title="Views"
+    aria-pressed={!!session.shownView}
+    onclick={toggleViews}
+  >
+    <span class="glyph">
+      <Icon name="panel" class="h-[18px] w-[18px]" />{#if badged}<span class="dot" aria-hidden="true"></span>{/if}
+    </span>
+  </Button>{/if}
+<!-- Details float over the screen, or rise as a sheet on compact. -->
 <Button
   variant="ghost"
   size="compact"
   data-details-toggle
-  aria-label={badged ? `Details. ${badged.title ?? badged.key}: ${badged.badge}` : "Details"}
+  aria-label="Details"
   title="Details"
-  aria-pressed={compact ? undefined : panelOpen}
-  onclick={togglePanel}
+  aria-pressed={detailsOpen}
+  onclick={() => (compact ? details.show(session.id) : details.toggle(session.id))}
 >
-  <Icon name="panel" class="h-[18px] w-[18px]" />
-  {#if badged}<span class="badge" aria-hidden="true">{badged.badge}</span>{/if}
+  <Icon name="info" class="h-[18px] w-[18px]" />
 </Button>
 <Menu label="Session actions" title={sessionName(info)} items={actions} />
 {#if picking && doc}<CommandPicker
@@ -164,15 +184,19 @@
     color: var(--muted-foreground);
     white-space: nowrap;
   }
-  .badge {
-    min-width: 1.125rem;
-    padding: 0 0.3rem;
+  .glyph {
+    position: relative;
+    display: inline-grid;
+  }
+  /* News in a view not on screen: a dot clear of the glyph's corner; the button's name says what. */
+  .dot {
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    width: 0.375rem;
+    height: 0.375rem;
     border-radius: var(--radius-full);
-    background: var(--chip);
-    color: var(--foreground);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    line-height: 1.125rem;
-    text-align: center;
+    background: var(--interactive);
+    box-shadow: 0 0 0 2px var(--background);
   }
 </style>

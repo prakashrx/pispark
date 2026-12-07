@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { hostedTest } from "./isolated-host";
+import { openDetails } from "./panels";
 
 // Each test gets its own data folder; Default has the test extension, whose "ui-confirm" asks a question.
 const fresh = hostedTest;
@@ -17,7 +18,7 @@ fresh("a session that starts needing you while you are elsewhere gets a nudge; O
   await ask(page, "asks later");
 
   // A schedule whose run asks a question.
-  await page.getByRole("complementary", { name: "Details" }).getByRole("button", { name: "Add a schedule" }).click();
+  await (await openDetails(page)).getByRole("button", { name: "Add a schedule" }).click();
   const form = page.getByRole("dialog", { name: "Add a schedule" }).getByRole("form");
   await form.getByLabel("Prompt").fill("ui-confirm");
   await page.getByRole("dialog", { name: "Add a schedule" }).getByRole("button", { name: "Save" }).click();

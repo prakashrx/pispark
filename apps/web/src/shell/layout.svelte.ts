@@ -104,6 +104,10 @@ class Layout {
       /* Kept for this visit only. */
     }
   }
+  /** The views' "Split evenly": half the room each, remembered as a resize is. */
+  evenSplit() {
+    this.resizeWide(this.room / 2);
+  }
   /** The person resized the side panel; the width is remembered. */
   resizePanel(width: number) {
     this.panelWidth = clampPanel(width);

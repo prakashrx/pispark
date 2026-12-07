@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { hostedTest as test } from "./isolated-host";
+import { openView } from "./panels";
 
 // The "Custom frontend" agent loads an ordinary Pi extension whose one component is its own
 // view of the session, offered beside the conversation (apps/server/test/fixtures/frontend-extension). It is built only from the
@@ -19,10 +20,9 @@ test("an extension's own frontend runs the session: it shows the messages as the
   await ask.fill("hello");
   await ask.press("Enter");
 
-  // The session opens on the conversation; Details lists the extension's view. Opened, it shows
+  // The session opens on the conversation; Views offers the extension's view. Opened, it shows
   // the first message and its answer, from the session.
-  const views = page.getByRole("list", { name: "Views" });
-  await views.getByRole("link", { name: "Log", exact: true }).click();
+  await openView(page, "Log");
   const log = page.getByRole("region", { name: "Log frontend" });
   await expect(log.locator('li[data-who="you"]')).toHaveText(["you> hello"]);
   await expect(log.locator('li[data-who="pi"]')).toHaveCount(1);
@@ -58,7 +58,7 @@ test("an extension's own frontend runs the session: it shows the messages as the
   await expect(log.getByRole("status")).toHaveText("state: idle");
 
   // PiSpark's frontend is the other one for the same session: the same messages, and its reply box.
-  await page.getByRole("button", { name: "Close Log", exact: true }).click();
+  await page.getByRole("button", { name: "Close views", exact: true }).click();
   await expect(log).toHaveCount(0);
   const conversation = page.getByRole("main");
   const mine = conversation.locator(".user-bubble");
@@ -69,8 +69,7 @@ test("an extension's own frontend runs the session: it shows the messages as the
   await expect(mine).toHaveText(["hello", "second", "ui-confirm", "third"]);
   await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
   // Back in the extension's frontend, what was sent from PiSpark's is there too.
-  await page.locator("[data-details-toggle]").click();
-  await views.getByRole("link", { name: "Log", exact: true }).click();
+  await openView(page, "Log");
   await expect(log.locator('li[data-who="you"]')).toHaveText(["you> hello", "you> second", "you> ui-confirm", "you> third"]);
 
   expect(errors).toEqual([]);

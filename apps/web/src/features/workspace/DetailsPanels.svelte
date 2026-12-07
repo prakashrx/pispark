@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * A session's Details (design language §1.5a): a stack of foldable panels. The views its
-   * extensions offer come first, each a link that opens it. Then "Started here": everything the
+   * A session's Details (design language §1.5a): a stack of foldable panels (its views are in the
+   * Views split, not here). First "Started here": everything the
    * conversation started that is still open, of any kind, in one list. Then
    * Session (agent, model and thinking, which apply from the next reply, folder, when and by whom it
    * started), its context, its artifacts, the panels its extensions add (`session.details`), its
@@ -25,7 +25,6 @@
   import { describeSchedule } from "../../../../server/src/contract/cron";
   import type { Routine } from "../../../../server/src/contract/schedule-protocol";
   import { layout } from "../../shell/layout.svelte";
-  import { href } from "../../routes";
   import ScheduleDialog from "../schedules/ScheduleDialog.svelte";
   import type { ScheduleSummary } from "../../../../server/src/contract/schedule-protocol";
   import ContributionPoint from "./ContributionPoint.svelte";
@@ -118,17 +117,6 @@
 
 {#if info}
   <div class="panels">
-    {#if session.views.length}<Fold title="Views">
-        <ul class="rows" aria-label="Views">
-          {#each session.views as view (view.key)}
-            <li class="row">
-              <a class="grow link line" href={href({ name: "session", id: session.id, view: view.key })}>{view.title ?? view.key}</a>
-              {#if view.badge}<span class="waiting">{view.badge}</span>{/if}
-            </li>
-          {/each}
-        </ul>
-      </Fold>{/if}
-
     <Fold title="Started here" count={openCount ? String(openCount) : undefined}>
       {#snippet action()}<button
           type="button"
@@ -418,15 +406,6 @@
     gap: 0.5rem;
     min-height: 2.25rem;
     font-size: var(--text-sm);
-  }
-  .waiting {
-    min-width: 1.25rem;
-    padding: 0 0.375rem;
-    border-radius: var(--radius-full);
-    background: var(--chip);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    text-align: center;
   }
   .grow {
     flex: 1;

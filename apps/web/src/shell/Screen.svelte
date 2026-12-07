@@ -27,6 +27,7 @@
     notices,
     children,
     dock,
+    dockHeight = $bindable(0),
     wide = false,
     flush = false,
     scroll = true,
@@ -52,6 +53,8 @@
     notices?: Snippet;
     children: Snippet;
     dock?: Snippet;
+    /** How tall the dock is, for what floats over the screen to end above it. */
+    dockHeight?: number;
     /** Use Main's whole width instead of the reading column. */
     wide?: boolean;
     /** Main without padding or reading column: the content lays itself out (a conversation). */
@@ -137,7 +140,7 @@
     <NudgeHost />
     <ToastHost />
   </div>
-  {#if dock}<div class="dock" class:flush><div class="column">{@render dock()}</div></div>{/if}
+  {#if dock}<div class="dock" class:flush bind:offsetHeight={dockHeight}><div class="column">{@render dock()}</div></div>{/if}
 </div>
 
 <style>

@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { hostedTest } from "./isolated-host";
 import { newSession } from "./ask";
+import { openDetails } from "./panels";
 
 async function ask(page: Page, text: string) {
   await newSession(page);
@@ -18,6 +19,7 @@ hostedTest("Details changes the session's model between replies, shows its conte
   await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
 
   // Context: how full the model's window is, in the panel and the status line.
+  await openDetails(page);
   await expect(details(page).getByText(/% of 100k/)).toBeVisible();
   await expect(details(page).getByRole("meter", { name: "Context used" })).toBeVisible();
   await expect(page.locator(".status-line")).toContainText(/%/);
@@ -43,6 +45,7 @@ hostedTest("a model chosen or a reload asked for while a reply runs waits for th
   await ask(page, "hold on");
   await expect(page.getByRole("button", { name: "Stop response" })).toBeVisible();
 
+  await openDetails(page);
   await details(page)
     .getByRole("button", { name: /^Model/ })
     .click();
@@ -101,6 +104,7 @@ hostedTest("compact keeps recent work or summarizes more, and /clear starts a fr
   await expect(send).not.toHaveAttribute("aria-disabled", "true");
 
   // Two kinds of compaction; either one answers in words.
+  await openDetails(page);
   await expect(details(page).getByRole("button", { name: "Compact", exact: true })).toBeVisible();
   await details(page).getByRole("button", { name: "Summarize more" }).click();
   await expect(
