@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { hostedTest } from "./isolated-host";
+import { openDetails } from "./panels";
 
 // Each test gets its own data folder.
 const fresh = hostedTest;
@@ -16,8 +17,8 @@ fresh("a session's schedules: a dialog from Details, run now, switch off, on Bac
   await page.goto("/");
   await ask(page, "daily digest");
 
-  // Details, beside the conversation, have none yet; + opens the Schedule dialog.
-  const panel = page.getByRole("complementary", { name: "Details" });
+  // Details, over the conversation, have none yet; + opens the Schedule dialog.
+  const panel = await openDetails(page);
   await expect(panel.getByText(/^Nothing open\./)).toBeVisible();
   const add = panel.getByRole("button", { name: "Add a schedule" });
   await add.click();

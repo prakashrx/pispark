@@ -2,14 +2,15 @@
   /**
    * A session's screen (set 3): its name, state and actions in the top bar; its notices; the
    * conversation as Main, the screen's only scroll; and the dock: the shelf, the reply box and the
-   * status line. Beside it, in the side panel (design language §1.5): its Details, or a view one of
-   * its extensions offers. On compact those are screens of their own.
+   * status line. Its extensions' views show in a split beside the conversation (the whole width
+   * where two don't fit), as tabs; its Details float over the screen, or rise as a sheet on compact.
    */
   import { tick, untrack } from "svelte";
   import { focusMain } from "../../lib/focus";
   import Icon from "../../lib/ui/Icon.svelte";
   import Menu from "../../lib/ui/Menu.svelte";
-  import { href } from "../../routes";
+  import Sheet from "../../lib/ui/Sheet.svelte";
+  import { href, type DetailsView } from "../../routes";
   import Screen from "../../shell/Screen.svelte";
   import SidePanel from "../../shell/SidePanel.svelte";
   import { layout } from "../../shell/layout.svelte";
@@ -58,6 +59,8 @@
   const asked = $derived(!!parent && ["working", "waiting", "asked"].includes(session.info!.ask!.state));
   const view = $derived(session.views.find((offer) => offer.key === session.shownView));
   const compact = $derived(layout.size === "compact");
+  /** The views have the whole width where they and the conversation don't fit side by side (a phone, an upright tablet). */
+  const viewFull = $derived(!!view && (compact || !(view.wide ? layout.wideFits : layout.panelFits)));
   /** The view has the whole width, not a column beside the conversation. */
   let wide = $state(false);
   /** The bar of the panel or screen a view shows in, for the view's own controls. */
@@ -69,37 +72,42 @@
   // A view the person opened takes focus, as Details do; one that was there when the screen opened does not.
   let focusView = $state(false);
   let lastView = untrack(() => view?.key);
+  /** A tab was chosen: focus stays on the tabs rather than moving to the view's title. */
+  let byTab = false;
   $effect(() => {
     const key = view?.key;
     if (key === lastView) return;
     lastView = key;
+    if (key && byTab) return void (byTab = false);
     if (key) return void (focusView = true);
     wide = false;
     // Its extension took the view away while focus was in it: focus goes to the conversation, not to nowhere.
     void tick().then(() => document.activeElement === document.body && focusMain());
   });
-  function toDetails() {
-    details.show(session.id);
-    session.showView();
-  }
-  /**
-   * From a view, the session's other views and its Details are one step away: the view's own
-   * controls take the panel's title and Back, and going through Details to switch was awkward.
-   */
-  const switchTo = $derived([
-    ...session.views
-      .filter((offer) => offer.key !== view?.key)
-      .map((offer) => ({
-        id: `view-${offer.key}`,
-        label: `${offer.title ?? offer.key}${offer.badge ? ` · ${offer.badge}` : ""}`,
-        onselect: () => session.showView(offer.key),
-      })),
-    { id: "details", label: "Details", onselect: toDetails },
-  ]);
   function closeView() {
-    details.close(session.id);
     session.showView();
+    void tick().then(() => document.querySelector<HTMLElement>("[data-views-toggle]")?.focus());
   }
+  /** Left/Right, Home and End move between the views' tabs, showing each. */
+  function tabKeys(event: KeyboardEvent) {
+    const index = session.views.findIndex((offer) => offer.key === view?.key);
+    const count = session.views.length;
+    const next = { ArrowRight: index + 1, ArrowLeft: index - 1 + count, Home: 0, End: count - 1 }[event.key];
+    if (next === undefined || !count) return;
+    event.preventDefault();
+    const key = session.views[next % count]!.key;
+    byTab = true;
+    session.showView(key);
+    // The tabs are drawn anew where the view shows: find the tab again once they are.
+    void tick().then(() => document.querySelector<HTMLElement>(`[role="tab"][data-view="${CSS.escape(key)}"]`)?.focus());
+  }
+  /** How tall the reply box and what sits with it are, so floating Details end above them. */
+  let dockHeight = $state(0);
+  /** The sheet's Close on compact: back to the session's own address. */
+  const closeSheet = () => details.closeSheet(session.id);
+  $effect(() => {
+    if (!panelRoute) untrack(() => details.forgetSheet(session.id));
+  });
   // An extension's window title names the browser tab while this session is open.
   $effect(() => {
     const title = session.doc?.extensions.title;
@@ -126,7 +134,7 @@
   const side = $derived(compact ? undefined : details.view(session.id));
   // One message box on screen: while this screen shows its reply box, a conversation an extension
   // places beside it (in a view) has none.
-  const replyShown = $derived(!(compact && (view || panelRoute)));
+  const replyShown = $derived(!viewFull);
   $effect(() => {
     if (!replyShown) return;
     const box = askForReplyBox(true);
@@ -150,27 +158,43 @@
   <StatusLine />
 {/snippet}
 
-{#snippet viewMenu()}
-  <Menu label="Switch view" items={switchTo}>
-    {#snippet trigger()}<Icon name="views" class="h-4 w-4 text-muted-foreground" />{/snippet}
-  </Menu>
+{#snippet viewTabs()}
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div class="view-tabs" role="tablist" aria-label="Views" tabindex="-1" onkeydown={tabKeys}>
+    {#each session.views as offer (offer.key)}
+      {@const on = offer.key === view?.key}
+      <button
+        type="button"
+        class="view-tab"
+        role="tab"
+        data-view={offer.key}
+        aria-selected={on}
+        tabindex={on ? 0 : -1}
+        onclick={() => {
+          if (on) return;
+          byTab = true;
+          session.showView(offer.key);
+        }}
+      >
+        {offer.title ?? offer.key}{#if offer.badge && !on}<span class="badge">{offer.badge}</span>{/if}
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet detailsBody(shown: DetailsView)}
+  <SessionDetails view={shown} focus={details.focus(session.id)} />
 {/snippet}
 
 {#snippet detailsMenu()}{#if detailsActions.length}<Menu label="Details actions" items={detailsActions} />{/if}{/snippet}
 
-{#if compact && view}
-  <Screen title={view.title ?? view.key} back={{ name: "session", id: session.id }} flush scroll={false} bind:bar={viewBar}>
-    {#snippet actions()}{@render viewMenu()}{/snippet}
+{#if view && viewFull}
+  <!-- Where two columns don't fit, the views have the whole screen under the session's own bar; Views or Back bring the conversation back. -->
+  <Screen title={name} back={{ name: "session", id: session.id }} flush scroll={false} bind:bar={viewBar}>
+    {#snippet actions()}<SessionBar onrename={() => (renaming = true)} />{/snippet}
+    {#snippet below()}{@render viewTabs()}{/snippet}
     {#snippet notices()}<SessionNotices />{/snippet}
     <SessionView {view} bar={viewBar} />
-  </Screen>
-{:else if compact && panelRoute}
-  <Screen
-    title={detailsTitle(panelRoute, agent)}
-    back={panelRoute === "details" ? { name: "session", id: session.id } : { name: "session", id: session.id, panel: "details" }}
-  >
-    {#snippet actions()}{#if panelRoute === "details"}{@render detailsMenu()}{/if}{/snippet}
-    <SessionDetails view={panelRoute} focus={details.focus(session.id)} />
   </Screen>
 {:else}
   <Screen
@@ -180,6 +204,7 @@
     bind:renaming
     flush
     dock={replyDock}
+    bind:dockHeight
   >
     {#snippet actions()}<SessionBar onrename={() => (renaming = true)} />{/snippet}
     {#snippet notices()}<SessionNotices />{/snippet}
@@ -191,39 +216,152 @@
       flush
       wide={view.wide}
       bind:bar={viewBar}
-      over={!(view.wide ? layout.wideFits : layout.panelFits)}
       expanded={wide}
       wantsFocus={focusView}
       onfocused={() => (focusView = false)}
       onexpand={(expanded) => (wide = expanded)}
-      onback={toDetails}
-      backLabel="Back to Details"
       onclose={closeView}
-      closeLabel={`Close ${view.title ?? view.key}`}
+      closeLabel="Close views"
     >
-      {#snippet actions()}{@render viewMenu()}{/snippet}
+      {#snippet tabs()}{@render viewTabs()}{/snippet}
+      {#snippet actions()}{#if view.wide && layout.wideFits && !wide && Math.abs(layout.panelShare - 0.5) > 0.02}<button
+            type="button"
+            class="tap"
+            aria-label="Split evenly"
+            title="Split evenly"
+            onclick={() => layout.evenSplit()}
+          >
+            <Icon name="panel" class="h-4 w-4" />
+          </button>{/if}{/snippet}
       <SessionView {view} bar={viewBar} />
     </SidePanel>
-  {:else if side}
+  {/if}
+  {#if side}
     <SidePanel
       title={detailsTitle(side, agent)}
-      over={!layout.panelFits}
+      floating
+      clear={view ? 0 : dockHeight + 8}
       expanded={side !== "details" && details.expanded}
       wantsFocus={details.wantsFocus}
       onfocused={() => (details.wantsFocus = false)}
       onexpand={side === "details" ? undefined : (expanded) => (details.expanded = expanded)}
-      onback={side === "details" ? undefined : () => details.back(session.id)}
+      onback={side === "details" ? undefined : () => details.back()}
       backLabel="Back to Details"
-      onclose={() => details.close(session.id)}
+      onclose={() => details.close()}
       closeLabel="Close Details"
     >
       {#snippet actions()}{#if side === "details"}{@render detailsMenu()}{/if}{/snippet}
-      <SessionDetails view={side} focus={details.focus(session.id)} />
+      {@render detailsBody(side)}
     </SidePanel>
+  {/if}
+  {#if compact && panelRoute}
+    <!-- Compact: Details rise as a sheet over the conversation; their pages open inside it with Back. -->
+    <Sheet label={detailsTitle(panelRoute, agent)} onclose={closeSheet}>
+      <header class="sheet-bar">
+        {#if panelRoute !== "details"}<a
+            class="tap"
+            href={href({ name: "session", id: session.id, panel: "details" })}
+            aria-label="Back to Details"
+            title="Back to Details"
+          >
+            <Icon name="back" class="h-4 w-4" />
+          </a>{/if}
+        <h2 class="sheet-title" tabindex="-1">{detailsTitle(panelRoute, agent)}</h2>
+        {#if panelRoute === "details"}{@render detailsMenu()}{/if}
+        <button type="button" class="tap" aria-label="Close Details" title="Close Details" onclick={closeSheet}>
+          <Icon name="close" class="h-4 w-4" />
+        </button>
+      </header>
+      <div class="sheet-body">{@render detailsBody(panelRoute)}</div>
+    </Sheet>
   {/if}
 {/if}
 
 <style>
+  /* The views, as tabs: in the split's bar, or under the session's bar on compact. */
+  .view-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 0.25rem;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .view-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.75rem;
+    padding: 0 0.5rem;
+    font-size: var(--text-md);
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+  .view-tab:hover {
+    color: var(--foreground);
+  }
+  .view-tab[aria-selected="true"] {
+    color: var(--foreground);
+    box-shadow: inset 0 -2px 0 var(--interactive);
+  }
+  .view-tab:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .badge {
+    min-width: 1rem;
+    padding: 0 0.3rem;
+    border-radius: var(--radius-full);
+    background: var(--chip);
+    color: var(--foreground);
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    line-height: 1rem;
+    text-align: center;
+  }
+  .tap {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-shrink: 0;
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+  }
+  .tap:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  .sheet-bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+    min-height: 3rem;
+    padding: 0 0.5rem 0.25rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .sheet-bar > .tap:first-child {
+    margin-left: -0.5rem;
+  }
+  .sheet-title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--text-base);
+    font-weight: 600;
+    outline: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.75rem 1rem 1.5rem;
+    container-type: inline-size;
+  }
   /* Inside a child, by its message box: who hears what the person changes here. */
   .told {
     padding: 0 0.25rem 0.25rem;

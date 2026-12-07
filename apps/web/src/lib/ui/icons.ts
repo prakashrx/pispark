@@ -2,29 +2,17 @@
 export const icons = {
   /** Close a panel. */
   close: [{ tag: "path", attrs: { d: "M6 6l12 12M18 6L6 18", "stroke-linecap": "round", "stroke-width": "1.8" } }],
-  /** The side panel (a session's Details). */
+  /** A session's views, in a split beside the conversation. */
   panel: [
     { tag: "rect", attrs: { x: "3.5", y: "4.5", width: "17", height: "15", rx: "2", "stroke-width": "1.6" } },
     { tag: "path", attrs: { d: "M14.5 4.5v15", "stroke-width": "1.6" } },
   ],
-  /** Switch what the side panel shows: another of the session's views, or its Details. */
   // Four tiles, one set apart: things added to PiSpark.
   extensions: [
     { tag: "rect", attrs: { x: "3.5", y: "3.5", width: "7", height: "7", rx: "1.5" } },
     { tag: "rect", attrs: { x: "3.5", y: "13.5", width: "7", height: "7", rx: "1.5" } },
     { tag: "rect", attrs: { x: "13.5", y: "13.5", width: "7", height: "7", rx: "1.5" } },
     { tag: "rect", attrs: { x: "14", y: "3", width: "6", height: "6", rx: "1.5", transform: "rotate(45 17 6)" } },
-  ],
-  views: [
-    { tag: "rect", attrs: { x: "3.5", y: "8.5", width: "13", height: "11", rx: "2", "stroke-width": "1.6" } },
-    {
-      tag: "path",
-      attrs: {
-        d: "M7.5 5.5V5a1.5 1.5 0 011.5-1.5h9A1.5 1.5 0 0119.5 5v9a1.5 1.5 0 01-1.5 1.5h-1.5",
-        "stroke-width": "1.6",
-        "stroke-linecap": "round",
-      },
-    },
   ],
   /** Give a panel the whole screen, or show something in full. */
   expand: [

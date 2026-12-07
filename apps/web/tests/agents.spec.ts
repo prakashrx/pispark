@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { folderButton, newSession } from "./ask";
 import { hostedTest } from "./isolated-host";
 import { addInstruction, createAgent, listed, openAgent, openTab } from "./agent-journey";
+import { openDetails } from "./panels";
 
 // Each test gets its own data folder: Default (read + test extension) and Review (skill + command).
 const fresh = hostedTest;
@@ -101,6 +102,7 @@ fresh("editing the agent inside a session changes only that session", async ({ p
   await ask.fill("hello there");
   await ask.press("Enter");
   await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
+  await openDetails(page);
   await page.getByRole("button", { name: "Details actions" }).click();
   await page.getByRole("menuitem", { name: "Edit agent for this session" }).click();
   const panel = page.getByRole("complementary", { name: "Agent for this session" });
@@ -178,7 +180,7 @@ fresh("a project agent: the editor sets its working folder, Ask shows it locked,
     await ask.fill("in the project");
     await ask.press("Enter");
     await expect(page.getByText("in the project").first()).toBeVisible();
-    await expect(page.getByRole("complementary", { name: "Details" }).getByText(project, { exact: true })).toBeVisible();
+    await expect((await openDetails(page)).getByText(project, { exact: true })).toBeVisible();
     // With another agent, the folder is a new session's to choose again.
     await newSession(page);
     await page.getByRole("button", { name: "Agent: Review" }).click();

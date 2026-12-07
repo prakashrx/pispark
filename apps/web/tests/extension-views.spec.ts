@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { hostedTest as test } from "./isolated-host";
+import { openView } from "./panels";
 
 // The "Extension views" agent loads an ordinary Pi extension that places its own Svelte components
 // at the session's contribution points with Pi's event bus (apps/server/test/fixtures/view-extension).
@@ -92,10 +93,10 @@ test("an extension offers whole views of the session: the person switches, the c
   const reply = page.getByRole("textbox", { name: "Reply to session" });
   const ready = () => expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
   await ready();
-  // No view offered yet: Details lists none, and there is no switch in the header.
-  const views = page.getByRole("list", { name: "Views" });
-  const detailsButton = page.locator("[data-details-toggle]");
-  await expect(views).toHaveCount(0);
+  // No view offered yet: no Views button in the header.
+  const viewsButton = page.locator("[data-views-toggle]");
+  const tabs = page.getByRole("tablist", { name: "Views" });
+  await expect(viewsButton).toHaveCount(0);
   await expect(page.getByRole("radiogroup", { name: "Show" })).toHaveCount(0);
 
   // The session's ⋯ menu (Details, Commands…, Copy link, Archive). Escape closes it and focus returns
@@ -135,23 +136,25 @@ test("an extension offers whole views of the session: the person switches, the c
   await page.keyboard.press("Enter");
   await expect(picker).toHaveCount(0);
 
-  // The view is offered, not shown: the conversation stays alone until the person opens it. Details lists it.
-  await expect(views.getByRole("link")).toHaveText(["Fixture page"]);
+  // The view is offered, not shown: the conversation stays alone until the person opens it. Views appears.
+  await expect(viewsButton).toHaveAccessibleName("Views");
   await expect(reply).toBeVisible();
   const area = page.locator('[data-point="session.view"]');
   await expect(area).toHaveCount(0);
 
-  // By keyboard: the link opens the view in the side panel, beside the conversation. Focus goes to
-  // the panel's title, and the address names the view.
-  await views.getByRole("link", { name: "Fixture page" }).focus();
+  // By keyboard: Views opens the view in the split, beside the conversation, with a tab for it. Focus goes
+  // to the panel's title, and the address names the view.
+  await viewsButton.focus();
   await page.keyboard.press("Enter");
   const panel = page.getByRole("complementary", { name: "Fixture page" });
   await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
   await expect(panel.locator("h2").first()).toBeFocused();
+  await expect(tabs.getByRole("tab")).toHaveText(["Fixture page"]);
+  await expect(viewsButton).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/#\/s\/[^/]+\/view\/page$/);
   await expect(reply).toBeVisible();
   await expect(page.getByRole("region", { name: "Fixture page", exact: true }).first()).toBeVisible();
-  // Beside the conversation it is a column. Expand gives it the whole width; on a phone it is a screen of its own.
+  // Beside the conversation it is a column. Expand gives it the whole width; on a phone it is the whole screen.
   expect((await area.boundingBox())!.width).toBeLessThan(500);
   await panel.getByRole("button", { name: "Expand" }).click();
   const main = (await page.getByRole("main").boundingBox())!;
@@ -172,13 +175,13 @@ test("an extension offers whole views of the session: the person switches, the c
   await expect(area.getByRole("listitem")).toHaveText(["First listing", "Second listing"]);
 
   // The address keeps the view: it shows after the page is loaded again. Closed by keyboard, focus
-  // returns to the Details button, the conversation is alone, and stays so after another reload.
+  // returns to the Views button, the conversation is alone, and stays so after another reload.
   await page.reload();
   await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
-  await page.getByRole("button", { name: "Close Fixture page" }).focus();
+  await page.getByRole("button", { name: "Close views" }).focus();
   await page.keyboard.press("Enter");
   await expect(area).toHaveCount(0);
-  await expect(detailsButton).toBeFocused();
+  await expect(viewsButton).toBeFocused();
   await expect(page.getByRole("main")).toBeVisible();
   await page.reload();
   await expect(reply).toBeVisible();
@@ -190,49 +193,47 @@ test("an extension offers whole views of the session: the person switches, the c
   await reply.press("Enter");
   await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
   await expect(panel.locator("h2").first()).toBeFocused();
-  // It asked once: the person closes it, and another offer opens nothing. Details lists both.
-  await panel.getByRole("button", { name: "Close Fixture page" }).click();
+  // It asked once: the person closes it, and another offer opens nothing.
+  await panel.getByRole("button", { name: "Close views" }).click();
   await ready();
   await reply.fill("/page second");
   await reply.press("Enter");
-  // What waits in a closed view is said on the Details button, and beside the view's name once Details are open.
-  await expect(detailsButton).toHaveAccessibleName("Details. Second page: 2");
-  await detailsButton.click();
-  await expect(views.getByRole("link")).toHaveText(["Fixture page", "Second page"]);
-  await expect(views.getByRole("listitem").filter({ hasText: "Second page" })).toContainText("2");
+  // What waits in a closed view is a dot on the Views button, said in its name; Views opens on it.
+  await expect(viewsButton).toHaveAccessibleName("Views. Second page: 2");
   await expect(area).toHaveCount(0);
-
-  // From a view, the session's other views and its Details are one step away: Switch view, in the panel's bar.
-  await views.getByRole("link", { name: "Fixture page" }).click();
-  await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
-  const switcher = panel.getByRole("button", { name: "Switch view" });
-  await switcher.focus();
-  await page.keyboard.press("Enter");
-  const switchMenu = page.getByRole("menu", { name: "Switch view" });
-  await expect(switchMenu.getByRole("menuitem")).toHaveText(["Second page · 2", "Details"]);
-  await page.keyboard.press("Enter");
+  await viewsButton.click();
   await expect(area.getByRole("heading", { name: "Second page" })).toBeVisible();
   const second = page.getByRole("complementary", { name: "Second page" });
-  await second.getByRole("button", { name: "Switch view" }).click();
-  await expect(switchMenu.getByRole("menuitem")).toHaveText(["Fixture page", "Details"]);
-  await switchMenu.getByRole("menuitem", { name: "Details" }).click();
-  await expect(area).toHaveCount(0);
-  await expect(views.getByRole("link")).toHaveText(["Fixture page", "Second page"]);
+  await expect(tabs.getByRole("tab")).toHaveCount(2);
 
-  // Narrow: nothing scrolls sideways. Details is a screen that lists the views, and a view is a
-  // screen of its own under its title.
+  // From a view, the session's other views are tabs: arrow keys move between them, showing each.
+  await tabs.getByRole("tab", { name: "Second page" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
+  await expect(tabs.getByRole("tab", { name: /^Fixture page/ })).toBeFocused();
+  // Details no longer list views; they float over the split and close with Escape.
+  const details = page.getByRole("complementary", { name: "Details" });
+  await page.locator("[data-details-toggle]").click();
+  await expect(details).toBeVisible();
+  await expect(details.getByRole("list", { name: "Views" })).toHaveCount(0);
+  await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+
+  // Narrow: nothing scrolls sideways. The views have the whole screen, with their tabs under the session's bar.
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(reply).toBeVisible();
-  expect(await fits()).toBe(true);
-  await detailsButton.click();
-  await views.getByRole("link", { name: "Fixture page" }).click();
   await expect(area.getByRole("heading", { name: "Fixture page" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Fixture page", exact: true })).toBeVisible();
+  await expect(tabs.getByRole("tab")).toHaveCount(2);
   await expect(reply).toHaveCount(0);
   expect(await fits()).toBe(true);
+  // Views again brings the conversation back.
+  await viewsButton.click();
+  await expect(reply).toBeVisible();
+  expect(await fits()).toBe(true);
+  await openView(page, "Fixture page");
   await page.setViewportSize({ width: 1440, height: 1000 });
-  // Beside the conversation again, the view is drawn anew in the side panel and reads its files again: let it finish.
+  // Beside the conversation again, the view is drawn anew in the split and reads its files again: let it finish.
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("listitem")).toHaveText(["First listing", "Second listing"]);
 
@@ -240,27 +241,23 @@ test("an extension offers whole views of the session: the person switches, the c
   await area.getByRole("button", { name: "Remove this page" }).focus();
   await page.keyboard.press("Enter");
   await expect(area).toHaveCount(0);
-  await expect(views.getByRole("link")).toHaveText(["Second page"]);
   await expect(reply).toBeVisible();
   await expect(page.getByRole("main")).toBeFocused();
 
-  // A view that asks for room gets about half of it, and its own controls sit in the panel's bar,
-  // where they work, in place of the title and of Back.
-  const wide = page.getByRole("complementary", { name: "Second page" });
-  await views.getByRole("link", { name: "Second page" }).click();
+  // A view that asks for room gets about half of it, and its own controls sit in the split's bar, where they work.
+  await viewsButton.click();
   await expect(area.getByRole("heading", { name: "Second page" })).toBeVisible();
-  expect((await wide.boundingBox())!.width).toBeGreaterThan(480);
-  const tool = wide.locator("header").getByRole("button", { name: "Second tool" });
+  expect((await second.boundingBox())!.width).toBeGreaterThan(480);
+  const tool = second.locator("header").getByRole("button", { name: "Second tool" });
   await tool.click();
   await expect(area.getByText("Tool used 1")).toBeVisible();
-  await expect(wide.getByRole("button", { name: "Back to Details" })).toBeHidden();
   await expect(reply).toBeVisible();
   // On a phone the same controls are in the screen's top bar.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".topbar").getByRole("button", { name: "Second tool" })).toBeVisible();
   expect(await fits()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(wide).toBeVisible();
+  await expect(second).toBeVisible();
 
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { hostedTest } from "./isolated-host";
+import { openDetails } from "./panels";
 
 /** A 2×2 red PNG. */
 const PNG = Buffer.from(
@@ -21,7 +22,7 @@ hostedTest("Details lists the session's files as artifacts; each opens beside th
   await ask.press("Enter");
   await expect(page.locator(".user-bubble").first()).toBeVisible();
 
-  const details = page.getByRole("complementary", { name: "Details" });
+  const details = await openDetails(page);
   const artifacts = details.getByRole("list", { name: "Artifacts" });
   await expect(artifacts.getByRole("button")).toHaveCount(2);
   await expect(artifacts.getByRole("button", { name: /^plan\.md/ })).toContainText("uploaded");

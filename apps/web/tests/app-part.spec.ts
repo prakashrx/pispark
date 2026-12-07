@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { hostedTest as test } from "./isolated-host";
+import { openView } from "./panels";
 
 // "Feed app" is an app, and the "Preview bench" agent's view shows it beside its conversation with
 // `<host.App />` (apps/server/test/fixtures/bench-extension), as something that builds apps would.
@@ -14,7 +15,7 @@ test("a view shows an app in a box: its pages, its question and its size are the
   const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
   await ask.fill("hello");
   await ask.press("Enter");
-  await page.getByRole("list", { name: "Views" }).getByRole("link", { name: "Preview", exact: true }).click();
+  await openView(page, "Preview");
   const address = page.url();
 
   // The app shows as it is, beside the conversation it was opened from.
@@ -69,7 +70,7 @@ test("an app's code that changes on disk shows in the box without anyone reloadi
   const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
   await ask.fill("hello");
   await ask.press("Enter");
-  await page.getByRole("list", { name: "Views" }).getByRole("link", { name: "Preview", exact: true }).click();
+  await openView(page, "Preview");
   const app = page.getByRole("region", { name: "Feed app", exact: true });
   await expect(app.getByRole("heading", { name: "Today's stories" })).toBeVisible();
   // Its home page's component is rewritten, as App Builder or an editor would.

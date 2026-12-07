@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { hostedTest as test } from "./isolated-host";
+import { openView } from "./panels";
 
 // App Builder comes with PiSpark. "New app" on Home and "Change" on an app open the conversation an
 // app is built in, with the app itself running beside it: there is no draft and nothing to publish.
@@ -94,7 +95,7 @@ test("a new app is named in place on Home, built in its own folder beside the co
   await sessions(page)
     .getByRole("link", { name: /Reading list/ })
     .click();
-  await page.getByRole("list", { name: "Views" }).getByRole("link", { name: "Preview", exact: true }).click();
+  await openView(page, "Preview");
   await expect(
     page.getByRole("region", { name: "Reading list", exact: true }).getByRole("heading", { name: "Nothing to read yet" }),
   ).toBeVisible({
@@ -174,11 +175,10 @@ test("on a phone the preview is a screen of its own, and what it opens comes fro
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/app/feed-app/info");
   await page.getByRole("button", { name: "Change", exact: true }).click();
-  // On a phone the conversation opens first, with its reply box: the person says what to change. The preview is in Details.
+  // On a phone the conversation opens first, with its reply box: the person says what to change. Views opens the preview.
   await expect(page).toHaveURL(/#\/s\/[0-9a-f-]+$/);
   await expect(reply(page)).toBeVisible();
-  await page.locator("[data-details-toggle]").click();
-  await page.getByRole("list", { name: "Views" }).getByRole("link", { name: "Preview", exact: true }).click();
+  await page.locator("[data-views-toggle]").click();
   await expect(page).toHaveURL(/#\/s\/[0-9a-f-]+\/view\/preview$/);
   await expect(feed(page).getByRole("heading", { name: "Today's stories" })).toBeVisible();
   // The phone is the phone size: no size to choose, and the app fills the screen.

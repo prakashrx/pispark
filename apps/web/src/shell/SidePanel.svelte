@@ -13,6 +13,8 @@
   let {
     title,
     over = false,
+    floating = false,
+    clear = 0,
     expanded = false,
     wantsFocus = false,
     onfocused,
@@ -25,11 +27,16 @@
     wide = false,
     bar = $bindable(),
     actions,
+    tabs,
     children,
   }: {
     title: string;
     /** Lays over the screen instead of sitting beside it. */
     over?: boolean;
+    /** Floats over the screen as a raised panel, inset from its edges (a session's Details). */
+    floating?: boolean;
+    /** Floating: room to leave at the bottom, so what is there (a reply box) stays in reach. */
+    clear?: number;
     expanded?: boolean;
     /** Move focus to the panel's title (the person opened it); `onfocused` says it was done. */
     wantsFocus?: boolean;
@@ -47,6 +54,8 @@
     /** Where the content may put its own controls: in the bar, in place of the title. */
     bar?: HTMLElement;
     actions?: Snippet;
+    /** In place of the title: what the panel can show, as tabs (a session's views). */
+    tabs?: Snippet;
     children: Snippet;
   } = $props();
 
@@ -94,9 +103,11 @@
     if (event.key !== "Escape" || event.defaultPrevented) return;
     // Let open popups (pickers, menus) close themselves first.
     if ((event.target as HTMLElement).closest?.('[aria-expanded="true"], [role="listbox"], [role="menu"]')) return;
+    // While a dialog is open, Escape is its own: it closes the dialog, not the panel behind it.
+    if (document.querySelector("dialog[open]")) return;
     if (expanded && onexpand) onexpand(false);
     else if (onback) onback();
-    else if (over) onclose();
+    else if (over || floating) onclose();
     else return;
     event.preventDefault();
   }
@@ -112,14 +123,16 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <aside
   class="side-panel"
-  class:over
+  class:over={over || floating}
+  class:floating
   class:expanded
   class:wide
   aria-labelledby={id}
   onkeydown={keydown}
-  style:width={over || expanded ? undefined : `${width}px`}
+  style:width={over || floating || expanded ? undefined : `${width}px`}
+  style:bottom={floating && clear ? `${clear}px` : undefined}
 >
-  {#if !over && !expanded}<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  {#if !over && !floating && !expanded}<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
       class="resize"
       role="separator"
@@ -136,7 +149,8 @@
     {#if onback}<button type="button" class="tap back" aria-label={backLabel} title={backLabel} onclick={onback}>
         <Icon name="back" class="h-4 w-4" />
       </button>{/if}
-    <h2 {id} class="title" tabindex="-1" bind:this={heading}>{title}</h2>
+    <h2 {id} class="title" class:named={!!tabs} tabindex="-1" bind:this={heading}>{title}</h2>
+    {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
     <div class="own" bind:this={bar}></div>
     {#if actions}{@render actions()}{/if}
     {#if onexpand}<button
@@ -203,6 +217,18 @@
   .side-panel.over.wide {
     width: min(720px, 100%);
   }
+  /* Raised over the screen, inset from its edges: it covers part of what is there and moves nothing. */
+  .side-panel.floating {
+    /* Below the screen's top bar, so its buttons (Details itself among them) stay in reach. */
+    top: 3.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    width: min(380px, calc(100% - 1rem));
+    height: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
   .side-panel.expanded {
     position: absolute;
     inset: 0;
@@ -231,6 +257,27 @@
     overflow: hidden;
     text-overflow: ellipsis;
     outline: none;
+  }
+  /* Tabs take the title's place; the title still names the panel to assistive technology. */
+  .tabs {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
+    align-self: stretch;
+    gap: 0.25rem;
+    margin: -0.25rem 0;
+    overflow-x: auto;
+  }
+  .title.named {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .bar:has(.tabs) {
+    padding-left: 0.5rem;
   }
   /* The content's own controls take the title's place; the title still names the panel to assistive technology. */
   .own {

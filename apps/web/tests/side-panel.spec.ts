@@ -1,14 +1,20 @@
 import { expect } from "@playwright/test";
 import { hostedTest } from "./isolated-host";
 
-hostedTest("the side panel's edge resizes it, by keyboard or pointer, within 360–480 px, and keeps the width", async ({ page }) => {
+hostedTest("the views split's edge resizes it, by keyboard or pointer, within 360–480 px, and keeps the width", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/new");
+  await page.getByRole("button", { name: "Agent: Default" }).click();
+  await page.getByRole("option", { name: "Extension views", exact: true }).click();
   const box = page.getByRole("textbox", { name: "Ask anything", exact: true });
-  await box.fill("panel width");
+  await box.fill("hello");
   await box.press("Enter");
-  await expect(page.getByText("local:panel width", { exact: true })).toBeVisible();
-  const panel = page.getByRole("complementary", { name: "Details" });
+  await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
+  const reply = page.getByRole("textbox", { name: "Reply to session" });
+  await reply.fill("/page show");
+  await reply.press("Enter");
+  const panel = page.getByRole("complementary", { name: "Fixture page" });
+  await expect(panel).toBeVisible();
   const edge = page.getByRole("separator", { name: "Resize panel" });
   await expect(edge).toHaveAttribute("aria-valuenow", "380");
   await edge.focus();
