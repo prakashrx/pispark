@@ -21,7 +21,8 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Each long step has its own limit below, so a hang fails that step: the log names it and the browser results are kept.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -38,6 +39,7 @@ jobs:
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check --workspaces
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 10
         run: npm test
       - id: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -46,8 +48,10 @@ jobs:
         run: npm run smoke
       - id: browsers
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: npx playwright install --with-deps chromium
       - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+        timeout-minutes: 18
         run: npm run test:browser -w @pispark/web
         env:
           PISPARK_TEST_PRODUCTION: '1'
