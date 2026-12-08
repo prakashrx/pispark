@@ -1,16 +1,26 @@
 <script lang="ts">
   /**
    * One of a session's files, opened beside the conversation (design set 4/2, D-10): a picture is
-   * shown, a PDF in the browser's own viewer, Markdown rendered, other text as it is; anything else
-   * can be downloaded. Read-only: the file as it is now.
+   * shown and opens in the image viewer, a PDF in the browser's own viewer, Markdown rendered, code
+   * coloured as in a reply, other text as it is, audio and video in the browser's own player; anything
+   * else can be downloaded. Read-only: the file as it is now.
    */
   import Icon from "../../lib/ui/Icon.svelte";
   import { Markdown } from "../../lib/markdown";
-  import { fileKind, fileUrl, sessionImageUrl } from "./file-kinds";
+  import ImageViewer from "../workspace/ImageViewer.svelte";
+  import { codeLanguage, fileKind, fileUrl, sessionImageUrl } from "./file-kinds";
 
   let { sessionId, name }: { sessionId: string; name: string } = $props();
   const url = $derived(fileUrl(sessionId, name));
   const kind = $derived(fileKind(name));
+  const language = $derived(codeLanguage(name));
+  /** Code as a fenced block, so it reads as code does in a reply; the fence outlasts any backticks inside. */
+  const fenced = (code: string, lang: string) => {
+    const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((run) => run[0].length + 1)));
+    return `${fence}${lang}\n${code}\n${fence}`;
+  };
+  let picture = $state<HTMLImageElement>();
+  let viewing = $state(false);
   const TEXT_LIMIT = 1024 * 1024;
   let text = $state<string>();
   let error = $state("");
@@ -38,15 +48,28 @@
     <span class="name">{name}</span>
     <a class="download" href={url} download={name} title="Download"><Icon name="file" class="h-4 w-4" /><span>Download</span></a>
   </div>
-  {#if kind === "image"}<img src={url} alt={name} class="picture" />
+  {#if kind === "image"}<button type="button" class="open" aria-label={`View ${name}`} onclick={() => (viewing = true)}>
+      <img src={url} alt={name} class="picture" bind:this={picture} />
+    </button>
+    {#if viewing && picture}<ImageViewer images={[{ element: picture, src: url, name }]} start={0} onclose={() => (viewing = false)} />{/if}
   {:else if kind === "pdf"}<iframe src={url} title={name} class="pdf"></iframe>
     <p class="note">If the PDF doesn’t show here, <a href={url} target="_blank" rel="noopener noreferrer">open it in a new tab</a>.</p>
   {:else if kind === "markdown" || kind === "text"}
     {#if error}<p role="alert" class="note danger">{error}</p>
     {:else if text === undefined}<p class="note">Reading…</p>
     {:else if kind === "markdown"}{#key name}<Markdown {text} options={{ images: (href) => sessionImageUrl(sessionId, href) }} />{/key}
+    {:else if language}{#key name}<Markdown text={fenced(text, language)} />{/key}
     {:else}<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <pre class="text" tabindex="0" aria-label={`Contents of ${name}`}>{text}</pre>{/if}
+  {:else if kind === "audio"}<!-- svelte-ignore a11y_media_has_caption --><audio src={url} controls preload="metadata" aria-label={name}
+    ></audio>
+  {:else if kind === "video"}<!-- svelte-ignore a11y_media_has_caption --><video
+      src={url}
+      controls
+      preload="metadata"
+      aria-label={name}
+      class="video"
+    ></video>
   {:else}<p class="note">No preview for this kind of file. Download it to open it.</p>{/if}
 </div>
 
@@ -81,10 +104,26 @@
   .download:hover {
     background: var(--accent);
   }
+  .open {
+    display: block;
+    max-width: 100%;
+    border-radius: var(--radius-md);
+    cursor: zoom-in;
+  }
   .picture {
+    display: block;
     max-width: 100%;
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
+  }
+  audio {
+    width: 100%;
+  }
+  .video {
+    max-width: 100%;
+    max-height: 70dvh;
+    border-radius: var(--radius-md);
+    background: black;
   }
   .pdf {
     width: 100%;

@@ -131,6 +131,8 @@ export const FILE_TYPES: Readonly<Record<string, string>> = {
   ".txt": "text/plain; charset=utf-8",
   ".md": "text/plain; charset=utf-8",
   ".csv": "text/csv; charset=utf-8",
+  ".m4a": "audio/mp4",
+  ".mov": "video/quicktime",
 };
 /** Files reach the page as data: nothing in them may run or load, whatever they contain. */
 export const INERT = {
@@ -139,11 +141,30 @@ export const INERT = {
 };
 
 /**
- * Streams `size` bytes of a file as it is now. A file that changes or goes away while it is read
- * ends the response; nothing else is affected.
+ * Streams `size` bytes of a file as it is now, or the one range of them the request asks for (so
+ * audio and video can seek). A file that changes or goes away while it is read ends the response;
+ * nothing else is affected.
  */
 export async function streamFile(response: ServerResponse, file: string, size: number, headers: Record<string, string | number>) {
-  response.writeHead(200, { ...headers, "Content-Length": size, ...INERT });
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(String(response.req?.headers.range ?? ""));
+  let start = 0;
+  let end = size - 1;
+  if (asked && size && (asked[1] || asked[2])) {
+    start = asked[1] ? Number(asked[1]) : Math.max(0, size - Number(asked[2]));
+    if (asked[1] && asked[2]) end = Math.min(Number(asked[2]), size - 1);
+    if (start > end) {
+      response.writeHead(416, { "Content-Range": `bytes */${size}`, ...INERT });
+      return void response.end();
+    }
+  }
+  const part = asked !== null && (start > 0 || end < size - 1);
+  response.writeHead(part ? 206 : 200, {
+    ...headers,
+    "Accept-Ranges": "bytes",
+    "Content-Length": end - start + 1,
+    ...(part ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}),
+    ...INERT,
+  });
   if (!size) return void response.end();
-  await pipeline(createReadStream(file, { end: size - 1 }), response).catch(() => response.destroy());
+  await pipeline(createReadStream(file, { start, end }), response).catch(() => response.destroy());
 }
