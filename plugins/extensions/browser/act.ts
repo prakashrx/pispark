@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { named } from "./outline.js";
+import { NAVIGATION_MS } from "./visit.js";
 
 export const ACTIONS = ["click", "fill", "type", "press", "select", "hover", "scroll", "upload", "back", "wait", "run"] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -18,7 +19,6 @@ export interface Request {
 }
 
 const ACTION_MS = 5_000;
-const NAVIGATION_MS = 30_000;
 const WAIT_SECONDS = 15;
 const RESULT_BYTES = 4 * 1024;
 /** A reference as the outline writes it: `e12`, or `f1e2` inside a frame. */

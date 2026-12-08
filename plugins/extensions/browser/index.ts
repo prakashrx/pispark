@@ -8,7 +8,7 @@ import { READS, faults, look, picture, type Asked } from "./look.js";
 import { changed, fit } from "./outline.js";
 import { Pane } from "./pane.js";
 import { person } from "./person.js";
-import { SIZES, Visit, address, launch, sizeName, sizeOf } from "./visit.js";
+import { Visit, address, launch, sizeName, sizeOf, sizeWord } from "./visit.js";
 
 const CHANGE_BYTES = 3 * 1024;
 const SIZE = Type.Optional(Type.String({ maxLength: 20, description: "phone, tablet, desktop, or a width and height such as 1024x768." }));
@@ -30,7 +30,6 @@ const said = (text: string, image?: Buffer, details?: Record<string, unknown>) =
   details,
 });
 /** The size's everyday name, when it has one. */
-const sizeWord = (width?: number) => Object.entries(SIZES).find(([, size]) => size.width === width)?.[0];
 const listed = (heading: string, lines: string[]) => (lines.length ? [heading, ...lines.map((line) => `- ${line}`)] : []);
 
 /** The work, unless the session's stop comes first. */
@@ -71,7 +70,8 @@ export default function browser(pi: ExtensionAPI, given?: Visit): void {
   /** What the person did on the page since the agent last looked. */
   const done: string[] = [];
   const pane = new Pane(pi);
-  pane.calls = person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what));
+  const calls = person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what));
+  pane.calls = calls;
   visit.onClose = (asleep) => (asleep ? pane.asleep() : pane.gone());
   pi.on("session_shutdown", () => visit.close());
   pi.on("session_start", (_event, ctx) => {
@@ -80,15 +80,15 @@ export default function browser(pi: ExtensionAPI, given?: Visit): void {
     pi.events.emit("pispark:view", {
       point: "item.tool:browser_open",
       component: new URL("./Opened.svelte", import.meta.url),
-      calls: { show: pane.calls.show! },
+      calls: { show: calls.show },
     });
   });
   pi.registerCommand("browser", {
     description: "Show this session's browser, or open a web address in it: /browser localhost:5173",
     handler: async (args, ctx) => {
       try {
-        if (args.trim()) await pane.calls.go!(args.trim());
-        await pane.calls.show!(undefined);
+        if (args.trim()) await calls.go(args.trim());
+        await calls.show(undefined);
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error);
         ctx.ui.notify(/No page is open/.test(why) ? "No page is open yet. Give an address: /browser localhost:5173" : why, "warning");
@@ -158,7 +158,7 @@ export default function browser(pi: ExtensionAPI, given?: Visit): void {
       await pane.step(`Opened ${page.url()}`, problems);
       return said(text, undefined, {
         url: page.url(),
-        size: sizeWord(page.viewportSize()?.width),
+        size: sizeWord(page.viewportSize()),
         problems: faults(text) + problems.length,
       });
     },
