@@ -46,12 +46,17 @@ test("hosted, the page says hello, then its name, Now and where you are; it open
   (window as { pisparkHost?: unknown }).pisparkHost = port;
   location.hash = "#/";
   stop = hostBridge.follow(client, () => "0.10.2");
-  expect(posted).toEqual([{ v: 1, type: "hello", app: "pispark", version: "0.10.2" }]);
+  expect(posted).toEqual([{ v: 1, type: "hello", app: "pispark", version: "0.10.2", can: ["touch"] }]);
 
   // Nothing more until the host answers.
   await wait(80);
   expect(posted).toHaveLength(1);
-  port.onmessage!({ data: JSON.stringify({ v: 1, type: "host", name: "PiSpark for Android", version: "0.1.4", can: ["places"] }) });
+  // Without `swipe`, a touch tells the host nothing.
+  window.dispatchEvent(new TouchEvent("touchstart", { touches: [{} as Touch] }));
+  expect(posted).toHaveLength(1);
+  port.onmessage!({
+    data: JSON.stringify({ v: 1, type: "host", name: "PiSpark for Android", version: "0.1.4", can: ["places", "notify", "swipe"] }),
+  });
   flushSync();
   await wait(80);
   expect(posted.find((message) => message.type === "identity")).toEqual({ v: 1, type: "identity", name: "Hydrogen", version: "0.10.2" });
@@ -66,6 +71,20 @@ test("hosted, the page says hello, then its name, Now and where you are; it open
   expect(hostBridge.can("places")).toBe(true);
   hostBridge.places();
   expect(posted.at(-1)).toEqual({ v: 1, type: "places" });
+  hostBridge.settings("notify");
+  expect(posted.at(-1)).toEqual({ v: 1, type: "settings", for: "notify" });
+
+  // With `swipe`, each touch says whether its spot scrolls sideways: a text field does, the page itself doesn't.
+  const field = document.body.appendChild(document.createElement("input"));
+  field.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [{} as Touch] }));
+  expect(posted.at(-1)).toEqual({ v: 1, type: "touch", sideways: true });
+  document.body.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [{} as Touch] }));
+  expect(posted.at(-1)).toEqual({ v: 1, type: "touch", sideways: false });
+  field.remove();
+
+  // The host's name for this server replaces the server's own at the top.
+  port.onmessage!({ data: JSON.stringify({ v: 1, type: "named", name: "Hydrogen Dev" }) });
+  expect(hostBridge.serverName).toBe("Hydrogen Dev");
 
   port.onmessage!({ data: JSON.stringify({ v: 1, type: "open", route: "#/s/fix" }) });
   expect(location.hash).toBe("#/s/fix");
