@@ -1,7 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, mkdirSync, openSync, statSync, truncateSync } from "node:fs";
 import { dirname } from "node:path";
-import type { LauncherMessage, ServerMessage } from "../../server/src/contract/host-protocol.ts";
+import { PORT_IN_USE_EXIT, type LauncherMessage, type ServerMessage } from "../../server/src/contract/host-protocol.ts";
 import { system32, windows, type Release } from "./install.ts";
 
 export type ServerState = "starting" | "running" | "stopping" | "stopped" | "crashed";
@@ -19,6 +20,7 @@ export interface SupervisorOptions {
 
 const QUICK_CRASHES = 5;
 const CRASH_WINDOW_MS = 120_000;
+const PORT_RETRY_MS = 5000;
 
 /**
  * Runs the server as a child: starts it, waits until it answers, restarts it after a crash (and
@@ -30,9 +32,15 @@ export class Supervisor {
   private restartTimer?: NodeJS.Timeout;
   private wanted = false;
   private release?: Release;
+  /** Given to each start, so only that server's answer counts as healthy. */
+  private instance = "";
   state: ServerState = "stopped";
   /** How the server last ended on its own (a crash), for saying why a version failed. */
   lastExit?: { code: number | null; signal: string | null };
+  /** The port answers for another program; the server is tried again every few seconds until it is free. */
+  get portInUse() {
+    return this.lastExit?.code === PORT_IN_USE_EXIT;
+  }
   constructor(private readonly options: SupervisorOptions) {}
 
   get address() {
@@ -94,7 +102,9 @@ export class Supervisor {
       if (!child || child.exitCode !== null || child.signalCode !== null) return false;
       try {
         const response = await fetch(`${this.address}/api/health`, { signal: AbortSignal.timeout(1000) });
-        if (response.ok && ((await response.json()) as { service?: string }).service === "pispark") {
+        const body = response.ok ? ((await response.json()) as { service?: string; instance?: string }) : {};
+        if (body.service === "pispark" && body.instance === this.instance) {
+          this.lastExit = undefined;
           this.setState("running");
           return true;
         }
@@ -110,6 +120,7 @@ export class Supervisor {
     const release = this.release!;
     this.setState("starting");
     const log = openLog(this.options.logFile);
+    this.instance = randomUUID();
     const child = spawn(release.node, [release.server], {
       cwd: dirname(release.server),
       env: {
@@ -117,6 +128,7 @@ export class Supervisor {
         HOST: "127.0.0.1",
         PORT: String(this.options.port),
         PISPARK_LAUNCHER: "1",
+        PISPARK_INSTANCE: this.instance,
         ...(this.options.home ? { PISPARK_HOME: this.options.home } : {}),
       },
       stdio: ["ignore", log, log, "ipc"],
@@ -134,6 +146,12 @@ export class Supervisor {
       if (this.child !== child) return;
       if (!this.wanted) return;
       this.lastExit = { code, signal };
+      if (this.portInUse) {
+        // Not a crash: wait for the port, however long that takes.
+        this.setState("starting");
+        this.restartTimer = setTimeout(() => this.respawn(), PORT_RETRY_MS);
+        return;
+      }
       // Not asked to stop: a crash.
       const now = Date.now();
       this.crashes = [...this.crashes.filter((t) => now - t < CRASH_WINDOW_MS), now];
@@ -144,11 +162,13 @@ export class Supervisor {
       }
       this.setState("starting");
       const delay = Math.min(1000 * 2 ** (this.crashes.length - 1), 15_000);
-      this.restartTimer = setTimeout(() => {
-        this.spawn();
-        void this.healthy(30_000).then((ok) => ok && this.options.onReady());
-      }, delay);
+      this.restartTimer = setTimeout(() => this.respawn(), delay);
     });
+  }
+
+  private respawn() {
+    this.spawn();
+    void this.healthy(30_000).then((ok) => ok && this.options.onReady());
   }
 
   /** After giving up: try again (Restart in the tray, `pispark restart`). */

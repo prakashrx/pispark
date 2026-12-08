@@ -206,3 +206,8 @@ test("a request that breaks is answered 500 and logged by its shape, not by what
     error: "RangeError",
   });
 });
+
+test("GET /api/health names this start, so another program on the port can be told apart", async (t) => {
+  const base = await listen(t, createAppServer({ instance: "start-1" }));
+  assert.deepEqual(await (await fetch(`${base}/api/health`)).json(), { status: "ok", service: "pispark", instance: "start-1" });
+});
