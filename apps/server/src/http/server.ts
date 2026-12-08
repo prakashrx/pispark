@@ -80,10 +80,13 @@ export function createAppServer({
   webRoot,
   sessions,
   logger = silentLogger,
+  instance,
 }: {
   webRoot?: string;
   sessions?: SessionHttp;
   logger?: SafeLogger;
+  /** Made at each start and given in `/api/health`, so the server and its launcher can tell it answered, not another program. */
+  instance?: string;
 } = {}): Server {
   const root = webRoot ? resolve(webRoot) : undefined;
   return createServer(async (request, response) => {
@@ -109,7 +112,7 @@ export function createAppServer({
         } else if (path !== "/api/health") {
           json(response, 404, { error: "not-found" });
         } else if (request.method === "GET") {
-          json(response, 200, { status: "ok", service: "pispark" });
+          json(response, 200, { status: "ok", service: "pispark", ...(instance ? { instance } : {}) });
         } else {
           response.setHeader("Allow", "GET");
           json(response, 405, { error: "invalid-input" });

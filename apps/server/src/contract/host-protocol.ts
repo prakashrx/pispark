@@ -4,6 +4,13 @@
  * browser's requests to it. A server started any other way (`npm start`, dev) is not managed.
  */
 export const RELEASE_CHANNELS = ["stable", "latest"] as const;
+
+/**
+ * The server exits with this when its port answers for another program: one that bound it first
+ * (on Windows, even on `0.0.0.0`, it can keep `127.0.0.1` traffic). The launcher then waits for
+ * the port instead of blaming the version.
+ */
+export const PORT_IN_USE_EXIT = 75;
 export type ReleaseChannel = (typeof RELEASE_CHANNELS)[number];
 
 /** Where an update stands. */

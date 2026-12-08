@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { PORT_IN_USE_EXIT } from "./contract/host-protocol.js";
 import { SafeLogger } from "./core/logger.js";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,19 +66,23 @@ const sessions = new SessionHttp(
   ),
   remote,
 );
-const server = createAppServer({ webRoot, sessions, logger });
+// The launcher gives each start its own; `npm start` and dev make one.
+const instance = process.env.PISPARK_INSTANCE || randomUUID();
+const server = createAppServer({ webRoot, sessions, logger, instance });
 server.maxConnections = 64;
 // A whole request may take up to 5 minutes (an attachment of up to 100 MB over a slow tunnel); headers must
 // arrive within 10 s, and JSON bodies within 5 s (`body`).
 server.requestTimeout = 300_000;
 server.headersTimeout = 10_000;
-server.on("error", () => {
+server.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EADDRINUSE") portInUse();
   logger.event("http.failure", { outcome: "failed", code: "configuration" }, "error");
   process.exitCode = 1;
 });
 server.listen(Number(portInput), host, () => {
   const address = server.address();
   const port = address && typeof address !== "string" ? address.port : portInput;
+  void answersItself(port).then((ok) => ok || portInUse());
   console.log(`PiSpark listening at http://${host}:${port}`);
   runtime.address = developmentOrigin ?? `http://${host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host}:${port}`;
   console.log(`Data folder: ${paths.root}`);
@@ -86,6 +92,26 @@ server.listen(Number(portInput), host, () => {
     console.log("Frontend not built. Use the Vite dev URL, or run npm run build from the repository root.");
   }
 });
+
+/** Whether this server, not another program on the same port, answers there. Unsure (no answer) counts as yes. */
+async function answersItself(port: number | string): Promise<boolean> {
+  try {
+    const response = await fetch(`http://${host === "::1" ? "[::1]" : host}:${port}/api/health`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = (await response.json().catch(() => ({}))) as { instance?: unknown };
+    return body.instance === instance;
+  } catch {
+    return true;
+  }
+}
+
+function portInUse(): never {
+  console.error(`Port ${portInput} is in use by another program. Stop it, or start PiSpark with another PORT.`);
+  logger.event("http.failure", { outcome: "failed", code: "configuration" }, "error");
+  logger.close();
+  process.exit(PORT_IN_USE_EXIT);
+}
 
 let shuttingDown = false;
 function shutdown(): void {

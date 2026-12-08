@@ -10,7 +10,7 @@ import { join } from "node:path";
 const root = await mkdtemp(join(tmpdir(), "pispark-smoke-"));
 const child = spawn(process.execPath, ["apps/server/dist/index.js"], {
   cwd: fileURLToPath(new URL("../", import.meta.url)),
-  env: { ...process.env, PISPARK_HOME: root, PISPARK_DEV_ORIGIN: "", HOST: "127.0.0.1", PORT: "0" },
+  env: { ...process.env, PISPARK_HOME: root, PISPARK_DEV_ORIGIN: "", HOST: "127.0.0.1", PORT: "0", PISPARK_INSTANCE: "smoke" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let output = "";
@@ -35,7 +35,7 @@ try {
   });
   const health = await fetch(`${base}/api/health`);
   assert.equal(health.status, 200);
-  assert.deepEqual(await health.json(), { status: "ok", service: "pispark" });
+  assert.deepEqual(await health.json(), { status: "ok", service: "pispark", instance: "smoke" });
   assert.equal((await fetch(`${base}/api/missing`)).status, 404);
   const providers = await fetch(`${base}/api/providers`);
   assert.equal(providers.status, 200);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
 import {
   closeSync,
   existsSync,
@@ -16,7 +17,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Install, NAME, Release, ensureWindowless, identity, windows } from "../src/install.ts";
 import { expectedSum, find, pick } from "../src/updates.ts";
-import { openLog, trimLog } from "../src/supervisor.ts";
+import { Supervisor, openLog, trimLog } from "../src/supervisor.ts";
+import { PORT_IN_USE_EXIT } from "../../server/src/contract/host-protocol.ts";
 
 const release = (tag: string, prerelease: boolean, names = ["linux-x64", "win-x64"]) => ({
   tag_name: `v${tag}`,
@@ -226,4 +228,69 @@ test("a log past 5 MB moves to .1 while its writer keeps appending at the start"
   } finally {
     closeSync(log);
   }
+});
+
+// A stand-in server: exits as "port in use" while `busy` exists, else answers health as `answer` says.
+const standInScript = (busy: string, answer: string) => `
+const { existsSync } = require("node:fs");
+const busy = ${JSON.stringify(busy)}, answer = ${JSON.stringify(answer)};
+if (existsSync(busy)) process.exit(${PORT_IN_USE_EXIT});
+require("node:http").createServer((_, res) => {
+  const instance = answer === "own" ? process.env.PISPARK_INSTANCE : "someone-else";
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify({ status: "ok", service: "pispark", instance }));
+}).listen(Number(process.env.PORT), "127.0.0.1");
+`;
+
+async function standIn(t: TestContext, answer: "own" | "other") {
+  const root = mkdtempSync(join(tmpdir(), "pispark-supervisor-"));
+  const busy = join(root, "busy");
+  const script = join(root, "server.cjs");
+  writeFileSync(script, standInScript(busy, answer));
+  const port = await freePort();
+  let ready = 0;
+  const supervisor = new Supervisor({
+    port,
+    logFile: join(root, "server.log"),
+    onMessage: () => {},
+    onState: () => {},
+    onReady: () => ready++,
+  });
+  const release = { node: process.execPath, server: script } as unknown as Release;
+  t.after(async () => {
+    await supervisor.stop(2000);
+    rmSync(root, { recursive: true, force: true });
+  });
+  return { supervisor, release, busy, ready: () => ready };
+}
+
+function freePort(): Promise<number> {
+  return new Promise((done) => {
+    const server = createNetServer().listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => done(port));
+    });
+  });
+}
+
+test("a server whose port answers for another program is waited for, not counted as a crash", async (t) => {
+  const { supervisor, release, busy, ready } = await standIn(t, "own");
+  writeFileSync(busy, "");
+  assert.equal(await supervisor.start(release, 5000), false);
+  assert.equal(supervisor.portInUse, true);
+  // Well past five quick crashes' worth of tries, it is still waiting rather than given up.
+  await new Promise((done) => setTimeout(done, 6000));
+  assert.equal(supervisor.state, "starting");
+  rmSync(busy);
+  const until = Date.now() + 15_000;
+  while (!ready() && Date.now() < until) await new Promise((done) => setTimeout(done, 200));
+  assert.equal(ready(), 1);
+  assert.equal(supervisor.state, "running");
+  assert.equal(supervisor.portInUse, false);
+});
+
+test("an answer from another PiSpark on the port is not this server being healthy", async (t) => {
+  const { supervisor, release } = await standIn(t, "other");
+  assert.equal(await supervisor.start(release, 2000), false);
+  assert.notEqual(supervisor.state, "running");
 });

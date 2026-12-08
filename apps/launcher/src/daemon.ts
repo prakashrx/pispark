@@ -90,7 +90,7 @@ export class Daemon {
       this.install.confirm();
       this.install.prune([this.own.info.version]);
     }
-    if (!ok) this.note("server did not answer at start");
+    if (!ok) this.note(this.supervisor.portInUse ? `${this.portMessage()}; waiting for it` : "server did not answer at start");
     process.on("SIGTERM", () => void this.quit());
     process.on("SIGINT", () => void this.quit());
     this.schedule(60_000);
@@ -415,6 +415,9 @@ export class Daemon {
       return this.setUpdate(this.checked());
     }
     const exit = this.supervisor.lastExit;
+    // Another program on the port is not the version's fault: it is offered again.
+    if (this.supervisor.portInUse)
+      return this.rollBack(old, version, `${this.portMessage()}. PiSpark starts again once it is free.`, false);
     await this.rollBack(
       old,
       version,
@@ -424,21 +427,26 @@ export class Daemon {
     );
   }
 
+  private portMessage() {
+    return `Port ${this.install.choices().port} is in use by another program`;
+  }
+
   /** After a switch: up to date as of the last real check, never a check that did not happen. */
   private checked(): UpdateState {
     return this.checkedAt ? { phase: "current", checkedAt: this.checkedAt } : { phase: "idle" };
   }
 
-  private async rollBack(old: Release, version: string, reason: string) {
+  private async rollBack(old: Release, version: string, reason: string, failed = true) {
     this.note(`${version} failed: ${reason}; back to ${old.info.version}`);
     await this.supervisor.stop();
-    this.install.markFailed(version, reason);
+    if (failed) this.install.markFailed(version, reason);
     this.install.point(old.info.version);
     await this.supervisor.start(old, HEALTH_MS);
     if (version !== this.own.info.version) this.install.remove(version);
     this.available = undefined;
     this.busy = false;
-    this.setUpdate({ phase: "failed", version, reason, at: new Date().toISOString() });
+    const at = new Date().toISOString();
+    this.setUpdate(failed ? { phase: "failed", version, reason, at } : { phase: "error", message: reason, at });
   }
 
   /**
