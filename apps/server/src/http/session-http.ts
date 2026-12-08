@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpHttp } from "./mcp-http.js";
 import { McpServers } from "../core/runtime/mcp-servers.js";
+import { McpRegistry } from "../core/runtime/mcp-registry.js";
 import { SignIns } from "../core/sign-in/sign-in.js";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
@@ -132,12 +133,17 @@ export class SessionHttp {
       );
     this.commands = new Commands(runtime, this.logger);
     this.secrets = new SecretsHttp(runtime.secrets, this.logger);
+    const mcpServers = new McpServers(
+      runtime.agents,
+      () => runtime.mcp(),
+      (name) => runtime.secrets.field(name),
+      providers?.auth.flows ?? new SignIns(),
+    );
     this.mcp = new McpHttp(
-      new McpServers(
-        runtime.agents,
-        () => runtime.mcp(),
-        (name) => runtime.secrets.field(name),
-        providers?.auth.flows ?? new SignIns(),
+      mcpServers,
+      new McpRegistry(
+        () => mcpServers.list(),
+        (name) => runtime.secrets.field(name) !== undefined,
       ),
     );
     this.files = new SessionFiles(runtime);

@@ -59,6 +59,8 @@ const STATUS: Readonly<Record<string, number>> = {
   "sdk-version": 500,
   // The server is shutting down.
   closed: 503,
+  // Something PiSpark reads from the web can't be reached.
+  unavailable: 502,
 };
 /** The status a failure answers with: whose fault it was. Anything not listed is the request's own (400). */
 export function statusOf(error: unknown): number {
@@ -86,8 +88,8 @@ export function logFailure(
 /** The fixed words of this API's paths. Anything else in a path is an id or a name, and is never logged. */
 const ROUTE_WORDS = new Set(
   (
-    "add api agents assets attachments auth callback calls cancel catalog check commands copy create default delete extension extensions file files folders health host items live logout mcp me models oauth " +
-    "notes notifications now observe output pair parts pending presence processes promote providers read receipts refresh remote remove resource " +
+    "add api agents assets attachments auth callback calls cancel catalog check commands copy create default delete extension extensions file files folders health host icon items live logout mcp me models oauth " +
+    "notes notifications now observe output pair parts pending presence processes promote providers picks read receipts refresh registry remote remove resource " +
     "resources respond routines run save schedules secret secrets select sessions setting settings sign-in sign-out start state stop subscribe test unsubscribe use views write"
   ).split(" "),
 );
