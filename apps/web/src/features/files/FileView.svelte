@@ -3,22 +3,18 @@
    * One of a session's files, opened beside the conversation (design set 4/2, D-10): a picture is
    * shown and opens in the image viewer, a PDF in the browser's own viewer, Markdown rendered, code
    * coloured as in a reply, other text as it is, audio and video in the browser's own player; anything
-   * else can be downloaded. Read-only: the file as it is now.
+   * else can be downloaded. Read-only: the file as it is now. It knows only the file's name and
+   * address, so any list of files can open one.
    */
   import Icon from "../../lib/ui/Icon.svelte";
-  import { Markdown } from "../../lib/markdown";
-  import ImageViewer from "../workspace/ImageViewer.svelte";
-  import { codeLanguage, fileKind, fileUrl, sessionImageUrl } from "./file-kinds";
+  import { Markdown, codeBlock, type ImageSource } from "../../lib/markdown";
+  import ImageViewer from "./ImageViewer.svelte";
+  import { codeLanguage, fileKind } from "./file-kinds";
 
-  let { sessionId, name }: { sessionId: string; name: string } = $props();
-  const url = $derived(fileUrl(sessionId, name));
+  /** `images`: where a Markdown file's own images are read from; without it they don't load. */
+  let { name, url, images }: { name: string; url: string; images?: ImageSource } = $props();
   const kind = $derived(fileKind(name));
   const language = $derived(codeLanguage(name));
-  /** Code as a fenced block, so it reads as code does in a reply; the fence outlasts any backticks inside. */
-  const fenced = (code: string, lang: string) => {
-    const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((run) => run[0].length + 1)));
-    return `${fence}${lang}\n${code}\n${fence}`;
-  };
   let picture = $state<HTMLImageElement>();
   let viewing = $state(false);
   const TEXT_LIMIT = 1024 * 1024;
@@ -57,8 +53,8 @@
   {:else if kind === "markdown" || kind === "text"}
     {#if error}<p role="alert" class="note danger">{error}</p>
     {:else if text === undefined}<p class="note">Reading…</p>
-    {:else if kind === "markdown"}{#key name}<Markdown {text} options={{ images: (href) => sessionImageUrl(sessionId, href) }} />{/key}
-    {:else if language}{#key name}<Markdown text={fenced(text, language)} />{/key}
+    {:else if kind === "markdown"}{#key name}<Markdown {text} options={images ? { images } : {}} />{/key}
+    {:else if language}{#key name}<Markdown text={codeBlock(text, language)} />{/key}
     {:else}<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <pre class="text" tabindex="0" aria-label={`Contents of ${name}`}>{text}</pre>{/if}
   {:else if kind === "audio"}<!-- svelte-ignore a11y_media_has_caption --><audio src={url} controls preload="metadata" aria-label={name}

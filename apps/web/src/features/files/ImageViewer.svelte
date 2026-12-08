@@ -18,9 +18,9 @@
 
 <script lang="ts">
   /**
-   * The image viewer: every image the conversation shows, over the session, never in a new tab.
-   * ← → or a swipe moves; a double click or tap zooms; Esc, × or a swipe down closes, and the
-   * conversation lands on the image last looked at: scrolled to, focused and ringed for a moment.
+   * The image viewer: the images it is given (all a conversation shows, or one file), over the
+   * screen, never in a new tab. ← → or a swipe moves; a double click or tap zooms; Esc, × or a swipe
+   * down closes, and the page lands on the image last looked at: scrolled to, focused and ringed for a moment.
    * Save is a download on a computer and the share sheet on a phone (Photos, Files).
    */
   import { onMount, tick } from "svelte";

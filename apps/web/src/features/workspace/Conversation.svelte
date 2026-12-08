@@ -9,7 +9,7 @@
   import { useSession, useSessions } from "./session-client.svelte";
   import { sessionName } from "./session-presentation";
   import Icon from "../../lib/ui/Icon.svelte";
-  import ImageViewer, { nameOf, VIEWABLE, type Shown } from "./ImageViewer.svelte";
+  import ImageViewer, { nameOf, VIEWABLE, type Shown } from "../files/ImageViewer.svelte";
 
   /** PiSpark's own conversation: the session's items as turns, in one continuous scroll. */
   // An image opens in the viewer, with every image the conversation shows; a modified click still opens a tab.

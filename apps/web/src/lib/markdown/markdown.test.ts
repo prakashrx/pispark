@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { BlockStream, repairOpenBlock } from "./parse";
+import { BlockStream, codeBlock, repairOpenBlock } from "./parse";
 import type { FenceRenderer } from "./enhance";
 import { MarkdownView, type MarkdownOptions } from "./view";
 
@@ -13,6 +13,11 @@ function shown(text: string, options?: MarkdownOptions): HTMLElement {
   new MarkdownView(root, options).update(text);
   return root;
 }
+
+test("code becomes a fenced block that outlasts the backticks inside it", () => {
+  expect(codeBlock("let a = 1;", "ts")).toBe("```ts\nlet a = 1;\n```");
+  expect(codeBlock("a ```` b", "md")).toBe("`````md\na ```` b\n`````");
+});
 
 test("GitHub Markdown keeps what it means: task lists, alignment, footnotes and inline HTML", () => {
   const root = shown(
