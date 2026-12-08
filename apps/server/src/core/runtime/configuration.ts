@@ -232,7 +232,6 @@ export async function createSessionServices(options: {
   // transient provider failures and its cache warming stay on, with Pi's own limits.
   const settingsManager = SettingsManager.inMemory(
     {
-      enableInstallTelemetry: false,
       defaultProvider: provider.id,
       defaultModel: selectedModel.id,
       enabledModels: [`${provider.id}/${selectedModel.id}`],

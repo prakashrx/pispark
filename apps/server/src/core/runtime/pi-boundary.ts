@@ -19,7 +19,7 @@ type FactoryLoader = (
 ) => Promise<Extension>;
 
 /** The one Pi version PiSpark reaches inside of (its explicit extension loader); any other is refused. */
-export const PINNED_PI = "1.6.1";
+export const PINNED_PI = "1.7.0";
 
 export function assertPiBoundary(version: unknown, loader: unknown): asserts loader is ExplicitLoader {
   if (version !== PINNED_PI || typeof loader !== "function") throw new RuntimeError("sdk-version");
