@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { formatBytes as fileSize } from "../../lib/bytes";
-import { codeLanguage, fileKind } from "./file-kinds";
+import { besideFile, codeLanguage, fileKind } from "./file-kinds";
 
 test("a file is shown by what its name says it is", () => {
   expect(fileKind("photo.PNG")).toBe("image");
@@ -17,4 +17,14 @@ test("a file is shown by what its name says it is", () => {
   expect(fileSize(512)).toBe("512 B");
   expect(fileSize(12_800)).toBe("13 KB");
   expect(fileSize(3_500_000)).toBe("3.3 MB");
+});
+
+test("a Markdown file's image named beside it is read from beside it, and nothing else is", () => {
+  const file = "/api/sessions/s1/attachments/note.md";
+  expect(besideFile(file, "pic.png")).toBe("/api/sessions/s1/attachments/pic.png");
+  expect(besideFile(file, "./my%20pic.png")).toBe("/api/sessions/s1/attachments/my%20pic.png");
+  expect(besideFile(file, "../other/pic.png")).toBeUndefined();
+  expect(besideFile(file, "/etc/pic.png")).toBeUndefined();
+  expect(besideFile(file, "https://example.com/pic.png")).toBeUndefined();
+  expect(besideFile(file, "notes.txt")).toBeUndefined();
 });

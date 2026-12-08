@@ -9,9 +9,9 @@
   import Icon from "../../lib/ui/Icon.svelte";
   import { Markdown, codeBlock, type ImageSource } from "../../lib/markdown";
   import ImageViewer from "./ImageViewer.svelte";
-  import { codeLanguage, fileKind } from "./file-kinds";
+  import { besideFile, codeLanguage, fileKind } from "./file-kinds";
 
-  /** `images`: where a Markdown file's own images are read from; without it they don't load. */
+  /** `images`: where else a Markdown file's images may be read from; ones named beside the file always load. */
   let { name, url, images }: { name: string; url: string; images?: ImageSource } = $props();
   const kind = $derived(fileKind(name));
   const language = $derived(codeLanguage(name));
@@ -53,7 +53,10 @@
   {:else if kind === "markdown" || kind === "text"}
     {#if error}<p role="alert" class="note danger">{error}</p>
     {:else if text === undefined}<p class="note">Reading…</p>
-    {:else if kind === "markdown"}{#key name}<Markdown {text} options={images ? { images } : {}} />{/key}
+    {:else if kind === "markdown"}{#key name}<Markdown
+          {text}
+          options={{ images: (href) => images?.(href) ?? besideFile(url, href) }}
+        />{/key}
     {:else if language}{#key name}<Markdown text={codeBlock(text, language)} />{/key}
     {:else}<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <pre class="text" tabindex="0" aria-label={`Contents of ${name}`}>{text}</pre>{/if}

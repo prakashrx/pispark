@@ -29,6 +29,25 @@ export function codeLanguage(name: string): string | undefined {
   return LANGUAGES[extension] ?? extension;
 }
 
+/**
+ * An image a Markdown file names relative to itself (`pic.png`, `./pic.png`), read from beside it:
+ * the same place, same kind of address. Nothing outside that place, and only images.
+ */
+export function besideFile(fileUrl: string, href: string): string | undefined {
+  if (/^[a-z][a-z0-9+.-]*:|^\/|^\\/i.test(href)) return undefined;
+  const base = new URL(fileUrl, "http://here");
+  let found: URL;
+  try {
+    found = new URL(href, base);
+  } catch {
+    return undefined;
+  }
+  const folder = base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1);
+  if (found.origin !== base.origin || !found.pathname.startsWith(folder) || fileKind(decodeURIComponent(found.pathname)) !== "image")
+    return undefined;
+  return found.pathname;
+}
+
 /** Where a session's file is read from (inert data, as the server serves attachments). */
 export const fileUrl = (sessionId: string, name: string) => `/api/sessions/${sessionId}/attachments/${encodeURIComponent(name)}`;
 
