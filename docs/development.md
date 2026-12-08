@@ -107,7 +107,7 @@ Dependencies are a way in, so they are kept few and installed carefully:
 
 ## Dependency findings
 
-The pinned Pi SDK 1.6.1 brings `undici@8.12.4` (six advisories fixed since 8.12.3, in its response cache, redirect handling and fetch integrity checks, none of which Pi uses); no override is needed. Both SDK and OpenAI optional-peer paths deduplicate to 8.12.4. This does **not** certify Node's separately bundled fetch/WebSocket implementation or external provider behavior.
+The pinned Pi SDK 1.7.0 brings `undici@8.12.4` (six advisories fixed since 8.12.3, in its response cache, redirect handling and fetch integrity checks, none of which Pi uses); no override is needed. Both SDK and OpenAI optional-peer paths deduplicate to 8.12.4. This does **not** certify Node's separately bundled fetch/WebSocket implementation or external provider behavior.
 
 Remaining production audit findings are **moderate**: `minimatch@10.2.6` and its Pi SDK parent (GHSA-g3hv-75wg-m249). The affected preprocessing requires attacker-controlled patterns with `optimizationLevel >= 2`; the host admits exact resources/models, not client glob patterns, and inspected SDK core call sites do not request that optimization level. Patched 11.0.1 is a major-version change, not applied without compatibility review. This is a documented constrained-path mitigation, not blanket risk acceptance for extensions or future endpoints. Review before external-provider/remote enablement or publication.
 
