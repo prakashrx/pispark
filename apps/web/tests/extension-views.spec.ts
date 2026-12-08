@@ -252,9 +252,15 @@ test("an extension offers whole views of the session: the person switches, the c
   await tool.click();
   await expect(area.getByText("Tool used 1")).toBeVisible();
   await expect(reply).toBeVisible();
-  // On a phone the same controls are in the screen's top bar.
+  // On a phone the same controls sit in the tab row, as in the split, and still work; the session's bar keeps its name.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator(".topbar").getByRole("button", { name: "Second tool" })).toBeVisible();
+  const row = page.locator(".view-row");
+  await expect(row.getByRole("tab", { name: "Second page" })).toBeVisible();
+  await row.getByRole("button", { name: "Second tool" }).click();
+  // The view is drawn anew on a phone, so its count starts again.
+  await expect(area.getByText("Tool used 1")).toBeVisible();
+  await expect(page.locator(".topbar").getByRole("button", { name: "Second tool" })).toHaveCount(0);
+  await expect(page.locator(".topbar h1")).toBeVisible();
   expect(await fits()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(second).toBeVisible();
