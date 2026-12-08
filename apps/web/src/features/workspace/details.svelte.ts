@@ -1,5 +1,5 @@
 import { tick } from "svelte";
-import { go, href, type DetailsView } from "../../routes";
+import { go, type DetailsView } from "../../routes";
 import { layout } from "../../shell/layout.svelte";
 import { router } from "../../shell/router.svelte";
 
@@ -60,8 +60,7 @@ class Details {
       history.back();
       return;
     }
-    history.replaceState(history.state, "", href({ name: "session", id: sessionId }));
-    router.sync();
+    router.replace({ name: "session", id: sessionId });
   }
   /** The sheet closed some other way (Back): a later close is no longer a step back. */
   forgetSheet(sessionId: string) {

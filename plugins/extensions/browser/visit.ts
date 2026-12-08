@@ -24,9 +24,9 @@ export const SIZES = {
 /** A window as narrow as a tablet or a phone is a touch device, as those are. */
 export const touch = (size: Size) => size.width <= SIZES.tablet.width;
 
-const NAVIGATION_MS = 30_000;
+export const NAVIGATION_MS = 30_000;
 const IDLE_MS = 15 * 60_000;
-const MAX_PROBLEMS = 20;
+const MAX_PROBLEMS_NOTICED = 20;
 /** A page is settled when nothing has loaded or changed for this long. */
 const QUIET_MS = 150;
 /** A page that has just loaded is given longer: it may draw itself a moment after it arrives. */
@@ -57,9 +57,14 @@ export function sizeOf(text: string | undefined): Size | undefined {
   return { width: Number(given[1]), height: Number(given[2]) };
 }
 
+/** The word for a size (phone, tablet, desktop), when it is one of them. */
+export function sizeWord(size: Size | null | undefined): string | undefined {
+  return Object.entries(SIZES).find(([, each]) => each.width === size?.width && each.height === size?.height)?.[0];
+}
+
 /** What a size is called, for the model and the person. */
 export function sizeName(size: Size): string {
-  const name = Object.entries(SIZES).find(([, each]) => each.width === size.width && each.height === size.height)?.[0];
+  const name = sizeWord(size);
   return `${size.width}×${size.height}${name ? ` (${name})` : ""}`;
 }
 
@@ -365,7 +370,7 @@ export class Visit {
       if (!this.pages.length && this.context) void this.sleep();
     });
     page.on("dialog", (dialog) => void this.answered(dialog));
-    const note = (line: string) => this.noticed.length < MAX_PROBLEMS && this.noticed.push(short(line));
+    const note = (line: string) => this.noticed.length < MAX_PROBLEMS_NOTICED && this.noticed.push(short(line));
     page.on("request", (request) => {
       // A new page starts here: what the one before complained of is not this one's.
       if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {

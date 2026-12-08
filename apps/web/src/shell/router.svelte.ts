@@ -1,4 +1,4 @@
-import { parseRoute, type Route } from "../routes";
+import { href, parseRoute, type Route } from "../routes";
 
 /** The screen the address names, kept in step with the address. */
 class Router {
@@ -11,6 +11,11 @@ class Router {
   /** Reads the address again, as when the app starts. */
   sync() {
     this.route = parseRoute(window.location.hash);
+  }
+  /** Shows another screen in place of this one: no step is added to Back. */
+  replace(route: Route) {
+    history.replaceState(history.state, "", href(route));
+    this.sync();
   }
 }
 

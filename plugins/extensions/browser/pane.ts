@@ -6,7 +6,8 @@ import { SIZES, type Size } from "./visit.js";
 
 const FRAME_MS = 250;
 const MAX_STEPS = 30;
-const MAX_PROBLEMS = 5;
+/** Problems a step shows in the view; the agent is told of more (`visit.ts`). */
+const PROBLEMS_SHOWN = 5;
 /** The view says it is on screen every 15 seconds; after this long without word it is taken to be closed. */
 const WATCHED_MS = 40_000;
 
@@ -130,7 +131,7 @@ export class Pane {
       url: page.url(),
       size: page.viewportSize() ?? SIZES.desktop,
       ...(at ? { at } : {}),
-      problems: problems.slice(0, MAX_PROBLEMS),
+      problems: problems.slice(0, PROBLEMS_SHOWN),
     });
     for (const old of this.steps.splice(0, Math.max(0, this.steps.length - MAX_STEPS)))
       if (!this.steps.some((step) => step.picture === old.picture)) this.drop(`step-${old.picture}.jpg`);

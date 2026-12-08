@@ -71,7 +71,7 @@ async function place(page: Page, at: Point): Promise<(Place & { name: string }) 
  * the agent, who is told at its next look. Nobody holds the page: the person and the agent take
  * turns as they come.
  */
-export function person(visit: Visit, pane: Pane, did: (what: string) => void): Record<string, (data: unknown) => Promise<unknown>> {
+export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
   /** The page, awake and followed. */
   const page = async () => {
     const page = await visit.showing();
@@ -161,5 +161,5 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void): R
       const where = here.url().replace(/^https?:\/\//, "");
       return { name: what.name, box: what.box, words: `[${[what.name, what.selector, where, what.source].filter(Boolean).join(" · ")}]` };
     },
-  };
+  } satisfies Record<string, (data: unknown) => Promise<unknown>>;
 }

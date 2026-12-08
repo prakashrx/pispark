@@ -127,8 +127,7 @@
     if (compact || !opened) return;
     untrack(() => {
       details.show(session.id, opened, details.focus(session.id));
-      history.replaceState(history.state, "", href({ name: "session", id: session.id }));
-      router.sync();
+      router.replace({ name: "session", id: session.id });
     });
   });
   const side = $derived(compact ? undefined : details.view(session.id));
