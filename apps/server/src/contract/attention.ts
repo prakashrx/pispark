@@ -66,6 +66,8 @@ export interface AttentionItem {
   href?: string;
   /** The sessions it stands for, to mark read. */
   sessions: string[];
+  /** How the session it is about stands now ("" at rest): one still at work isn't finished yet. */
+  state?: SessionState;
 }
 export interface Attention {
   waiting: AttentionItem[];
@@ -102,6 +104,7 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
       ...(source ? { source } : {}),
       href: sessionHref(session),
       sessions: [...new Set([session.id, shown.id])],
+      state: sessionState(session),
     };
   };
   const when = (iso: string) => shortDate(new Date(iso), new Date(now));
