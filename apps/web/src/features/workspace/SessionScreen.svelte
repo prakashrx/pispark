@@ -188,10 +188,14 @@
 {#snippet detailsMenu()}{#if detailsActions.length}<Menu label="Details actions" items={detailsActions} />{/if}{/snippet}
 
 {#if view && viewFull}
-  <!-- Where two columns don't fit, the views have the whole screen under the session's own bar; Views or Back bring the conversation back. -->
-  <Screen title={name} back={{ name: "session", id: session.id }} flush scroll={false} bind:bar={viewBar}>
+  <!-- Where two columns don't fit, the views have the whole screen under the session's own bar; Views or Back bring the conversation back.
+       The view's own controls sit in the tab row, as in the split, so the session's bar keeps its name. -->
+  <Screen title={name} back={{ name: "session", id: session.id }} flush scroll={false}>
     {#snippet actions()}<SessionBar onrename={() => (renaming = true)} />{/snippet}
-    {#snippet below()}{@render viewTabs()}{/snippet}
+    {#snippet below()}<div class="view-row">
+        {@render viewTabs()}
+        <div class="view-own" bind:this={viewBar}></div>
+      </div>{/snippet}
     {#snippet notices()}<SessionNotices />{/snippet}
     <SessionView {view} bar={viewBar} />
   </Screen>
@@ -277,6 +281,24 @@
 {/if}
 
 <style>
+  /* Compact: the tabs, then the view's own controls, under the session's bar; the controls take a line
+     of their own when the tabs leave them too little room. */
+  .view-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.25rem;
+    min-width: 0;
+  }
+  .view-own {
+    flex: 1 1 15rem;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+  .view-own:empty {
+    display: none;
+  }
   /* The views, as tabs: in the split's bar, or under the session's bar on compact. */
   .view-tabs {
     display: flex;
