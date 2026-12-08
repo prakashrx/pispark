@@ -104,6 +104,15 @@ test("uploads land in the session's files folder under a free name; refusals; se
   assert.equal(await served.text(), "again");
   assert.equal(served.headers.get("x-content-type-options"), "nosniff");
   assert.match(served.headers.get("content-security-policy") ?? "", /sandbox/);
+  // One range of it, as audio and video ask for when they seek; a range past the end is refused.
+  const notes = `${f.base}/api/sessions/${f.id}/attachments/${encodeURIComponent("notes (2).txt")}`;
+  const part = await fetch(notes, { headers: { Range: "bytes=1-3" } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("content-range"), "bytes 1-3/5");
+  assert.equal(await part.text(), "gai");
+  const tail = await fetch(notes, { headers: { Range: "bytes=-2" } });
+  assert.equal(await tail.text(), "in");
+  assert.equal((await fetch(notes, { headers: { Range: "bytes=9-" } })).status, 416);
   assert.equal((await fetch(`${f.base}/api/sessions/${f.id}/attachments/missing.txt`)).status, 404);
   // An encoded path is refused before it reaches the route (the server's path guard) or by the name check.
   assert.ok([400, 404].includes((await fetch(`${f.base}/api/sessions/${f.id}/attachments/..%2Fsession.json`)).status));

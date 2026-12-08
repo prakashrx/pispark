@@ -14,6 +14,12 @@ export interface Block {
 
 export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
+/** Code as a fenced block in `language`; the fence is longer than any run of backticks inside. */
+export function codeBlock(code: string, language: string): string {
+  const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((run) => run[0].length + 1)));
+  return `${fence}${language}\n${code}\n${fence}`;
+}
+
 /** `$…$` and `\(…\)` inline, `$$…$$` and `\[…\]` on their own lines; "$5 and $10" stays text. */
 const math: TokenizerAndRendererExtension[] = [
   {
