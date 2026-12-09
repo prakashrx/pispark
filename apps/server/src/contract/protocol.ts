@@ -52,6 +52,8 @@ export interface SessionInfo {
   waiting?: boolean;
   /** The waiting question's title (one line, at most 120 characters), for a nudge elsewhere. */
   question?: string;
+  /** How the waiting question can be answered away from the session, when it can. */
+  choice?: QuestionChoice;
   /** When the current reply started (ISO time), while it runs. */
   workingSince?: string;
   /** It did something since a person last looked at it (on any device). */
@@ -95,6 +97,15 @@ export interface SessionInfo {
   app?: true;
 }
 export type ReadOnlyReason = "model" | "agent" | "folder";
+/**
+ * A question that can be answered in a line (a notification): `confirm` takes yes or no, `select` one
+ * of its first `options`, `input` a line of text. The answer is the `answer` command with `dialog`.
+ */
+export interface QuestionChoice {
+  dialog: string;
+  kind: "confirm" | "select" | "input";
+  options?: string[];
+}
 /**
  * Where a child's ask stands, for its parent's views. It is open while `working`, `waiting` (its
  * run ended, but something it started is still due, or it waits for the person inside it) or

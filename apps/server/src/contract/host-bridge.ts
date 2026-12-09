@@ -7,7 +7,7 @@
  * `GET /api/now` serves the same summary of what is for the person (`ServerNow`) to a paired host
  * showing a server that is not on screen. Design: the host contract change in the design repo.
  */
-import { sessionState, type Attention, type AttentionItem, type AttentionKind, type SessionState } from "./attention.js";
+import { sessionState, type Attention, type AttentionItem, type AttentionKind, type LineAnswer, type SessionState } from "./attention.js";
 import { agentIcon, type AgentSummary } from "./agent-protocol.js";
 import type { SessionInfo } from "./protocol.js";
 
@@ -43,6 +43,8 @@ export interface NowLine {
   icon?: string;
   /** When it happened (ISO). */
   at?: string;
+  /** For what waits: how to answer it in a line (see `LineAnswer`). */
+  answer?: LineAnswer;
 }
 /** An app on this server, as a host lists it. */
 export interface HostApp {
@@ -100,12 +102,14 @@ export type FromHost =
   /** Go to a page address (a notification or a shortcut was tapped). */
   | { v: 1; type: "open"; route: string }
   /** What the person calls this server on the host; the page shows it in place of the server's own name. */
-  | { v: 1; type: "named"; name: string };
+  | { v: 1; type: "named"; name: string }
+  /** Something shared into PiSpark from another app (a link, some text): it starts a new session's draft, ready to send. */
+  | { v: 1; type: "share"; text: string };
 
 const LINES = 20;
 /** Now, for a host: the counts and the first lines, waiting first. */
 export function nowSummary(attention: Attention): NowSummary {
-  const line = ({ key, kind, title, detail, source, href, state, icon, at }: AttentionItem): NowLine => ({
+  const line = ({ key, kind, title, detail, source, href, state, icon, at, answer }: AttentionItem): NowLine => ({
     key,
     kind,
     title,
@@ -115,6 +119,7 @@ export function nowSummary(attention: Attention): NowSummary {
     ...(state !== undefined ? { state } : {}),
     ...(icon ? { icon } : {}),
     ...(at ? { at } : {}),
+    ...(answer ? { answer } : {}),
   });
   const items = [...attention.waiting, ...attention.failed, ...attention.away].slice(0, LINES).map(line);
   return {
@@ -170,5 +175,6 @@ export function fromHost(message: unknown): FromHost | undefined {
     };
   if (v.type === "open" && text(v.route, 512) && v.route.startsWith("#/")) return { v: 1, type: "open", route: v.route };
   if (v.type === "named" && text(v.name, 80) && v.name.trim()) return { v: 1, type: "named", name: v.name.trim() };
+  if (v.type === "share" && text(v.text, 8000) && v.text.trim()) return { v: 1, type: "share", text: v.text.trim() };
   return;
 }

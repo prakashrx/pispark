@@ -5,7 +5,7 @@
  */
 import { agentIcon, DEFAULT_AGENT } from "./agent-protocol.js";
 import { describeSchedule, shortDate } from "./cron.js";
-import type { SessionInfo } from "./protocol.js";
+import type { QuestionChoice, SessionInfo } from "./protocol.js";
 import type { Routine, ScheduleSummary } from "./schedule-protocol.js";
 import { validSessionTitle } from "./session-title.js";
 
@@ -86,7 +86,14 @@ export interface AttentionItem {
   state?: SessionState;
   /** When it happened: the session's last activity, or when the run failed. */
   at?: string;
+  /** For what waits: how it can be answered in a line, away from its session. */
+  answer?: LineAnswer;
 }
+/**
+ * Answering what waits without opening it: an extension's question (`answer` command with its
+ * `dialog`), or what a session raised, answered by a message to it (`reply`, the `start` command).
+ */
+export type LineAnswer = { session: string } & ({ kind: "reply" } | QuestionChoice);
 export interface Attention {
   waiting: AttentionItem[];
   failed: AttentionItem[];
@@ -136,7 +143,15 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
   // Any session may ask; it goes by the name of the one it belongs under.
   const waiting = from.sessions
     .filter((session) => sessionState(session) === "needs-you")
-    .map((session) => item("waiting", session, session.question ?? session.raised ?? "Needs you"));
+    .map((session) => {
+      const line = item("waiting", session, session.question ?? session.raised ?? "Needs you");
+      const answer: LineAnswer | undefined = session.choice
+        ? { session: session.id, ...session.choice }
+        : session.raised && !session.waiting
+          ? { session: session.id, kind: "reply" }
+          : undefined;
+      return answer ? { ...line, answer } : line;
+    });
   const asking = new Set(waiting.flatMap((each) => each.sessions));
 
   // A run that failed is told once: as the schedule or routine it belongs to, not also as its session.

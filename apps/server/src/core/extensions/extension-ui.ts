@@ -9,7 +9,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { Answered, ExtensionDialog, ExtensionView, StyledLine } from "../../contract/protocol.js";
+import type { Answered, ExtensionDialog, ExtensionView, QuestionChoice, StyledLine } from "../../contract/protocol.js";
 import { RuntimeError } from "../runtime/errors.js";
 import { renderComponent, styledLines, webTheme, webTui } from "./styled-text.js";
 
@@ -328,6 +328,17 @@ export class ExtensionUI {
     // "Dangerous command:" introduces the message under it; alone, it reads without the colon.
     const said = line.replace(/\s*:$/, "");
     return said.length > 120 ? `${said.slice(0, 119)}…` : said || undefined;
+  }
+  /**
+   * How the first open question can be answered away from the session (a notification): yes or no,
+   * one of its options, or a line of text. A longer text or a secret is answered in the session.
+   */
+  get choice(): QuestionChoice | undefined {
+    const dialog = this.dialogs.values().next().value?.dialog;
+    if (dialog?.kind === "confirm") return { dialog: dialog.id, kind: "confirm" };
+    if (dialog?.kind === "select") return { dialog: dialog.id, kind: "select", options: dialog.options.slice(0, 3) };
+    if (dialog?.kind === "input") return { dialog: dialog.id, kind: "input" };
+    return undefined;
   }
   /** Whether a question is open, so the session can say it waits for someone. */
   get asking(): boolean {

@@ -41,7 +41,7 @@ import { providerMessage, providerUsageLimited, deadline, replyFailure, RuntimeE
 import type { RuntimeErrorCode } from "./errors.js";
 import { ItemProjector, progressOf } from "./items.js";
 import { contextBudget, keepingLess, SUMMARY_FOCUS, summaryFocus } from "./compaction.js";
-import type { CompactKeep } from "../../contract/protocol.js";
+import type { CompactKeep, QuestionChoice } from "../../contract/protocol.js";
 import { LiveView } from "./live-view.js";
 import { SessionChanges } from "./observation.js";
 import type { SessionChange } from "./observation.js";
@@ -92,6 +92,7 @@ export interface SessionSummary {
   /** An extension asked a question and the run waits for an answer. */
   waiting?: boolean;
   question?: string;
+  choice?: QuestionChoice;
   workingSince?: string;
   unread?: boolean;
   /** Waits for a free run slot: a prompt that has not started, or a run resuming after an answer. */
@@ -390,6 +391,10 @@ export class Session {
   /** The waiting question's title, while one is open. */
   get question(): string | undefined {
     return this.ui?.question;
+  }
+  /** How its waiting question can be answered away from it, when it can. */
+  get choice(): QuestionChoice | undefined {
+    return this.ui?.choice;
   }
   /** When the current run started, while it runs. */
   get workingSince(): number | undefined {

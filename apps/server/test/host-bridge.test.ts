@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hostname } from "node:os";
 import { fromHost, hostApps, nowSummary, type ServerNow } from "../src/contract/host-bridge.js";
-import type { AttentionItem } from "../src/contract/attention.js";
+import { attentionOf, type AttentionItem } from "../src/contract/attention.js";
 import { httpFixture } from "./fixtures/http-host.js";
 
 test("a host's message is read only when it is small, this version and a type the page knows", () => {
@@ -26,7 +26,15 @@ test("a host's message is read only when it is small, this version and a type th
     name: "Hydrogen Dev",
   });
   assert.deepEqual(fromHost(JSON.stringify({ v: 1, type: "open", route: "#/s/abc" })), { v: 1, type: "open", route: "#/s/abc" });
+  // Something shared in from another app: its text, trimmed.
+  assert.deepEqual(fromHost(JSON.stringify({ v: 1, type: "share", text: " https://github.com/cactus-compute/cactus \n" })), {
+    v: 1,
+    type: "share",
+    text: "https://github.com/cactus-compute/cactus",
+  });
   for (const bad of [
+    JSON.stringify({ v: 1, type: "share", text: "  " }),
+    JSON.stringify({ v: 1, type: "share", text: "x".repeat(8001) }),
     JSON.stringify({ v: 2, type: "open", route: "#/s/abc" }),
     JSON.stringify({ v: 1, type: "open", route: "https://elsewhere.example/" }),
     JSON.stringify({ v: 1, type: "open", route: "javascript:alert(1)" }),
@@ -75,6 +83,46 @@ test("a host is told the counts and at most twenty lines, waiting first, with wh
       at: "2026-12-09T10:00:00.000Z",
     },
   ]);
+});
+
+test("what waits says how to answer it in a line: a question by its dialog, what was raised by a reply", () => {
+  const base = {
+    folder: "/f",
+    createdAt: "2026-12-09T00:00:00.000Z",
+    lastActivity: "2026-12-09T00:00:00.000Z",
+    status: "idle",
+    interrupted: false,
+    agent: { id: "default", name: "Default", layered: false },
+  };
+  const attention = attentionOf(
+    {
+      sessions: [
+        {
+          ...base,
+          id: "q",
+          title: "Deploy",
+          status: "running",
+          waiting: true,
+          question: "Ship it?",
+          choice: { dialog: "d1", kind: "confirm" },
+        },
+        { ...base, id: "r", title: "Research", raised: "Which source?" },
+        { ...base, id: "e", title: "Notes", status: "running", waiting: true, question: "Write the summary" },
+      ],
+      schedules: [],
+      routines: [],
+    },
+    Date.now(),
+  );
+  assert.deepEqual(
+    nowSummary(attention).items.map((line) => [line.key, line.answer]),
+    [
+      ["q", { session: "q", dialog: "d1", kind: "confirm" }],
+      ["r", { session: "r", kind: "reply" }],
+      // A longer text is answered in its session.
+      ["e", undefined],
+    ],
+  );
 });
 
 test("a host is told the apps: each with where it opens, its icon, its unseen notes and how it stands", () => {
