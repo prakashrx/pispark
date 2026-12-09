@@ -102,7 +102,9 @@ export type FromHost =
   /** Go to a page address (a notification or a shortcut was tapped). */
   | { v: 1; type: "open"; route: string }
   /** What the person calls this server on the host; the page shows it in place of the server's own name. */
-  | { v: 1; type: "named"; name: string };
+  | { v: 1; type: "named"; name: string }
+  /** Something shared into PiSpark from another app (a link, some text): it starts a new session's draft, ready to send. */
+  | { v: 1; type: "share"; text: string };
 
 const LINES = 20;
 /** Now, for a host: the counts and the first lines, waiting first. */
@@ -173,5 +175,6 @@ export function fromHost(message: unknown): FromHost | undefined {
     };
   if (v.type === "open" && text(v.route, 512) && v.route.startsWith("#/")) return { v: 1, type: "open", route: v.route };
   if (v.type === "named" && text(v.name, 80) && v.name.trim()) return { v: 1, type: "named", name: v.name.trim() };
+  if (v.type === "share" && text(v.text, 8000) && v.text.trim()) return { v: 1, type: "share", text: v.text.trim() };
   return;
 }

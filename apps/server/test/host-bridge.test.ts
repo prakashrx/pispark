@@ -26,7 +26,15 @@ test("a host's message is read only when it is small, this version and a type th
     name: "Hydrogen Dev",
   });
   assert.deepEqual(fromHost(JSON.stringify({ v: 1, type: "open", route: "#/s/abc" })), { v: 1, type: "open", route: "#/s/abc" });
+  // Something shared in from another app: its text, trimmed.
+  assert.deepEqual(fromHost(JSON.stringify({ v: 1, type: "share", text: " https://github.com/cactus-compute/cactus \n" })), {
+    v: 1,
+    type: "share",
+    text: "https://github.com/cactus-compute/cactus",
+  });
   for (const bad of [
+    JSON.stringify({ v: 1, type: "share", text: "  " }),
+    JSON.stringify({ v: 1, type: "share", text: "x".repeat(8001) }),
     JSON.stringify({ v: 2, type: "open", route: "#/s/abc" }),
     JSON.stringify({ v: 1, type: "open", route: "https://elsewhere.example/" }),
     JSON.stringify({ v: 1, type: "open", route: "javascript:alert(1)" }),

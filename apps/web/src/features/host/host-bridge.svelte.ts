@@ -53,6 +53,11 @@ class HostBridge {
       else if (message?.type === "named") this.serverName = message.name;
       // Only an address the page itself would make; anything else is ignored.
       else if (message?.type === "open" && href(parseRoute(message.route)) === message.route) go(parseRoute(message.route));
+      // Shared in from another app: a new session's draft, after what is already there, ready to send.
+      else if (message?.type === "share") {
+        client.editAskDraft(client.askDraft.trim() ? `${client.askDraft.trimEnd()}\n\n${message.text}` : message.text);
+        go({ name: "new" });
+      }
     };
     this.send({ v: HOST_CONTRACT, type: "hello", app: "pispark", version: version() ?? "", can: ["touch"] });
 
