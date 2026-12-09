@@ -19,6 +19,7 @@ interface Seen {
   status: string;
   workingSince?: string;
   schedule: boolean;
+  notes: number;
 }
 const LONG_RUN_MS = 2 * 60_000;
 const PAGE_TTL_MS = 90_000;
@@ -37,6 +38,8 @@ export class Notifications {
     return (this.madeKeys ??= new PushKeys(join(this.folder, "vapid.pem")));
   }
   private subscriptions: Subscription[];
+  /** Apps whose news never notifies, on any device. */
+  private muted: Set<string>;
   private readonly pending = new Map<string, PendingNotification[]>();
   /** Pages in view, per device: page id → when its word expires. */
   private readonly presence = new Map<string, Map<string, number>>();
@@ -54,6 +57,23 @@ export class Notifications {
     } catch {
       this.subscriptions = [];
     }
+    try {
+      const saved = JSON.parse(readFileSync(join(folder, "muted-apps.json"), "utf8")) as unknown;
+      this.muted = new Set(Array.isArray(saved) ? saved.filter((each): each is string => typeof each === "string") : []);
+    } catch {
+      this.muted = new Set();
+    }
+  }
+  /** The apps whose news never notifies. */
+  mutedApps(): string[] {
+    return [...this.muted].sort();
+  }
+  /** An app's news notifies again, or never does, on every device. */
+  muteApp(agent: string, muted: boolean): void {
+    if (muted === this.muted.has(agent)) return;
+    if (muted) this.muted.add(agent);
+    else this.muted.delete(agent);
+    this.write("muted-apps.json", this.mutedApps());
   }
 
   /** Whether anyone could be told anything: the session list is watched only then. */
@@ -129,6 +149,7 @@ export class Notifications {
           status: s.status,
           ...(s.workingSince ? { workingSince: s.workingSince } : {}),
           schedule: !!s.schedule,
+          notes: s.notes ?? 0,
         },
       ]),
     );
@@ -148,6 +169,9 @@ export class Notifications {
       if (!before.waiting && session.waiting)
         void this.tell("needs-you", session, url, name, session.question ? `Needs you: ${session.question}` : "Needs you");
       else if (!before.raised && session.raised) void this.tell("needs-you", session, url, name, `Needs you: ${session.raised}`);
+      // An app's note is its news: the line it left, unless the app is muted.
+      else if (session.app && (session.notes ?? 0) > before.notes && !this.muted.has(session.agent.id))
+        void this.tell("news", session, url, name, session.note ?? "Something new");
       else if (child) continue;
       else if (ran && session.status === "error")
         void this.tell(
@@ -182,9 +206,12 @@ export class Notifications {
     this.pending.set(endpoint, [...list, notification].slice(-10));
   }
   private save(): void {
+    this.write("subscriptions.json", this.subscriptions);
+  }
+  private write(file: string, value: unknown): void {
     try {
       mkdirSync(this.folder, { recursive: true, mode: 0o700 });
-      writeAtomic(join(this.folder, "subscriptions.json"), JSON.stringify(this.subscriptions, null, 2));
+      writeAtomic(join(this.folder, file), JSON.stringify(value, null, 2));
     } catch {
       /* kept in memory; written again with the next change */
     }

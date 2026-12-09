@@ -1,6 +1,12 @@
 /** Notifications on a device (design set 9): what can be told, and what a device asks and gets. */
-export type NotifyEvent = "needs-you" | "failed" | "finished" | "schedule-failed";
-export const NOTIFY_EVENTS: readonly NotifyEvent[] = ["needs-you", "failed", "finished", "schedule-failed"];
+/** `news`: an app left a note, unless that app is muted (`AppNotifications`). */
+export type NotifyEvent = "needs-you" | "failed" | "finished" | "schedule-failed" | "news";
+export const NOTIFY_EVENTS: readonly NotifyEvent[] = ["needs-you", "failed", "finished", "schedule-failed", "news"];
+
+/** `POST /api/notifications/apps`: the apps whose news never notifies, on every device; with `agent` and `muted`, one changed first. */
+export interface AppNotifications {
+  muted: string[];
+}
 
 /** This device's notifications, as the server knows them (asked with the device's push endpoint). */
 export interface NotificationState {

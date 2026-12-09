@@ -8,7 +8,7 @@ import { join, sep } from "node:path";
 import { listFolder } from "../core/runtime/folders.js";
 import { Type, type Static } from "typebox";
 import { UUID } from "../contract/ids.js";
-import { validEvents, type NotificationState } from "../contract/notification-protocol.js";
+import { validEvents, type AppNotifications, type NotificationState } from "../contract/notification-protocol.js";
 import type { CallRequest, Catalog, LiveFollow } from "../contract/protocol.js";
 import type { ScheduleInput } from "../contract/schedule-protocol.js";
 import type { Json } from "../contract/stream-ops.js";
@@ -71,6 +71,7 @@ const validNotify = {
   subscribe: shaped(exact({ endpoint, events: Type.Array(Type.String()) })),
   endpoint: shaped(exact({ endpoint })),
   presence: shaped(exact({ page: word("^[\\w-]{1,64}$"), visible: Type.Boolean() })),
+  apps: shaped(exact({ agent: Type.Optional(word("^[a-z0-9][a-z0-9-]{0,47}$")), muted: Type.Optional(Type.Boolean()) })),
 };
 /** The sessions a page follows on its live stream: each once, at most 16. */
 const FollowShape = exact({
@@ -468,6 +469,13 @@ export class SessionHttp {
         return sendJson(response, 200, { sent: await this.notifications.test(device, known(validNotify.endpoint(input).endpoint)) });
       case "/api/notifications/pending":
         return sendJson(response, 200, { notifications: this.notifications.take(device, known(validNotify.endpoint(input).endpoint)) });
+      case "/api/notifications/apps": {
+        // Whose news never notifies is the person's, on every device; it needs no subscription.
+        const { agent, muted } = validNotify.apps(input);
+        if ((agent === undefined) !== (muted === undefined)) throw new RuntimeError("invalid-input");
+        if (agent !== undefined && muted !== undefined) this.notifications.muteApp(agent, muted);
+        return sendJson(response, 200, { muted: this.notifications.mutedApps() } satisfies AppNotifications);
+      }
       case "/api/notifications/presence": {
         const { page, visible } = validNotify.presence(input);
         this.notifications.present(device, page, visible);

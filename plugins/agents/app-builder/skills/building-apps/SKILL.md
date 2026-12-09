@@ -175,7 +175,7 @@ There is no house style. Choose a look that suits what the app is, and commit to
 
 ## What an app says outside its pages
 
-- **Something new:** `await host.note("3 new stories · 7:02")`. It is the line under its name and a line in Now, and its icon counts the notes the person hasn't seen yet. It never interrupts. Note when there is news, not on every refresh.
+- **Something new:** `await host.note("3 new stories · 7:02")`. It is the line under its name and a line in Now, and its icon counts the notes the person hasn't seen yet. It notifies the person when they want an app's news (they can mute your app), so note when there is news, not on every refresh.
 - **A conversation for the person:** `await host.startSession({ brief, title, standalone: true })` starts one of their own, as New session does ("Ask about this story"): listed with their sessions under the app's mark, and it never answers the app. `host.openSession(run.data.id)` takes them there.
 - **It needs the person:** `await host.raise("The sign-in expired. Open the app to sign in again.")`. Use it sparingly.
 - **A question:** `ctx.ui.confirm`, `select` or `input` inside a call. PiSpark shows it over the app's foot, in its own look, while it is open.

@@ -23,6 +23,8 @@
   import { useSessions } from "../workspace/session-client.svelte";
   import { sessionName } from "../workspace/session-presentation";
   import { requestJson } from "../workspace/transport";
+  import Toggle from "../../lib/ui/Toggle.svelte";
+  import { mutedApps } from "../notifications/notifications.svelte";
   import type { AppData } from "../../../../server/src/contract/protocol";
   import type { ScheduleSummary } from "../../../../server/src/contract/schedule-protocol";
   import AppHealth from "./AppHealth.svelte";
@@ -70,6 +72,28 @@
 
   let editing = $state<ScheduleSummary>();
   let removing = $state(false);
+
+  // Its news (its notes) notifies, on every device, unless it is muted here. Unknown until read.
+  let news = $state<boolean>();
+  $effect(() => {
+    let current = true;
+    mutedApps().then(
+      (muted) => current && (news = !muted.includes(id)),
+      () => current && (news = undefined),
+    );
+    return () => {
+      current = false;
+    };
+  });
+  async function setNews(on: boolean) {
+    news = on;
+    try {
+      news = !(await mutedApps({ agent: id, muted: !on })).includes(id);
+    } catch (error) {
+      news = !on;
+      client.report(error);
+    }
+  }
 </script>
 
 <Screen title="App info" backLabel="Home">
@@ -139,6 +163,14 @@
             </p>
           {:else}<span class="quiet">Its folder could not be read.</span>{/if}
         </div>
+        {#if news !== undefined}<div class="row" data-purpose="app-news">
+            <Icon name="bell" class="h-4 w-4" /><span class="grow">Tell me when it has news</span>
+            <Toggle
+              label="Tell me when it has news"
+              checked={news}
+              onchange={(e) => void setNews((e.currentTarget as HTMLInputElement).checked)}
+            />
+          </div>{/if}
         {#if own}
           <a class="row" href={href({ name: "session", id: own.id })}>
             <Icon name="sessionOut" class="h-4 w-4" /><span class="grow">Its session</span><Icon name="chevronRight" class="h-4 w-4" />
