@@ -3,7 +3,7 @@
  * question), what didn't work, and what happened since they last looked. One meaning, used by the
  * web's Now and by `GET /api/now` for a host (the phone app) showing a server that is not on screen.
  */
-import { DEFAULT_AGENT } from "./agent-protocol.js";
+import { agentIcon, DEFAULT_AGENT } from "./agent-protocol.js";
 import { describeSchedule, shortDate } from "./cron.js";
 import type { SessionInfo } from "./protocol.js";
 import type { Routine, ScheduleSummary } from "./schedule-protocol.js";
@@ -63,6 +63,9 @@ export function sessionHref(
 /** Whose a session is, when that says something: its app, its agent when that isn't Default, or the app that started it for the person. */
 export const sourceOf = (session: SessionInfo): string | undefined =>
   session.agent.home || session.agent.id !== DEFAULT_AGENT ? session.agent.name : session.from?.name;
+/** The icon of whose a session is (see `sourceOf`), when that one has an icon. */
+export const sourceIconOf = (session: SessionInfo): string | undefined =>
+  session.agent.home || session.agent.id !== DEFAULT_AGENT ? agentIcon(session.agent) : session.from && agentIcon(session.from);
 
 export type AttentionKind = "waiting" | "failed" | "away";
 export interface AttentionItem {
@@ -73,6 +76,8 @@ export interface AttentionItem {
   detail: string;
   /** Whose it is, for its mark: an app, or an agent that isn't Default. */
   source?: string;
+  /** That one's icon, when it has one. */
+  icon?: string;
   /** Where it leads, as the web's address. None when the session it is about is put away. */
   href?: string;
   /** The sessions it stands for, to mark read. */
@@ -107,6 +112,7 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
   };
   const item = (kind: AttentionKind, session: SessionInfo, detail: string, shown = top(session)): AttentionItem => {
     const source = sourceOf(shown);
+    const icon = sourceIconOf(shown);
     return {
       key: session.id,
       kind,
@@ -114,6 +120,7 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
       title: shown.app ? shown.agent.name : sessionName(shown),
       detail,
       ...(source ? { source } : {}),
+      ...(icon ? { icon } : {}),
       href: sessionHref(session, shown),
       sessions: [...new Set([session.id, shown.id])],
       state: sessionState(session),

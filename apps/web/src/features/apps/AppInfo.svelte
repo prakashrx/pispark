@@ -6,6 +6,7 @@
    * doing (and its log), its session and agent, and removing it. Everything is read from what
    * PiSpark already lists; the app does not have to be running.
    */
+  import { agentIcon } from "../../../../server/src/contract/agent-protocol";
   import { href } from "../../routes";
   import { formatBytes } from "../../lib/bytes";
   import Icon from "../../lib/ui/Icon.svelte";
@@ -100,7 +101,7 @@
   {#if app}
     <div class="page">
       <header class="head">
-        <IdentityMark name={app.name} size="lg" />
+        <IdentityMark name={app.name} size="lg" src={agentIcon(app)} fill />
         <div class="who">
           <h2 class="name">{app.name}</h2>
           <p class="line">

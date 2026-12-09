@@ -44,7 +44,7 @@
             purpose="now-item"
           >
             {#snippet lead()}
-              {#if item.source}<IdentityMark name={item.source} /><span class="sr-only">{item.source}:</span>
+              {#if item.source}<IdentityMark name={item.source} src={item.icon} fill /><span class="sr-only">{item.source}:</span>
               {:else}<span class="plain"></span>{/if}
             {/snippet}
             {#snippet state()}<StatusMark {kind} label={words} />{/snippet}

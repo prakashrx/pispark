@@ -3,6 +3,7 @@
    * The agents (set 1): one card each with its mark, name, what it is (Base, App, Project), what
    * it's for and how many sessions use it. New agent opens a dialog (set 7).
    */
+  import { agentIcon } from "../../../../server/src/contract/agent-protocol";
   import Button from "../../lib/ui/Button.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Input from "../../lib/ui/Input.svelte";
@@ -54,7 +55,7 @@
   {#each visible as item (item.id)}
     <li>
       <a class="card" href={href({ name: "agents", id: item.id })}>
-        <IdentityMark name={item.name} size="lg" />
+        <IdentityMark name={item.name} size="lg" src={agentIcon(item)} fill />
         <span class="min-w-0 flex-1">
           <span class="title">
             <span class="name">{item.name}</span>{#if kind(item)}<span class="tag">{kind(item)}</span>{/if}

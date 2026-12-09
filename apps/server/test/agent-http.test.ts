@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test, type TestContext } from "node:test";
 import { join } from "node:path";
+import { writeFile } from "node:fs/promises";
 import { createAppServer } from "../src/http/server.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { SessionHttp } from "../src/http/session-http.js";
@@ -95,6 +96,33 @@ test("agent HTTP: list Default, create, view the resolved layers, revision-check
     definition: { name: "Default", base: ["dev-helper"] },
   });
   assert.equal(cycle.status, 400);
+});
+
+test("agent HTTP: an agent's icon is its icon.svg or icon.png, versioned, served so it can't run anything", async (t) => {
+  const f = await fixture(t);
+  const { id } = await f.ok<{ id: string }>("create", { name: "Feed" });
+  const summary = async (agent: string) => (await f.list()).find((each) => each.id === agent)!;
+  // None yet: no icon, and asking for it is a plain 404.
+  assert.equal((await summary(id)).icon, undefined);
+  assert.equal((await fetch(`${f.base}/api/agents/${id}/icon`)).status, 404);
+  // A PNG, then an SVG beside it: the SVG wins, and the version changes with the file.
+  await writeFile(join(f.home, "agents", id, "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const png = (await summary(id)).icon;
+  assert.ok(png);
+  await writeFile(join(f.home, "agents", id, "icon.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"/>');
+  const svg = (await summary(id)).icon;
+  assert.ok(svg && svg !== png);
+  const served = await fetch(`${f.base}/api/agents/${id}/icon?v=${svg}`);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "image/svg+xml");
+  assert.match(served.headers.get("content-security-policy") ?? "", /sandbox/);
+  assert.equal(served.headers.get("x-content-type-options"), "nosniff");
+  // Too big is no icon; an id that isn't one is not found.
+  await writeFile(join(f.home, "agents", id, "icon.svg"), "x".repeat(256 * 1024 + 1));
+  assert.equal((await summary(id)).icon, png);
+  assert.notEqual((await fetch(`${f.base}/api/agents/..%2Fx/icon`)).status, 200);
+  // A bundled agent ships one.
+  assert.ok((await summary("app-builder")).icon);
 });
 
 test("agent HTTP: item files, session layers and delete rules", async (t) => {

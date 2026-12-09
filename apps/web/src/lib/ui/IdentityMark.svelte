@@ -12,15 +12,16 @@
   /**
    * Who or what something is: its own picture when it has one (`src`), else its initial on a tile
    * in its own hue, so colour means "which one", never state. A picture that doesn't load falls
-   * back to the initial. Decorative; the name beside it carries the meaning.
+   * back to the initial. Decorative; the name beside it carries the meaning. `fill`: the picture is
+   * an icon drawn to fill its tile (an agent's or an app's), not a logo set inside one.
    */
-  let { name, size = "sm", src }: { name: string; size?: "sm" | "md" | "lg"; src?: string } = $props();
+  let { name, size = "sm", src, fill = false }: { name: string; size?: "sm" | "md" | "lg"; src?: string; fill?: boolean } = $props();
   const initial = $derived([...name.trim()][0]?.toUpperCase() ?? "");
   let failed = $state<string>();
 </script>
 
 {#if src && failed !== src}
-  <span class="identity picture" data-size={size} aria-hidden="true">
+  <span class="identity picture" class:fill data-size={size} aria-hidden="true">
     <img {src} alt="" loading="lazy" decoding="async" onerror={() => (failed = src)} />
   </span>
 {:else}
@@ -51,6 +52,8 @@
     font-size: var(--text-xl);
   }
   .picture {
+    /* A picture has no text to sit on: it sits where a letter's tile does, not below it. */
+    vertical-align: middle;
     background: var(--surface-raised);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 80%, transparent);
     overflow: hidden;
@@ -59,5 +62,15 @@
     width: 62%;
     height: 62%;
     object-fit: contain;
+  }
+  .fill {
+    background: none;
+    box-shadow: none;
+  }
+  .fill img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 </style>

@@ -7,6 +7,7 @@
 ```
 <data folder>/agents/<id>/
 ├── agent.json
+├── icon.svg | icon.png        its icon (optional; see below)
 ├── instructions/<name>.md     appended to Pi's system prompt, in file-name order
 ├── skills/<name>/SKILL.md     Agent Skills (with scripts/, references/ …)
 ├── prompts/<name>.md          prompt templates, run as /name
@@ -37,6 +38,8 @@
 - `"env"` gives the agent's shell commands environment variables, the same for every shell tool it has on (Pi's `bash` and `powershell`, through the spawn hook each takes). Plain values only: a value that points to a secret (`${NAME}`) is refused, since commands never see secrets.
 - **MCP servers** connect in the agent's sessions through Pi's own MCP client: `mcpServers` in `agent.json` (or a server from the Shared library, `mcp/<name>.json`) in Pi's `mcpServers` format. `${NAME}` in `env`, `headers` and `oauth.clientSecret` is filled from [Secrets](secrets.md) in memory when a session starts; other names stay for Pi to read from the environment. Pi's `mcp.json` is never read. Tools are reached through `codemode` unless a server says `"exposure": "direct"`. Sign-ins are kept in `mcp-auth.json` and server log lines in `logs/mcp.log`, in PiSpark's data folder, shared by every session.
 - **Adding servers from the registry:** Settings › Extensions & MCP reads the official [MCP Registry](https://registry.modelcontextprotocol.io) through PiSpark's server (`POST /api/mcp/registry`, `/registry/picks`, `/registry/add`; icons at `GET /api/mcp/registry/icon/<name>` and `/api/mcp/icon/<server>`), so no client reaches a third party. Adding one writes an ordinary Shared library server: a hosted one by its streamable HTTP address, an npm package as `npx -y <package>@<version>`, a PyPI one as `uvx <package>==<version>` (offered when `uvx` is on the server's PATH); keys it needs are `${NAME}` references to Secrets, and an optional key is used only when Secrets has it. Entries it can't describe fully (Docker, SSE, addresses or required arguments with parts to fill in) are shown but not offered. The picks are a short list in `core/runtime/mcp-registry.ts`; their details come from the registry. Icons are read only from public https addresses, at most 256 KiB, and kept a day.
+
+**Its icon** is `icon.svg` (a square `viewBox`) or `icon.png` (512 × 512) beside `agent.json`, at most 256 KB; the SVG wins when both are there. It is square art with its background to the edge, which PiSpark rounds. PiSpark shows it wherever the agent shows (Home, Agents, App info, the sessions it marks, Now), and its initial when there is none. `GET /api/agents/<id>/icon` serves it so it can't run anything; a summary's `icon` is its version, which changes with the file (`agentIcon` in the contract makes the address). App Builder and Agent Builder make one for everything they build; the agents that come with PiSpark have one.
 
 ## Resource sources
 

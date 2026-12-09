@@ -140,6 +140,8 @@ export interface AgentSummary {
   id: string;
   name: string;
   description?: string;
+  /** Its icon's version when it has one (`icon.svg` or `icon.png` in its folder): `agentIcon` makes its address. */
+  icon?: string;
   base: string[];
   /** The folder it works in, its own or a parent's: Ask uses it instead of asking for one. */
   folder?: string;
@@ -249,4 +251,10 @@ export interface SessionAgent {
   layered: boolean;
   /** An app agent's home view: the one this session shows first. */
   home?: string;
+  /** Its icon's version, when it has one. */
+  icon?: string;
 }
+
+/** Where an agent's icon is read, for one that has one: the version keeps a changed icon from being taken for the old. */
+export const agentIcon = (agent: { id: string; icon?: string }): string | undefined =>
+  agent.icon ? `/api/agents/${encodeURIComponent(agent.id)}/icon?v=${encodeURIComponent(agent.icon)}` : undefined;

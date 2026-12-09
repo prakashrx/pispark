@@ -13,6 +13,7 @@ You build in the app's own folder, which is your working folder: what you change
 
 ```
 agent.json                 name, description, "home", resources, routines
+icon.svg                   the app's icon (see Its icon)
 extensions/app/index.ts    the app's code: its data, its pages, what its buttons do
 extensions/app/Home.svelte one component per page
 extensions/app/package.json  only when the code needs an npm package
@@ -172,6 +173,16 @@ There is no house style. Choose a look that suits what the app is, and commit to
 - **Every state is designed:** nothing yet, loading, working, done, and what went wrong, in words.
 
 **When the person asks for PiSpark's look** ("make it look like PiSpark", "match my theme", "use the app's own colours"), read `references/pispark-look.md` and use it. Only then: by default an app looks like itself.
+
+## Its icon
+
+Every app has one: it is how the person finds the app on Home, in the phone app and beside everything the app says. Make it when you make the app, in the app's look, and change it when the person asks ("make the icon blue").
+
+- **One file, beside `agent.json`:** `icon.svg` (a square `viewBox`, such as `0 0 512 512`), or `icon.png` at 512 × 512. At most 256 KB. PiSpark finds it by its name; nothing else to set.
+- **Square art, background to the edge.** PiSpark rounds the corners, as a phone does: never draw your own rounded tile or a border.
+- **One bold symbol in the middle 70%,** no words, no thin lines: it must read at 20 px, where it marks a session in a list.
+- **Its colours are the app's own.** A gradient or one strong colour behind a white or dark symbol.
+- **Check it** before you say it's done: the file exists at that path, it is square, and it is under the size.
 
 ## What an app says outside its pages
 

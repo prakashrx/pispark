@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { body, logFailure, sendJson, statusOf } from "./io.js";
 import { correlated } from "../core/logger.js";
 import { Type, type Static, type TProperties } from "typebox";
@@ -46,7 +47,7 @@ const OPERATIONS = {
 };
 
 /**
- * GET /api/agents, then POST /api/agents/{read,create,save,delete,resources,resource/select,
+ * GET /api/agents and GET /api/agents/<id>/icon, then POST /api/agents/{read,create,save,delete,resources,resource/select,
  * resource/promote,file/read,file/write,file/delete,extensions,extension/setting}. A target is `{ agent: id }` or
  * `{ session: id }` (a session's own layer); file/read and file/write also take
  * `{ library: "shared" | "bundled" }`.
@@ -58,6 +59,9 @@ export class AgentHttp {
     private readonly tools?: (target: AgentTarget) => Promise<{ tools: DiscoveredTool[]; incomplete: boolean } | undefined>,
   ) {}
   async handle(request: IncomingMessage, response: ServerResponse) {
+    const icon =
+      request.method === "GET" && /^\/api\/agents\/([a-z0-9-]{1,48})\/icon$/.exec(new URL(request.url!, "http://localhost").pathname);
+    if (icon) return void this.icon(response, icon[1]!);
     const requestId = randomUUID(),
       started = Date.now();
     await correlated({ requestId }, async () => {
@@ -162,5 +166,30 @@ export class AgentHttp {
         );
       }
     });
+  }
+  /**
+   * An agent's icon, from its folder. Served so it can't run anything (an SVG is a document); kept
+   * for long, since its address changes with it. None is ordinary: the page shows the initial.
+   */
+  private icon(response: ServerResponse, id: string) {
+    const icon = this.store.icon(id);
+    let bytes: Buffer | undefined;
+    try {
+      bytes = icon && readFileSync(icon.file);
+    } catch {
+      bytes = undefined;
+    }
+    if (!icon || !bytes) {
+      response.writeHead(404, { "cache-control": "no-store" });
+      return response.end();
+    }
+    response.writeHead(200, {
+      "content-type": icon.type,
+      "content-length": bytes.length,
+      "cache-control": "private, max-age=31536000, immutable",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      "x-content-type-options": "nosniff",
+    });
+    response.end(bytes);
   }
 }

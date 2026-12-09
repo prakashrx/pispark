@@ -108,12 +108,19 @@ test("what an app's work says opens the app, under the app's name; a conversatio
       sessions: [
         session("app", { app: true, agent: brief, title: "Source trust handoff" }),
         session("step", { parent: "app", ask: { state: "asked" }, raised: "Which source?" }),
-        session("story", { title: "About the story", agent: brief, from: { id: "brief", name: "Daily Brief" }, unread: true }),
+        session("story", {
+          title: "About the story",
+          agent: { ...brief, icon: "v1" },
+          from: { id: "brief", name: "Daily Brief", icon: "v1" },
+          unread: true,
+        }),
       ],
     }),
     NOW,
   );
   expect(now.waiting.map((each) => [each.title, each.route])).toEqual([["Daily Brief", { name: "app", id: "brief" }]]);
+  // Its icon goes with its name, for the line's mark.
+  expect(now.away[0]!.icon).toBe("/api/agents/brief/icon?v=v1");
   expect(now.away.map((each) => [each.title, each.source, each.route])).toEqual([
     ["About the story", "Daily Brief", { name: "session", id: "story" }],
   ]);
