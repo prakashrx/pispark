@@ -2,10 +2,12 @@
   /**
    * What concerns the whole workspace (design language §3.2, set 8), under every screen's top bar,
    * one cause one message: PiSpark updating, then back on a newer version; PiSpark out of reach
-   * (sessions keep running on the computer); another failure with its details; or a note about the
-   * list. A session's own trouble stays on its screen.
+   * (sessions keep running on the computer); another failure with its details, which the person can
+   * close (a lost connection's goes by itself once connected again); or a note about the list. A
+   * session's own trouble stays on its screen.
    */
   import Button from "../lib/ui/Button.svelte";
+  import Icon from "../lib/ui/Icon.svelte";
   import { useSessions } from "../features/workspace/session-client.svelte";
   import { commandUncertainty } from "../features/workspace/session-presentation";
   const sessions = useSessions();
@@ -50,7 +52,12 @@
   </div>
 {:else if sessions.error}
   <div role="alert" class="banner" data-tone="danger">
-    <p>{commandUncertainty(sessions.errorKind, false) || "Couldn’t complete that action. Your draft is still here."}</p>
+    <div class="line">
+      <p>{commandUncertainty(sessions.errorKind, false) || "Couldn’t complete that action. Your draft is still here."}</p>
+      <Button variant="ghost" size="icon" class="dismiss" aria-label="Dismiss" onclick={() => sessions.clearError()}>
+        <Icon name="close" class="h-4 w-4" />
+      </Button>
+    </div>
     {@render details()}
   </div>
 {/if}
@@ -70,6 +77,19 @@
   }
   div.banner {
     display: block;
+  }
+  .line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .line p {
+    flex: 1;
+  }
+  .line :global(.dismiss) {
+    flex-shrink: 0;
+    margin: -0.25rem -0.5rem -0.25rem 0;
+    color: inherit;
   }
   .banner[data-tone="info"] {
     background: var(--interactive-muted);

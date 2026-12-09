@@ -461,3 +461,42 @@ test("a conversation placed with its reply box is followed at rest, first among 
   await waitFor(() => expect(server.page).toBeUndefined());
   client.dispose();
 });
+
+test("a lost connection's error goes by itself once the workspace answers again; an action's stays until closed", async () => {
+  let down = false;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (down) throw new TypeError("Failed to fetch");
+      if (url.startsWith("/api/providers"))
+        return new Response(JSON.stringify({ providers: [], defaultModel: null, networkBlocked: false }));
+      if (url === "/api/agents") return new Response(JSON.stringify({ agents: [] }));
+      if (url === "/api/catalog") return new Response(JSON.stringify({ workspaces: [], configurations: [] }));
+      return new Response(JSON.stringify({ sessions: [], truncated: false }));
+    }),
+  );
+  const client = new SessionClient();
+  try {
+    await client.mount();
+    expect(client.connection).toBe("Connected");
+
+    // A session can't follow again while the server is away: the banner says so…
+    down = true;
+    await client.session("s1").reconnect();
+    expect(client.error).toBe("Reconnect failed. No prompt was resent.");
+    // …and no longer once the server answers again, without anyone closing it.
+    down = false;
+    client.reconnect();
+    await waitFor(() => expect(client.error).toBe(""));
+
+    // An action that failed is not about the connection: it stays through reconnects until closed.
+    client.report(new Error("Couldn't archive"));
+    client.reconnect();
+    await waitFor(() => expect(client.connection).toBe("Connected"));
+    expect(client.error).toBe("Couldn't archive");
+    client.clearError();
+    expect(client.error).toBe("");
+  } finally {
+    client.dispose();
+  }
+});

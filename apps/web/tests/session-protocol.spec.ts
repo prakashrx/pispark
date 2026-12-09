@@ -495,6 +495,10 @@ test("successful truncated session list is visible status without a draft, clear
   });
   await expect(warning).toBeVisible();
   await expect(ask).toHaveText("Keep this draft");
+  // The person can close it; the draft stays.
+  await page.getByRole("alert").getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(ask).toHaveText("Keep this draft");
 });
 
 test("create polling loss with known receipt session stays global, keeps the draft on New session, and never opens or starts the new session", async ({

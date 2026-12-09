@@ -77,8 +77,11 @@ export class SessionClient {
   get connection(): string {
     return this.backend === "Connected" && this.current ? this.current.connection : this.backend;
   }
+  /** What went wrong, for the workspace's banner: an action that failed, or the connection that was lost. */
   error = $state("");
   errorKind = $state<CommandUncertaintyKind>();
+  /** The error is about the connection, not an action: it goes once the workspace is connected again. */
+  private errorIsConnection = false;
   listNotice = $state("");
   /** A new session is being created. */
   private asking = $state(false);
@@ -123,13 +126,33 @@ export class SessionClient {
   report(error: unknown): void {
     this.fail(error);
   }
+  /** The person closed the banner, or something new starts: no error shows. */
+  clearError() {
+    this.error = "";
+    this.errorKind = undefined;
+    this.errorIsConnection = false;
+  }
+  /** An action couldn't be done, in the workspace's own words: said until closed or something new starts. */
+  private say(message: string) {
+    this.clearError();
+    this.error = message;
+  }
+  /** The connection was lost: said until the workspace is connected again. */
+  private lost(message: string) {
+    this.error = message;
+    this.errorKind = undefined;
+    this.errorIsConnection = true;
+  }
+  /** The server answered: connected, no longer retrying, and a lost-connection error is over. */
+  private connected() {
+    this.backend = "Connected";
+    this.retrying = false;
+    if (this.errorIsConnection) this.clearError();
+  }
   private fail(error: unknown) {
     // A command the server no longer knows no longer runs; there is nothing to warn about.
-    if (error instanceof CommandGone) {
-      this.error = "";
-      this.errorKind = undefined;
-      return;
-    }
+    if (error instanceof CommandGone) return this.clearError();
+    this.errorIsConnection = false;
     // A model that can't be used says why in the server's words: no default, or which model is gone.
     this.error =
       error instanceof CommandFailed && error.code === "model-unavailable" && error.detail ? error.detail : (error as Error).message;
@@ -140,8 +163,7 @@ export class SessionClient {
     if (this.mounting || this.disposed) return;
     this.mounting = true;
     this.backend = "Loading";
-    this.error = "";
-    this.errorKind = undefined;
+    this.clearError();
     // Everything the workspace needs is asked for at once: over a slow link each wait costs a round trip.
     void this.providers.refresh({ usable: true });
     void this.agents.refresh();
@@ -163,7 +185,7 @@ export class SessionClient {
       this.catalog = catalog;
       this.catalogLoading = false;
       this.listedDone();
-      this.backend = "Connected";
+      this.connected();
       this.refreshTimer ??= setInterval(() => void this.poll(), 60_000);
     } catch {
       this.following?.abort();
@@ -171,8 +193,7 @@ export class SessionClient {
       this.listedDone();
       if (!this.disposed) {
         this.backend = "Disconnected";
-        this.error = "Backend unavailable. Drafts have not been sent.";
-        this.errorKind = undefined;
+        this.lost("Backend unavailable. Drafts have not been sent.");
         this.catalogError = this.catalogLoading;
       }
     } finally {
@@ -227,8 +248,7 @@ export class SessionClient {
       if (areas.includes("routines")) void this.routines.refresh().catch(() => {});
       if (areas.includes("processes")) void this.processes.refresh().catch(() => {});
       if (areas.includes("host")) void this.host.refresh().catch(() => {});
-      this.backend = "Connected";
-      this.retrying = false;
+      this.connected();
     } catch {
       /* the next change or the safety read tries again */
     }
@@ -308,10 +328,8 @@ export class SessionClient {
         this.helpers.set(other, helper);
         return helper;
       },
-      notice: (message) => {
-        this.error = message;
-        this.errorKind = undefined;
-      },
+      notice: (message) => this.say(message),
+      lost: (message) => this.lost(message),
     });
     session.row = this.sessions.find((s) => s.id === id);
     return session;
@@ -392,8 +410,7 @@ export class SessionClient {
     this.refreshing = true;
     try {
       await this.refresh();
-      this.backend = "Connected";
-      this.retrying = false;
+      this.connected();
     } catch {
       if (!this.host.restarting) {
         this.backend = "Disconnected";
@@ -438,12 +455,11 @@ export class SessionClient {
     if (this.busy || !text.trim()) return false;
     const placed = this.askAttachments.placed(text);
     if (placed.length && this.askAttachments.blocked === "failed") {
-      this.error = BLOCKED.failed;
+      this.say(BLOCKED.failed);
       return false;
     }
     this.asking = true;
-    this.error = "";
-    this.errorKind = undefined;
+    this.clearError();
     const revision = this.askRevision;
     let id: string | undefined;
     try {
@@ -561,8 +577,7 @@ export class SessionClient {
   }
   /** Starts fresh from a session: a new one with its setup and no conversation, opened. The old one stays. */
   async clear(id: string): Promise<boolean> {
-    this.error = "";
-    this.errorKind = undefined;
+    this.clearError();
     try {
       const { sessionId } = await this.transport.run({ type: "clear", sessionId: id });
       await this.refresh();
@@ -599,8 +614,7 @@ export class SessionClient {
   }
   /** Stops a session's run, such as one this session started, without opening it. */
   async stop(id: string): Promise<boolean> {
-    this.error = "";
-    this.errorKind = undefined;
+    this.clearError();
     try {
       await this.transport.run({ type: "cancel", sessionId: id });
       return true;
@@ -614,8 +628,7 @@ export class SessionClient {
    * Or let go of a hold. The list is read again so the session's marks follow.
    */
   async hold(id: string, type: "allow-hold" | "deny-hold" | "release-hold"): Promise<boolean> {
-    this.error = "";
-    this.errorKind = undefined;
+    this.clearError();
     try {
       await this.transport.run({ type, sessionId: id });
       await this.refresh();
@@ -633,8 +646,7 @@ export class SessionClient {
     return this.manage("delete", id);
   }
   private async manage(type: "archive" | "restore" | "delete", id: string): Promise<boolean> {
-    this.error = "";
-    this.errorKind = undefined;
+    this.clearError();
     const open = this.opened.get(id);
     // The server closes an archived session's stream: stop following it first.
     if (type === "archive") open?.hide();

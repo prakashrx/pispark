@@ -36,6 +36,7 @@ test("a live stream the server ends on purpose is followed on at once, and the s
     refresh: async () => {},
     roomForDraft: () => true,
     notice: () => {},
+    lost: () => {},
     ...noViews,
   });
   const timers = vi.spyOn(globalThis, "setTimeout");
@@ -80,6 +81,7 @@ test("a session the server unloads is followed on when a reply sent meanwhile al
     refresh: async () => {},
     roomForDraft: () => true,
     notice: () => {},
+    lost: () => {},
     ...noViews,
   });
   try {
@@ -119,6 +121,7 @@ test("a session listed as unloaded that something else loaded meanwhile is follo
     refresh: async () => {},
     roomForDraft: () => true,
     notice: () => {},
+    lost: () => {},
     ...noViews,
   });
   session.listed({ id: "s", status: "unloaded" } as never);
@@ -152,6 +155,7 @@ function followed(id: string, address?: string) {
     refresh: async () => {},
     roomForDraft: () => true,
     notice: () => {},
+    lost: () => {},
     // The app keeps the view in the address; here it is a variable.
     shownView: (sessionId) => (sessionId === id ? address : undefined),
     showView: (sessionId, key) => void (sessionId === id && (address = key)),
