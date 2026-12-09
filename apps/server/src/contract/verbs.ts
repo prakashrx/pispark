@@ -51,7 +51,9 @@ export type Verb =
    * the caller's when left out. `model`: `provider/id`; the agent's own when left out.
    * `collect`: for code that takes the answer itself, see `Collect`. `keep`: it stays when it has
    * answered, to be told more later; left out, it is put away once it is done (it leaves the
-   * lists and can no longer be told anything; the person can bring it back).
+   * lists and can no longer be told anything; the person can bring it back). `standalone`: a
+   * conversation of the person's own instead, as New session starts one: listed with their
+   * sessions, it never answers back, and says only where it came from (not with `collect` or `keep`).
    */
   | ({
       verb: "start_session";
@@ -61,6 +63,7 @@ export type Verb =
       folder?: string;
       model?: string;
       keep?: boolean;
+      standalone?: boolean;
       data?: unknown;
     } & Collect)
   /** Ask: run a command in the background. `raise_on`: a regular expression; a matching line of output is raised. */

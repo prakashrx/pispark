@@ -174,6 +174,55 @@ test("an extension runs a two-reviewer pipeline in code: the same verbs, data bo
   }
 });
 
+/** Starts one conversation for the person, of its own, and writes down what it was told. */
+const STARTER = `
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+export default function (pi) {
+  let host;
+  pi.events.emit("pispark:api", (api) => { host = api; });
+  let started = false;
+  pi.on("session_start", (event, ctx) => {
+    if (started || event.reason !== "new" || !host) return;
+    started = true;
+    setTimeout(async () => {
+      const mixed = await host.startSession({ brief: "Ask about the story", standalone: true, keep: true });
+      const own = await host.startSession({ brief: "Ask about the story", title: "About the story", standalone: true });
+      const look = await host.look();
+      writeFileSync(join(ctx.cwd, "started.json"), JSON.stringify({ mixed, own, look: look.text }));
+    }, 50);
+  });
+}
+`;
+
+test("an extension starts a conversation of the person's own: listed with their sessions, never answering back", async () => {
+  const f = await fixture();
+  try {
+    await f.agent("starter", { name: "Starter" }, { "extensions/start.mjs": STARTER });
+    const parent = await f.runtime.create({ folder: f.folder, agent: "starter" });
+    const result = join(f.folder, "started.json");
+    await eventually(() => existsSync(result), 20_000);
+    const done = JSON.parse(readFileSync(result, "utf8"));
+    // Standalone is not also collected or kept: those are for work that answers back.
+    assert.equal(done.mixed.ok, false);
+    assert.equal(done.own.ok, true);
+    const id = done.own.data.id;
+    const row = () => f.runtime.list().find((each) => each.id === id)!;
+    // The person's own: no parent, where its starter works, and it says where it came from.
+    assert.equal(row().parent, undefined);
+    assert.deepEqual(row().from, { id: "starter", name: "Starter" });
+    assert.equal(row().title, "About the story");
+    assert.equal(row().folder, f.runtime.list().find((each) => each.id === parent.id)!.folder);
+    assert.deepEqual(f.children(parent.id), []);
+    await f.idle(id);
+    // It ran its brief, and nothing came back to the session that started it.
+    assert.ok(f.runtime.items(id, {}).items.some((item) => item.role === "assistant"));
+    assert.equal(f.runtime.items(parent.id, {}).items.filter((item) => item.customType === WOKEN_ENTRY).length, 0);
+  } finally {
+    await f.cleanup();
+  }
+});
+
 test("outside PiSpark nothing answers: the functions say so, and an extension carries on", async () => {
   const { verbs } = await import("../src/contract/verbs.js");
   const api = verbs({ emit: () => {} });

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { writeAtomic } from "../core/files.js";
 import { join } from "node:path";
 import { NOTIFY_EVENTS, type NotifyEvent, type PendingNotification } from "../contract/notification-protocol.js";
+import { sessionHref } from "../contract/attention.js";
 import type { SessionInfo } from "../contract/protocol.js";
 import { PushKeys } from "./push.js";
 
@@ -139,17 +140,20 @@ export class Notifications {
       // A session another one started never notifies on its own: its parent's rows say how it goes.
       // When a question in it reaches the person, that is named after its parent.
       const child = !!session.ask && !session.schedule;
-      // An app's own session is the app: it goes by the app's name, and tapping opens the app.
-      const name = session.app ? session.agent.name : (((child && byId.get(session.parent ?? "")) || session).title ?? "A session");
+      const under = (child && byId.get(session.parent ?? "")) || session;
+      // An app's own session is the app: it goes by the app's name. Tapping what belongs to an app opens the app.
+      const name = session.app ? session.agent.name : (under.title ?? "A session");
+      const url = `/${sessionHref(session, under)}`;
       const ran = ["running", "cancelling", "queued"].includes(before.status);
       if (!before.waiting && session.waiting)
-        void this.tell("needs-you", session, name, session.question ? `Needs you: ${session.question}` : "Needs you");
-      else if (!before.raised && session.raised) void this.tell("needs-you", session, name, `Needs you: ${session.raised}`);
+        void this.tell("needs-you", session, url, name, session.question ? `Needs you: ${session.question}` : "Needs you");
+      else if (!before.raised && session.raised) void this.tell("needs-you", session, url, name, `Needs you: ${session.raised}`);
       else if (child) continue;
       else if (ran && session.status === "error")
         void this.tell(
           session.schedule ? "schedule-failed" : "failed",
           session,
+          url,
           name,
           session.schedule ? "A scheduled run failed" : "The run failed",
         );
@@ -157,14 +161,14 @@ export class Notifications {
         void this.tell(
           "finished",
           session,
+          url,
           name,
           `Finished after ${Math.round((this.now() - Date.parse(before.workingSince)) / 60_000)} min`,
         );
     }
   }
 
-  private async tell(event: NotifyEvent, session: SessionInfo, title: string, body: string): Promise<void> {
-    const url = session.app ? `/#/app/${encodeURIComponent(session.agent.id)}` : `/#/s/${session.id}`;
+  private async tell(event: NotifyEvent, session: SessionInfo, url: string, title: string, body: string): Promise<void> {
     const to = this.subscriptions.filter((each) => each.events.includes(event) && !this.inView(each.device));
     await Promise.all(
       to.map(async ({ endpoint, device }) => {

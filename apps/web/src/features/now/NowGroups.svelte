@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * What is for you, in three groups, each shown only when it holds something: what waits for you
-   * (with the question), what didn't work (with Run again for a schedule or routine), and what
-   * happened while you were away (with Clear). Each line says whose it is by its mark and opens
+   * What is for you, in two groups, each shown only when it holds something: what wants you, which
+   * is what waits for you (with the question) and then what didn't work (with Run again for a
+   * schedule or routine), and what happened while you were away (with Clear). Each line says whose it is by its mark and opens
    * the session it is about. Now shows them for all of PiSpark; App info for one app.
    */
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
@@ -32,36 +32,33 @@
 </script>
 
 {#snippet rows(items: NowItem[], kind: StatusKind, words: string, actions: (item: NowItem) => LineAction[])}
-  <ul>
-    {#each items as item (item.key)}
-      <li>
-        <Line
-          title={item.title}
-          detail={item.detail}
-          wrap={kind === "attention"}
-          onopen={() => open(item)}
-          actions={actions(item)}
-          purpose="now-item"
-        >
-          {#snippet lead()}
-            {#if item.source}<IdentityMark name={item.source} /><span class="sr-only">{item.source}:</span>
-            {:else}<span class="plain"></span>{/if}
-          {/snippet}
-          {#snippet state()}<StatusMark {kind} label={words} />{/snippet}
-        </Line>
-      </li>
-    {/each}
-  </ul>
+  {#if items.length}<ul>
+      {#each items as item (item.key)}
+        <li>
+          <Line
+            title={item.title}
+            detail={item.detail}
+            wrap={kind === "attention"}
+            onopen={() => open(item)}
+            actions={actions(item)}
+            purpose="now-item"
+          >
+            {#snippet lead()}
+              {#if item.source}<IdentityMark name={item.source} /><span class="sr-only">{item.source}:</span>
+              {:else}<span class="plain"></span>{/if}
+            {/snippet}
+            {#snippet state()}<StatusMark {kind} label={words} />{/snippet}
+          </Line>
+        </li>
+      {/each}
+    </ul>{/if}
 {/snippet}
 
-{#if waiting.length}
+{#if waiting.length || failed.length}
   <p class="label">Waiting for you</p>
   {@render rows(waiting, "attention", "Needs you", (item) => [
     { label: "Answer", name: `Answer ${item.title}`, primary: true, onselect: () => open(item) },
   ])}
-{/if}
-{#if failed.length}
-  <p class="label">Didn’t work</p>
   {@render rows(failed, "error", "Didn’t work", (item) =>
     item.again ? [{ label: "Run again", name: `Run ${item.title} again`, primary: true, onselect: () => again(item) }] : [],
   )}

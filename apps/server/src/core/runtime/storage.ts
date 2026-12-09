@@ -58,14 +58,14 @@ export interface SessionMetadata {
   collect?: true;
   /** Its parent keeps it when it has answered, to tell it more later; without it, it is put away once it is done. */
   keep?: true;
+  /** The agent (an app's id) whose session started it as a conversation of the person's own: it is theirs, and only says where it came from. */
+  from?: string;
   /** The schedule or app routine this session is one run of, and when that run was due. */
   schedule?: { id: string; due: string };
   /** An extension keeps it loaded while no one watches (`pispark:hold`), and why. */
   held?: { extension: string; reason: string };
   /** Its app agent's own session: the app itself, the one its icon opens. An app has one. */
   app?: true;
-  /** For an app's own session: the badge its home view last showed, so the app's icon shows it while the app is not loaded. */
-  badge?: string;
 }
 
 /** A person looked at the session at `at`: it is read, and its notes are no longer new. */
@@ -145,6 +145,7 @@ export class SessionStorage {
         (value.raise !== undefined && typeof value.raise !== "string") ||
         (value.collect !== undefined && value.collect !== true) ||
         (value.keep !== undefined && value.keep !== true) ||
+        (value.from !== undefined && !validAgentId(value.from)) ||
         (value.ask !== undefined && (!value.ask || !Number.isSafeInteger(value.ask.from) || value.ask.from < 0)) ||
         (value.schedule !== undefined &&
           (!value.schedule ||
@@ -160,13 +161,14 @@ export class SessionStorage {
             value.held.reason.length > 200))
       )
         throw new Error();
-      // What older versions kept: Agent Builder's hidden sessions (`edits`, `context`), and how a child reported (`report`).
+      // What older versions kept: Agent Builder's hidden sessions (`edits`, `context`), how a child reported (`report`), and an app's own badge (`badge`).
       const {
         edits: _edits,
         context: _context,
         report: _report,
+        badge: _badge,
         ...kept
-      } = value as SessionMetadata & { edits?: unknown; context?: unknown; report?: unknown };
+      } = value as SessionMetadata & { edits?: unknown; context?: unknown; report?: unknown; badge?: unknown };
       return { ...kept, id };
     } catch (error) {
       if (error instanceof RuntimeError) throw error;

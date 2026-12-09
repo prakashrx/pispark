@@ -24,6 +24,7 @@
   import StatusMark from "../../lib/ui/StatusMark.svelte";
   import { describeSchedule } from "../../../../server/src/contract/cron";
   import type { Routine } from "../../../../server/src/contract/schedule-protocol";
+  import { href } from "../../routes";
   import { layout } from "../../shell/layout.svelte";
   import ScheduleDialog from "../schedules/ScheduleDialog.svelte";
   import type { ScheduleSummary } from "../../../../server/src/contract/schedule-protocol";
@@ -37,6 +38,9 @@
   const info = $derived(session.info);
   const model = $derived(modelName(client.providers.catalog.providers, session.doc?.model));
   const parent = $derived(info?.parent ? client.sessions.find((each) => each.id === info.parent) : undefined);
+  // The app that started it as a conversation of the person's own.
+  const starter = $derived(info?.from);
+  const starterIsApp = $derived(!!starter && client.agents.items.some((each) => each.id === starter.id && each.home));
   // How many things it started are still open: beside the heading, and whether the list is worth unfolding.
   const openCount = $derived(info ? startedBy(info, sourcesOf(client), Date.now()).filter((work) => work.open).length : 0);
   const forks = $derived(info ? client.sessions.filter((each) => each.parent === info.id && each.forkOf) : []);
@@ -160,6 +164,11 @@
         {#if parent}<div>
             <dt>{info?.forkOf ? "Forked from" : "Started by"}</dt>
             <dd><button type="button" class="link" onclick={() => client.open(parent.id)}>{sessionName(parent)}</button></dd>
+          </div>{:else if starter}<div>
+            <dt>Started from</dt>
+            <dd>
+              {#if starterIsApp}<a class="link" href={href({ name: "app", id: starter.id })}>{starter.name}</a>{:else}{starter.name}{/if}
+            </dd>
           </div>{/if}
       </dl>
       {#if doc?.pending?.model || doc?.pending?.thinking}<p class="note" role="status">Applies when this reply finishes.</p>{/if}

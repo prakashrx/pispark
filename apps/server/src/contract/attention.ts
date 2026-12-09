@@ -46,12 +46,23 @@ export function sessionName(session?: SessionInfo): string {
   if (session.hasHistory === false) return "New session";
   return "Untitled session";
 }
-/** Where a session is opened, as the web's address: an app's own session is the app. */
-export const sessionHref = (session: Pick<SessionInfo, "id" | "app" | "agent">): string =>
-  session.app && session.agent ? `#/app/${encodeURIComponent(session.agent.id)}` : `#/s/${encodeURIComponent(session.id)}`;
-/** Whose a session is, when that says something: its app, or its agent when that isn't Default. */
+/**
+ * Where something about a session opens, as the web's address: the app it belongs to (its own
+ * session, a session it started, a run of its routine), otherwise the session. `under` is the
+ * listed session it belongs under, itself when it is listed.
+ */
+export function sessionHref(
+  session: Pick<SessionInfo, "id" | "agent" | "from">,
+  under: Pick<SessionInfo, "app" | "agent" | "from"> = session,
+): string {
+  // A conversation an app started for the person is theirs: it opens as itself.
+  const apps = (each: Pick<SessionInfo, "app" | "agent" | "from">) => !!each.app || (!!each.agent.home && !each.from);
+  const app = apps(under) ? under.agent : apps(session) ? session.agent : undefined;
+  return app ? `#/app/${encodeURIComponent(app.id)}` : `#/s/${encodeURIComponent(session.id)}`;
+}
+/** Whose a session is, when that says something: its app, its agent when that isn't Default, or the app that started it for the person. */
 export const sourceOf = (session: SessionInfo): string | undefined =>
-  session.agent.home || session.agent.id !== DEFAULT_AGENT ? session.agent.name : undefined;
+  session.agent.home || session.agent.id !== DEFAULT_AGENT ? session.agent.name : session.from?.name;
 
 export type AttentionKind = "waiting" | "failed" | "away";
 export interface AttentionItem {
@@ -99,10 +110,11 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
     return {
       key: session.id,
       kind,
-      title: sessionName(shown),
+      // An app goes by its name, whatever its own session was titled.
+      title: shown.app ? shown.agent.name : sessionName(shown),
       detail,
       ...(source ? { source } : {}),
-      href: sessionHref(session),
+      href: sessionHref(session, shown),
       sessions: [...new Set([session.id, shown.id])],
       state: sessionState(session),
     };
@@ -129,7 +141,7 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
         title: owner ? sessionName(owner) : `Archived · ${schedule.session.title ?? "a session"}`,
         detail: `${describeSchedule(schedule)} · failed ${when(last.at)}`,
         ...(source ? { source } : {}),
-        ...(owner ? { href: sessionHref(owner) } : {}),
+        ...(owner ? { href: sessionHref(owner, top(owner)) } : {}),
         sessions: owner ? [owner.id] : [],
       },
     ];

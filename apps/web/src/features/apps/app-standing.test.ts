@@ -15,14 +15,14 @@ const session = (id: string, extra: Partial<SessionInfo> = {}): SessionInfo => (
 });
 const own = (extra: Partial<SessionInfo> = {}) => session("own", { app: true, ...extra });
 
-test("an app that was never opened has nothing to say, and one at rest says what it last noted and its badge", () => {
+test("an app that was never opened has nothing to say, and one at rest says what it last noted and how many notes are new", () => {
   expect(appStanding("feed", [])).toEqual({ own: undefined, work: [], state: "", line: "" });
   const standing = appStanding("feed", [
-    own({ note: "10 new stories · 7:02", badge: "10" }),
+    own({ note: "10 new stories · 7:02", notes: 3 }),
     session("other", { agent: { ...feed, id: "desk" } }),
   ]);
   expect(standing.own?.id).toBe("own");
-  expect(standing).toMatchObject({ state: "", line: "10 new stories · 7:02", badge: "10", work: [] });
+  expect(standing).toMatchObject({ state: "", line: "10 new stories · 7:02", badge: "3", work: [] });
 });
 
 test("an app needs you when it asks or raised something, and says what; that comes before its note", () => {

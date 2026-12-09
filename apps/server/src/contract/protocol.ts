@@ -70,6 +70,8 @@ export interface SessionInfo {
   note?: string;
   /** How many notes it left since a person last looked at it. */
   notes?: number;
+  /** The agent (an app) whose session started this one as a conversation of the person's own: only where it came from. */
+  from?: { id: string; name: string };
   /** The schedule or app routine this session is one run of. */
   schedule?: { id: string; due: string };
   /** Kept loaded while no one watches, by one of its extensions, and why (see `HoldRequest`). */
@@ -91,11 +93,6 @@ export interface SessionInfo {
    * as a session. An app has one (see the `app` command).
    */
   app?: true;
-  /**
-   * For an app's own session: the badge its home view last showed (a count, or one to eight
-   * characters), remembered while the app is not loaded.
-   */
-  badge?: string;
 }
 export type ReadOnlyReason = "model" | "agent" | "folder";
 /**

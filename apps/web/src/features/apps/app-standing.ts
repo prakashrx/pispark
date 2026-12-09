@@ -17,7 +17,7 @@ export interface AppStanding {
   state: SessionState;
   /** One line: why it needs you or what it is doing, before what the app last noted. */
   line: string;
-  /** The app's own badge: what its home view last showed. */
+  /** The count on its icon: the notes the app left since you last looked at it. */
   badge?: string;
 }
 
@@ -47,7 +47,7 @@ export function appStanding(agent: string, sessions: SessionInfo[]): AppStanding
       : "",
     ...workStates,
   ]);
-  return { own, work, state, line: lineOf(state, own, work), ...(own?.badge ? { badge: own.badge } : {}) };
+  return { own, work, state, line: lineOf(state, own, work), ...(own?.notes ? { badge: own.notes > 99 ? "99+" : String(own.notes) } : {}) };
 }
 
 function lineOf(state: SessionState, own: SessionInfo | undefined, work: SessionInfo[]): string {
