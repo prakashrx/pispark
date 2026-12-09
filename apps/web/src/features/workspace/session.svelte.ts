@@ -43,6 +43,8 @@ export interface SessionHost {
   roomForDraft(): boolean;
   /** Something to say that is not about this session alone. */
   notice(message: string): void;
+  /** The connection was lost: said until the workspace is connected again. */
+  lost(message: string): void;
   /** The key of the view of a session that the address says shows; none for its conversation alone. */
   shownView(sessionId: string): string | undefined;
   /** Goes to a view of a session, or back to its conversation alone (no key). */
@@ -257,7 +259,7 @@ export class Session {
       if (this.followed) await this.follow();
     } catch {
       this.connection = "Disconnected";
-      this.host.notice("Reconnect failed. No prompt was resent.");
+      this.host.lost("Reconnect failed. No prompt was resent.");
     }
   }
   /**
