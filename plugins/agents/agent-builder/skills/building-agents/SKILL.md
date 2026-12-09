@@ -90,6 +90,16 @@ An agent improves fastest from what went wrong on real requests. Ask what happen
 - Inheriting a whole agent to reuse one skill. Reference the shared skill instead, or copy it locally.
 - Building an extension when a skill with instructions for the built-in tools would do.
 
+## Its icon
+
+Give every agent you make an icon: it marks the agent's sessions in the list, in Now and on the person's phone. Make it with the agent, and change it when the person asks.
+
+- **One file, beside `agent.json`:** `icon.svg` (a square `viewBox`, such as `0 0 512 512`), or `icon.png` at 512 × 512. At most 256 KB. PiSpark finds it by its name; nothing else to set.
+- **Square art, background to the edge.** PiSpark rounds the corners, as a phone does: never draw your own rounded tile or a border.
+- **One bold symbol in the middle 70%,** no words, no thin lines: it must read at 20 px, where it marks a session in a list.
+- **Its colours are the agent's own.** A gradient or one strong colour behind a white or dark symbol.
+- **Check it** before you say it's done: the file exists at that path, it is square, and it is under the size.
+
 ## How PiSpark stores an agent
 
 Read [references/agent-format.md](references/agent-format.md) before editing `agent.json` or adding files: the folder layout, `resources` references, switches, layering, and how changes reach open sessions.

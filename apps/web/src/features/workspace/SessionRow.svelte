@@ -11,7 +11,7 @@
   import { sourcesOf, startedBy, summary } from "../started/work";
   import { runFailed } from "../schedules/schedule-presentation";
   import { describeSchedule } from "../../../../server/src/contract/cron";
-  import { DEFAULT_AGENT } from "../../../../server/src/contract/agent-protocol";
+  import { agentIcon, DEFAULT_AGENT } from "../../../../server/src/contract/agent-protocol";
   import type { SessionInfo } from "../../../../server/src/contract/protocol";
   import { href } from "../../routes";
   /**
@@ -58,9 +58,8 @@
   );
   // A session of an app's agent is listed in the app's App info, where its mark would only repeat it.
   // A conversation an app started for the person carries the app's mark: it says where it came from.
-  const agent = $derived(
-    session.agent && session.agent.id !== DEFAULT_AGENT && !session.agent.home ? session.agent.name : session.from?.name,
-  );
+  const marked = $derived(session.agent && session.agent.id !== DEFAULT_AGENT && !session.agent.home ? session.agent : session.from);
+  const agent = $derived(marked?.name);
   let row = $state<HTMLElement>();
   /** The row's actions, opened by a long press or a right-click. */
   let actions = $state(false);
@@ -128,7 +127,9 @@
         }
       }}
     >
-      {#if agent}<span class="inline-flex" title={agent}><IdentityMark name={agent} /><span class="sr-only">{agent}:</span></span>{/if}
+      {#if agent}<span class="inline-flex" title={agent}>
+          <IdentityMark name={agent} src={marked && agentIcon(marked)} fill /><span class="sr-only">{agent}:</span>
+        </span>{/if}
       <span class="min-w-0 flex-1">
         <span class="block truncate" class:text-muted-foreground={muted} class:unread={session.unread}>{name}</span>
         {#if session.note && session.notes}<span class="note">

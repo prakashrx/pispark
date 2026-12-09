@@ -555,6 +555,7 @@ export class SessionRuntime {
       name: known?.name ?? metadata.agent,
       layered,
       ...(known?.home ? { home: known.home } : {}),
+      ...(known?.icon ? { icon: known.icon } : {}),
     };
     const lastActivity = this.storage.lastActivity(metadata);
     const processes = this.processes?.runningIn(metadata.id);
@@ -584,7 +585,7 @@ export class SessionRuntime {
       // What a session the person started left them: its last note, and how many since they looked.
       ...(!metadata.parent && metadata.note ? { note: metadata.note, ...(metadata.notes ? { notes: metadata.notes } : {}) } : {}),
       ...(metadata.schedule ? { schedule: { ...metadata.schedule } } : {}),
-      ...(metadata.from ? { from: { id: metadata.from, name: this.agentsKnown().get(metadata.from)?.name ?? metadata.from } } : {}),
+      ...(metadata.from ? { from: this.starter(metadata.from) } : {}),
       ...(metadata.held ? { held: { ...metadata.held } } : {}),
       ...(processes ? { processes } : {}),
       ...(session?.readOnly ? { readOnly: session.readOnly } : {}),
@@ -620,6 +621,11 @@ export class SessionRuntime {
     return [...this.agentsKnown().values()];
   }
   /** Every agent as the list has it, by id; read once, and again after an agent change. */
+  /** The agent that started a conversation of the person's own: its name and icon, as its sessions show them. */
+  private starter(id: string): { id: string; name: string; icon?: string } {
+    const known = this.agentsKnown().get(id);
+    return { id, name: known?.name ?? id, ...(known?.icon ? { icon: known.icon } : {}) };
+  }
   private agentsKnown(): Map<string, AgentSummary> {
     return (this.known ??= new Map(listAgents(this.agents).map((agent) => [agent.id, agent])));
   }

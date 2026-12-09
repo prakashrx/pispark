@@ -4,6 +4,7 @@
    * then one tab per kind of resource, each shaped by how Pi uses that kind, and the agent's
    * settings last. Changes to text wait for the save bar; switches and settings save at once.
    */
+  import { agentIcon } from "../../../../server/src/contract/agent-protocol";
   import { tick } from "svelte";
   import { href } from "../../routes";
   import Icon from "../../lib/ui/Icon.svelte";
@@ -133,7 +134,7 @@
 
 <div class="page" bind:clientWidth={width}>
   <header class="profile">
-    <IdentityMark {name} size="lg" />
+    <IdentityMark {name} size="lg" src={summary && agentIcon(summary)} fill />
     <div class="who">
       {#if editingName}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

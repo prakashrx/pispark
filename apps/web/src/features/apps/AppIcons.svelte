@@ -11,6 +11,7 @@
    * The row ends with "New app" where apps can be built: pressed, it becomes one field, in place,
    * and the name opens the conversation the app is built in.
    */
+  import { agentIcon } from "../../../../server/src/contract/agent-protocol";
   import { go, href } from "../../routes";
   import Icon from "../../lib/ui/Icon.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
@@ -111,7 +112,7 @@
             onkeydown={keydown}
           >
             <span class="mark">
-              <IdentityMark name={agent.name} size="lg" />
+              <IdentityMark name={agent.name} size="lg" src={agentIcon(agent)} fill />
               <!-- The corner says one thing: that it needs you or failed, before its own badge, before that it works. -->
               {#if state === "needs-you" || state === "failed" || state === "interrupted"}
                 <span class="corner"><SessionMark {state} /></span>

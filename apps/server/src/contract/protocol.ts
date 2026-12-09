@@ -71,7 +71,7 @@ export interface SessionInfo {
   /** How many notes it left since a person last looked at it. */
   notes?: number;
   /** The agent (an app) whose session started this one as a conversation of the person's own: only where it came from. */
-  from?: { id: string; name: string };
+  from?: { id: string; name: string; icon?: string };
   /** The schedule or app routine this session is one run of. */
   schedule?: { id: string; due: string };
   /** Kept loaded while no one watches, by one of its extensions, and why (see `HoldRequest`). */

@@ -116,7 +116,7 @@ export interface SessionSummary {
   /** Its app agent's own session: the app itself. */
   app?: true;
   /** The agent whose session started it as a conversation of the person's own. */
-  from?: { id: string; name: string };
+  from?: { id: string; name: string; icon?: string };
 }
 export interface RunResult {
   outcome: "completed" | "cancelled" | "failed";
