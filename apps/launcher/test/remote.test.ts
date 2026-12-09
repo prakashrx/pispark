@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { RemoteAction, RemoteStatus } from "../../server/src/contract/remote-protocol.ts";
+import { encode } from "uqr";
 import { pair, qr, remote, setUp, type Io } from "../src/remote.ts";
 
 /** A stand-in for the server's `/api/remote`: answers from `state`, and records the actions it got. */
@@ -216,8 +217,21 @@ test("without a terminal, a code that runs out says how to get a new one", async
   await f.close();
 });
 
-test("the QR code is drawn in half blocks, one quiet border", () => {
-  const drawn = qr("https://box.tail1234.ts.net/pair#482913").split("\n");
-  assert(drawn.length > 10 && drawn.length < 30);
-  assert(drawn.every((line) => line.startsWith("  ")));
+test("the QR code reads the right way round on any terminal: dark modules dark, a full quiet border", () => {
+  const url = "https://box.tail1234.ts.net/pair#482913";
+  const lines = qr(url).split("\n");
+  // Its own colours: white glyphs on black, whatever the terminal's.
+  assert(lines.every((line) => line.startsWith("  \x1b[38;5;231;48;5;16m") && line.endsWith("\x1b[0m")));
+  // Back to modules: a lit half is a light module.
+  const rows = lines.flatMap((line) => {
+    const cells = [...line.replace(/\x1b\[[\d;]*m/g, "").slice(2)];
+    return [cells.map((c) => c === "█" || c === "▀"), cells.map((c) => c === "█" || c === "▄")];
+  });
+  const { data } = encode(url, { border: 0 });
+  const size = data.length;
+  for (let y = -4; y < size + 4; y++)
+    for (let x = -4; x < size + 4; x++) {
+      const dark = data[y]?.[x] ?? false;
+      assert.equal(rows[y + 4]?.[x + 4], !dark, `module ${x},${y}`);
+    }
 });
