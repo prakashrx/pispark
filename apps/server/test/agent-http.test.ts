@@ -123,6 +123,9 @@ test("agent HTTP: an agent's icon is its icon.svg or icon.png, versioned, served
   assert.notEqual((await fetch(`${f.base}/api/agents/..%2Fx/icon`)).status, 200);
   // A bundled agent ships one.
   assert.ok((await summary("app-builder")).icon);
+  // Default falls back to the app's mark until its own folder has one.
+  assert.ok((await summary("default")).icon);
+  assert.equal((await fetch(`${f.base}/api/agents/default/icon`)).headers.get("content-type")?.split(";")[0], "image/svg+xml");
 });
 
 test("agent HTTP: item files, session layers and delete rules", async (t) => {

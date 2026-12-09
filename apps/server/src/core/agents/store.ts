@@ -199,19 +199,24 @@ export class AgentStore {
     return join(this.sessionsDir, target.session, "agent");
   }
   /**
-   * An agent's icon: `icon.svg`, else `icon.png`, beside its agent.json, at most 256 KB. `version`
-   * changes whenever the file does, so a client can keep it until then.
+   * An agent's icon: `icon.svg`, else `icon.png`, beside its agent.json, at most 256 KB. Default
+   * falls back to the app's own mark in `plugins/agents/default/`. `version` changes whenever the
+   * file does, so a client can keep it until then.
    */
   icon(id: string): { file: string; type: string; version: string } | undefined {
     if (!validAgentId(id)) return undefined;
-    for (const [name, type] of ICON_FILES) {
-      const file = join(this.dir({ agent: id }), name);
-      try {
-        const stat = statSync(file);
-        if (stat.isFile() && stat.size > 0 && stat.size <= ICON_MAX)
-          return { file, type, version: `${stat.size.toString(36)}${Math.round(stat.mtimeMs).toString(36)}` };
-      } catch {
-        /* Not this one. */
+    const dirs = [this.dir({ agent: id })];
+    if (id === DEFAULT_AGENT) dirs.push(join(this.bundledDir, "agents", DEFAULT_AGENT));
+    for (const dir of dirs) {
+      for (const [name, type] of ICON_FILES) {
+        const file = join(dir, name);
+        try {
+          const stat = statSync(file);
+          if (stat.isFile() && stat.size > 0 && stat.size <= ICON_MAX)
+            return { file, type, version: `${stat.size.toString(36)}${Math.round(stat.mtimeMs).toString(36)}` };
+        } catch {
+          /* Not this one. */
+        }
       }
     }
     return undefined;
