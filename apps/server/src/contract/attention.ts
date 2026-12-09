@@ -67,7 +67,7 @@ export const sourceOf = (session: SessionInfo): string | undefined =>
 export const sourceIconOf = (session: SessionInfo): string | undefined =>
   session.agent.home || session.agent.id !== DEFAULT_AGENT ? agentIcon(session.agent) : session.from && agentIcon(session.from);
 
-export type AttentionKind = "waiting" | "failed" | "away";
+export type AttentionKind = "waiting" | "failed" | "away" | "working";
 export interface AttentionItem {
   /** A session's id, or `schedule:<id>` / `routine:<agent>:<id>` for a run that didn't work. */
   key: string;
@@ -84,11 +84,15 @@ export interface AttentionItem {
   sessions: string[];
   /** How the session it is about stands now ("" at rest): one still at work isn't finished yet. */
   state?: SessionState;
+  /** When it happened: the session's last activity, or when the run failed. */
+  at?: string;
 }
 export interface Attention {
   waiting: AttentionItem[];
   failed: AttentionItem[];
   away: AttentionItem[];
+  /** What is at work now: each session the person started (or an app) that works, newest first. */
+  working: AttentionItem[];
   /** A session is at work. */
   live: boolean;
 }
@@ -124,6 +128,7 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
       href: sessionHref(session, shown),
       sessions: [...new Set([session.id, shown.id])],
       state: sessionState(session),
+      at: session.lastActivity,
     };
   };
   const when = (iso: string) => shortDate(new Date(iso), new Date(now));
@@ -150,6 +155,7 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
         ...(source ? { source } : {}),
         ...(owner ? { href: sessionHref(owner, top(owner)) } : {}),
         sessions: owner ? [owner.id] : [],
+        at: last.at,
       },
     ];
   });
@@ -166,6 +172,7 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
         source: routine.agent.name,
         href: sessionHref(ran),
         sessions: [ran.id],
+        at: last.due,
       },
     ];
   });
@@ -187,6 +194,19 @@ export function attentionOf(from: AttentionSources, now: number): Attention {
     });
 
   // A session at work, not a server left running or an app that stays awake: those would never rest.
-  const live = from.sessions.some((session) => ["working", "opening", "stopping"].includes(sessionState(session)));
-  return { waiting, failed, away, live };
+  const busy = from.sessions.filter((session) => ["working", "opening", "stopping"].includes(sessionState(session)));
+  const live = busy.length > 0;
+  // What works goes by the listed session it belongs under, once: an app working in a helper is the app at work.
+  const working = [...new Map(busy.map((session) => [top(session).id, session])).values()]
+    .sort((a, b) => b.lastActivity.localeCompare(a.lastActivity))
+    .map((session) => {
+      const shown = top(session);
+      return item(
+        "working",
+        session,
+        shown === session ? STATE_WORDS[sessionState(session) as Exclude<SessionState, "">] : sessionName(session),
+        shown,
+      );
+    });
+  return { waiting, failed, away, working, live };
 }
