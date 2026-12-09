@@ -505,6 +505,8 @@ export type RuntimeErrorCode =
   | "execution"
   | "timeout"
   | "closed"
+  /** Something PiSpark reads from the web (the MCP Registry) can't be reached. */
+  | "unavailable"
   /** The session is open for reading only (`SessionInfo.readOnly`). */
   | "read-only";
 export interface Receipt {

@@ -10,14 +10,22 @@
 
 <script lang="ts">
   /**
-   * Who or what something is: its initial on a tile in its own hue, so colour means "which
-   * one", never state. Decorative; the name beside it carries the meaning.
+   * Who or what something is: its own picture when it has one (`src`), else its initial on a tile
+   * in its own hue, so colour means "which one", never state. A picture that doesn't load falls
+   * back to the initial. Decorative; the name beside it carries the meaning.
    */
-  let { name, size = "sm" }: { name: string; size?: "sm" | "md" | "lg" } = $props();
+  let { name, size = "sm", src }: { name: string; size?: "sm" | "md" | "lg"; src?: string } = $props();
   const initial = $derived([...name.trim()][0]?.toUpperCase() ?? "");
+  let failed = $state<string>();
 </script>
 
-<span class="identity hue-tint" data-size={size} style:--h={nameHue(name)} aria-hidden="true">{initial}</span>
+{#if src && failed !== src}
+  <span class="identity picture" data-size={size} aria-hidden="true">
+    <img {src} alt="" loading="lazy" decoding="async" onerror={() => (failed = src)} />
+  </span>
+{:else}
+  <span class="identity hue-tint" data-size={size} style:--h={nameHue(name)} aria-hidden="true">{initial}</span>
+{/if}
 
 <style>
   .identity {
@@ -41,5 +49,15 @@
     height: 2.75rem;
     border-radius: var(--radius-md);
     font-size: var(--text-xl);
+  }
+  .picture {
+    background: var(--surface-raised);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 80%, transparent);
+    overflow: hidden;
+  }
+  .picture img {
+    width: 62%;
+    height: 62%;
+    object-fit: contain;
   }
 </style>

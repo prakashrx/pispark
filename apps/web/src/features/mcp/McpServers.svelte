@@ -1,24 +1,35 @@
 <script lang="ts">
   /**
-   * Settings › Extensions & MCP, the MCP part: servers set up once, for every agent. One quiet line
-   * each, with what the last check found in words and a switch to use it. Opening a line shows its
-   * address, the tools, and Sign in / Check again / Remove. Paste an
-   * address or another app's JSON to add one; a server that needs a sign-in opens on it.
+   * The MCP servers in Settings › Extensions & MCP, set up once for every agent: one line each in
+   * the page's list, with its icon, what the last check found in words and a switch to use it.
+   * Opening a line shows its address, the tools, and Sign in / Check again / Remove. The page adds
+   * servers (a pasted address or JSON, or one from the registry) through `add` and `added`; a
+   * server that needs a sign-in opens on it.
    */
   import { onDestroy, onMount } from "svelte";
   import Icon from "../../lib/ui/Icon.svelte";
+  import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Toggle from "../../lib/ui/Toggle.svelte";
   import type { McpServerInfo } from "../../../../server/src/contract/mcp-protocol";
   import { AuthClient } from "../settings/provider-client.svelte";
   import SignIn from "../sign-in/SignIn.svelte";
-  import { mcpRequest, stateWords } from "./mcp-client";
+  import { mcpRequest, serverIcon, serverMatches, stateWords } from "./mcp-client";
 
-  let servers = $state<McpServerInfo[]>();
+  let {
+    query = "",
+    servers = $bindable(),
+    error = $bindable(""),
+  }: {
+    /** Only servers whose name or address holds these words. */
+    query?: string;
+    /** The servers in Settings, once read. */
+    servers?: McpServerInfo[];
+    error?: string;
+  } = $props();
   let open = $state<string>();
   let busy = $state(false);
-  let error = $state("");
-  let paste = $state("");
   let removing = $state<string>();
+  let fresh = $state<string>();
   let signing = $state<{ name: string; flow: AuthClient }>();
 
   async function run(operation: string, input: object = {}) {
@@ -52,18 +63,24 @@
   });
   onDestroy(() => signing?.flow.dispose());
 
-  async function add(event: SubmitEvent) {
-    event.preventDefault();
-    const source = paste.trim();
-    if (!source) return;
+  /** Adds what was pasted: an address or another app's JSON. False when it couldn't be added. */
+  export async function add(source: string): Promise<boolean> {
     const before = new Set(servers?.map((s) => s.name));
-    if (!(await run("add", { source }))) return;
-    paste = "";
-    const fresh = servers?.find((s) => !before.has(s.name));
-    if (!fresh) return;
-    open = fresh.name;
-    servers = (await mcpRequest("check", { name: fresh.name })).servers;
-    if (servers.find((s) => s.name === fresh.name)?.state.kind === "sign-in") signIn(fresh.name);
+    if (!(await run("add", { source }))) return false;
+    const name = servers?.find((s) => !before.has(s.name))?.name;
+    if (name) await added(name, servers!);
+    return true;
+  }
+  /** A server was added as `name`: show it opened and checked, and sign in when it needs that. */
+  export async function added(name: string, next: McpServerInfo[]) {
+    servers = next;
+    open = fresh = name;
+    try {
+      servers = (await mcpRequest("check", { name })).servers;
+    } catch {
+      return;
+    }
+    if (servers.find((s) => s.name === name)?.state.kind === "sign-in") signIn(name);
   }
   function signIn(name: string) {
     signing?.flow.dispose();
@@ -81,206 +98,99 @@
     signing = undefined;
   }
   const tone = (s: McpServerInfo) => (s.state.kind === "ready" ? "ok" : s.state.kind === "unchecked" ? "quiet" : "attention");
+  const words = $derived(query.trim().toLowerCase());
+  const shown = $derived((servers ?? []).filter((s) => serverMatches(s, words)));
 </script>
 
-<section aria-labelledby="mcp-title">
-  <div class="head">
-    <h2 id="mcp-title">MCP servers</h2>
-    <span class="note">Every agent uses a server that's on; an agent can turn one off for itself</span>
-  </div>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <form class="paste" onsubmit={add}>
-    <Icon name="plus" class="h-4 w-4 plus" />
-    <input
-      class="paste-field ui-input"
-      data-appearance="bare"
-      aria-label="Add a server: paste its address or JSON"
-      placeholder="Paste a server's address or JSON to add it"
-      autocomplete="off"
-      spellcheck="false"
-      disabled={busy}
-      bind:value={paste}
-    />
-  </form>
-  {#if !servers}
-    <p class="empty">{error ? "" : "Loading…"}</p>
-  {:else if !servers.length}
-    <p class="empty">No servers yet. Paste one's address above, like https://mcp.context7.com/mcp.</p>
-  {:else}
-    <ul class="rows">
-      {#each servers as s (s.name)}
-        <li class="row">
-          <div class="line">
-            <button
-              type="button"
-              class="open"
-              aria-expanded={open === s.name}
-              onclick={() => (open = open === s.name ? undefined : s.name)}
-            >
-              <span class="text">
-                <span class="name">{s.name}</span>
-                <span class="state" data-tone={tone(s)}><span class="dot" aria-hidden="true"></span>{stateWords(s)}</span>
-              </span>
-              <Icon name="chevronDown" class={`h-4 w-4 chevron${open === s.name ? " turned" : ""}`} />
-            </button>
-            <Toggle
-              label={`Use ${s.name} for every agent`}
-              checked={s.on}
-              disabled={busy}
-              onchange={() => void run("use", { name: s.name, on: !s.on })}
-            />
-          </div>
-          {#if open === s.name}
-            <div class="detail">
-              {#if signing?.name === s.name}
-                <SignIn
-                  id={`mcp:${s.name}`}
-                  service={s.name}
-                  ways={["browser"]}
-                  keyName=""
-                  flow={signing.flow}
-                  onkey={() => {}}
-                  onstart={() => {}}
-                  oncancel={stopSigning}
-                />
-                <button type="button" class="link center" onclick={stopSigning}>Not now</button>
-              {:else}
-                <p class="address mono">{s.url ?? s.command}</p>
-                {#if s.description}<p class="about">{s.description}</p>{/if}
-                {#if s.state.kind === "ready" && s.state.tools.length}
-                  <p class="tools"><span class="label">Tools</span> {s.state.tools.join(" · ")}</p>
-                {/if}
-                <div class="actions">
-                  {#if s.url}<button type="button" class="link" onclick={() => signIn(s.name)}>
-                      {s.state.kind === "sign-in" ? "Sign in" : "Sign in again"}
-                    </button>{/if}
-                  <button type="button" class="link" disabled={busy} onclick={() => void run("check", { name: s.name })}>
-                    Check again
-                  </button>
-                  {#if removing === s.name}
-                    <span class="confirm" role="alert">
-                      Remove {s.name} from every agent?
-                      <button
-                        type="button"
-                        class="link danger"
-                        onclick={() => void run("remove", { name: s.name }).then(() => (removing = undefined))}
-                      >
-                        Remove
-                      </button>
-                      <button type="button" class="link" onclick={() => (removing = undefined)}>Keep</button>
-                    </span>
-                  {:else}
-                    <button type="button" class="link danger" onclick={() => (removing = s.name)}>Remove</button>
-                  {/if}
-                </div>
-              {/if}
-            </div>
+{#each shown as s (s.name)}
+  <li class="row" class:fresh={fresh === s.name}>
+    <div class="line">
+      <button type="button" class="open" aria-expanded={open === s.name} onclick={() => (open = open === s.name ? undefined : s.name)}>
+        <span class="mark">
+          <IdentityMark name={s.name} size="md" src={serverIcon(s)} />
+          <span class="dot" data-tone={tone(s)} aria-hidden="true"></span>
+        </span>
+        <span class="text">
+          <span class="name">{s.name}<span class="kind">MCP</span></span>
+          <span class="state">{stateWords(s)}{s.description ? ` · ${s.description}` : ""}</span>
+        </span>
+        <Icon name="chevronDown" class={`h-4 w-4 chevron${open === s.name ? " turned" : ""}`} />
+      </button>
+      <Toggle
+        label={`Use ${s.name} for every agent`}
+        checked={s.on}
+        disabled={busy}
+        onchange={() => void run("use", { name: s.name, on: !s.on })}
+      />
+    </div>
+    {#if open === s.name}
+      <div class="detail">
+        {#if signing?.name === s.name}
+          <SignIn
+            id={`mcp:${s.name}`}
+            service={s.name}
+            ways={["browser"]}
+            keyName=""
+            flow={signing.flow}
+            onkey={() => {}}
+            onstart={() => {}}
+            oncancel={stopSigning}
+          />
+          <button type="button" class="link center" onclick={stopSigning}>Not now</button>
+        {:else}
+          <p class="address mono">{s.url ?? s.command}</p>
+          {#if s.state.kind === "ready" && s.state.tools.length}
+            <p class="tools"><span class="label">Tools</span> {s.state.tools.join(" · ")}</p>
           {/if}
-        </li>
-      {/each}
-    </ul>
-  {/if}
-</section>
+          <div class="actions">
+            {#if s.url}<button type="button" class="link" onclick={() => signIn(s.name)}>
+                {s.state.kind === "sign-in" ? "Sign in" : "Sign in again"}
+              </button>{/if}
+            <button type="button" class="link" disabled={busy} onclick={() => void run("check", { name: s.name })}> Check again </button>
+            {#if removing === s.name}
+              <span class="confirm" role="alert">
+                Remove {s.name} from every agent?
+                <button
+                  type="button"
+                  class="link danger"
+                  onclick={() => void run("remove", { name: s.name }).then(() => (removing = undefined))}
+                >
+                  Remove
+                </button>
+                <button type="button" class="link" onclick={() => (removing = undefined)}>Keep</button>
+              </span>
+            {:else}
+              <button type="button" class="link danger" onclick={() => (removing = s.name)}>Remove</button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </li>
+{/each}
 
 <style>
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding-bottom: 0.375rem;
-  }
-  h2 {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-  }
-  .note,
-  .empty {
-    font-size: var(--text-xs);
-    color: var(--subtle-foreground);
-  }
-  .empty {
-    padding: 0.75rem 0.125rem;
-  }
-  .error {
-    font-size: var(--text-sm);
-    color: var(--danger-foreground);
-  }
-  .paste {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-    color: var(--muted-foreground);
-  }
-  .paste-field {
-    flex: 1;
-    height: 2.75rem;
-    font-size: var(--text-sm);
-  }
-  .paste:focus-within {
-    color: var(--foreground);
-  }
-  .rows {
-    border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  }
-  .row {
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  }
-  .line {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .open {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    min-height: 3.25rem;
-    padding: 0.5rem 0.125rem;
-    text-align: left;
-  }
-  .text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .name {
-    font-size: var(--text-sm);
-    font-weight: 500;
-  }
-  .state {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    font-size: var(--text-xs);
-    color: var(--muted-foreground);
-    overflow-wrap: anywhere;
-  }
   .dot {
-    flex-shrink: 0;
-    width: 0.4375rem;
-    height: 0.4375rem;
+    position: absolute;
+    right: -0.1875rem;
+    bottom: -0.1875rem;
+    width: 0.625rem;
+    height: 0.625rem;
     border-radius: 50%;
+    border: 2px solid var(--background);
     background: var(--subtle-foreground);
   }
-  [data-tone="ok"] .dot {
+  .dot[data-tone="ok"] {
     background: var(--success);
   }
-  [data-tone="attention"] .dot {
+  .dot[data-tone="attention"] {
     background: var(--warning, #d97706);
   }
   .detail {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    padding: 0 0.125rem 1rem;
+    padding: 0.25rem 0.5rem 1rem 3.25rem;
   }
   .address {
     font-size: var(--text-xs);
@@ -289,9 +199,6 @@
   }
   .mono {
     font-family: var(--font-mono);
-  }
-  .about {
-    font-size: var(--text-sm);
   }
   .label {
     font-size: var(--text-xs);

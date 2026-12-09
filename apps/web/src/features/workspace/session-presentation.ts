@@ -36,6 +36,7 @@ const COMMAND_ERRORS: Record<RuntimeErrorCode, string> = {
   execution: "The run failed on the server.",
   timeout: "The server took too long to answer.",
   closed: "The server is shutting down.",
+  unavailable: "Something the server reads from the web can’t be reached right now.",
   "read-only": "This session can only be read: its model, agent or folder can’t be used.",
 };
 export const commandError = (code: string): string =>
