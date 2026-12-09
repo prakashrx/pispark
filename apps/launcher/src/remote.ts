@@ -289,11 +289,14 @@ export async function pair(address: string, command: string, io: Io = plain): Pr
   }
 }
 
-/** A QR code drawn with half blocks, light modules as glyphs: right way round on a dark terminal, the usual kind. */
+/**
+ * A QR code drawn with half blocks, light modules as glyphs in its own colours (white on black), so a
+ * camera reads it on any terminal. A terminal without colour shows its own: right on a dark one.
+ */
 export function qr(text: string): string {
-  return renderUnicodeCompact(text, { border: 2, invert: true })
+  return renderUnicodeCompact(text, { border: 4 })
     .split("\n")
-    .map((line) => `  ${line}`)
+    .map((line) => `  \x1b[38;5;231;48;5;16m${line}\x1b[0m`)
     .join("\n");
 }
 
