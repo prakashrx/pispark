@@ -95,27 +95,40 @@ export class Children implements Kind {
     } catch {
       /* Named from its first message instead. */
     }
-    const { agent, folder, model } = request;
+    const { agent, folder, model, standalone } = request;
     const slash = model?.indexOf("/") ?? -1;
     let doc: SessionDoc;
     try {
       doc = await this.sessions.create(
         {
-          ...(folder ? { folder: isAbsolute(folder) ? folder : join(parent.cwd, folder) } : {}),
+          // A conversation of the person's own has no parent to inherit a folder from: it starts where its starter works.
+          ...(folder ? { folder: isAbsolute(folder) ? folder : join(parent.cwd, folder) } : standalone ? { folder: parent.cwd } : {}),
           ...(typeof agent === "string" ? { agent } : agent ? { layer: agent } : {}),
           ...(model ? { model: { provider: model.slice(0, slash), id: model.slice(slash + 1) } } : {}),
         },
-        {
-          parent: parent.id,
-          ...(title ? { title } : {}),
-          ...(request.collect ? { collect: true as const } : {}),
-          ...(request.keep ? { keep: true as const } : {}),
-        },
+        standalone
+          ? { from: parent.agent, ...(title ? { title } : {}) }
+          : {
+              parent: parent.id,
+              ...(title ? { title } : {}),
+              ...(request.collect ? { collect: true as const } : {}),
+              ...(request.keep ? { keep: true as const } : {}),
+            },
       );
     } catch (error) {
       return notStarted(error, this.sessions.agents);
     }
     const session = this.sessions.get(doc.id);
+    if (standalone) {
+      // The person's own from its first message: nothing comes back to the session that started it.
+      void session.start(request.brief, this.from(parent)).completion.catch(() => {});
+      return {
+        ok: true,
+        text: `Started "${titleOf(session.metadata)}", a conversation of the person's own: it is listed with their sessions and does not answer here.`,
+        details: { id: doc.id },
+        data: { id: doc.id },
+      };
+    }
     this.down(
       session,
       parent,

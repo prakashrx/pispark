@@ -115,8 +115,8 @@ export interface SessionSummary {
   readOnly?: ReadOnlyReason;
   /** Its app agent's own session: the app itself. */
   app?: true;
-  /** An app's badge: what its home view last showed. */
-  badge?: string;
+  /** The agent whose session started it as a conversation of the person's own. */
+  from?: { id: string; name: string };
 }
 export interface RunResult {
   outcome: "completed" | "cancelled" | "failed";
@@ -680,10 +680,7 @@ export class Session {
     const views = (this.views = new ExtensionViews(
       extensionPaths.map((path) => dirname(path)),
       {
-        changed: () => {
-          this.keepBadge(setup.home);
-          this.changed();
-        },
+        changed: () => this.changed(),
         failed: (message) => ui.failed(message),
         callTimeoutMs: host.callTimeout,
         points: host.points,
@@ -1323,24 +1320,6 @@ export class Session {
     this.metadata = metadata;
     if (this.pi && !this.closed) this.pi.setSessionName(title);
     this.changed();
-  }
-  /**
-   * An app's badge is its home view's. It is kept with the session's record whenever it changes,
-   * so the app's icon shows it with nothing running. While the home view is not offered (the
-   * session is loading, or its extension took the view away) the last one stays.
-   */
-  private keepBadge(home?: string): void {
-    if (!this.metadata.app || !home) return;
-    const view = this.views?.view().find((each) => each.point === "session.view" && each.key === home);
-    if (!view || view.badge === this.metadata.badge) return;
-    const { badge: _badge, ...rest } = this.metadata;
-    const metadata: SessionMetadata = view.badge ? { ...rest, badge: view.badge } : rest;
-    try {
-      this.host.storage.write(metadata);
-      this.metadata = metadata;
-    } catch {
-      /* The badge is not worth failing an extension's update for: the next change tries again. */
-    }
   }
   /** From now on this session is its app: the one the app's icon opens. */
   becomeApp(): void {

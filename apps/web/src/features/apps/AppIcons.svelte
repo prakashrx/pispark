@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Apps on Home: an app is opened from here. One form at every size: the app's mark with its name
-   * under it, and on the mark's corner the app's badge or its state. On compact they sit four
+   * under it, and on the mark's corner its state or how many notes it left since you looked. On compact they sit four
    * across above the sessions; where there is room (`home`) they are a centred row above the
    * message box, with the app's line on hover or focus and a "more" button.
    *
@@ -122,7 +122,7 @@
               {/if}
             </span>
             <span class="name">
-              {agent.name}{#if badge}<span class="sr-only">(badge {badge})</span>{/if}
+              {agent.name}{#if badge}<span class="sr-only">({badge} new)</span>{/if}
             </span>
           </a>
           <!-- The app's line: shown on hover or focus where there is a pointer, always read out. -->

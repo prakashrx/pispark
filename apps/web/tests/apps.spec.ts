@@ -88,7 +88,7 @@ fresh("a question the app's own code asks is docked in its frame; Home says the 
   await expect(question).toBeVisible();
   await expect(today).toBeVisible();
 
-  // On Home, elsewhere, the icon says the app needs you and why, in a mark and in words. Its badge gives way to the mark.
+  // On Home, elsewhere, the icon says the app needs you and why, in a mark and in words. A view's own badge is not the icon's.
   const home = await page.context().newPage();
   await home.goto("/");
   await expect(icon(home)).toHaveAccessibleName(/Needs you/);
@@ -98,8 +98,8 @@ fresh("a question the app's own code asks is docked in its frame; Home says the 
   await question.getByRole("button", { name: "Yes" }).click();
   await expect(question).toHaveCount(0);
   await expect(today.getByText("Refreshed 1 time")).toBeVisible();
-  // Answered, the icon shows the app's own badge again, and its line is what the app last noted: on hover or focus.
-  await expect(icon(home)).toHaveAccessibleName("Feed app (badge 3)");
+  // Answered, its line is what the app last noted: on hover or focus. The app was on screen, so the note is not new.
+  await expect(icon(home)).toHaveAccessibleName("Feed app");
   await expect(icon(home)).toHaveAccessibleDescription("Refreshed 1 time");
   const line = home.getByRole("tooltip").filter({ hasText: "Refreshed 1 time" });
   await expect(line).toHaveCSS("opacity", "0");
@@ -113,10 +113,6 @@ fresh("a question the app's own code asks is docked in its frame; Home says the 
   await page.keyboard.press("Escape");
   await expect(question).toHaveCount(0);
   await expect(today.getByText("Refreshed 1 time")).toBeVisible();
-  // The badge is the app's home view's, and it is remembered: marked read, it counts down on Home too.
-  await today.getByRole("button", { name: "Mark one read" }).click();
-  await page.goto("/");
-  await expect(icon(page)).toHaveAccessibleName("Feed app (badge 2)");
 });
 
 fresh(

@@ -3,7 +3,6 @@
   import type { From, Turn } from "./session-turns";
   import type { Item } from "../../../../server/src/contract/protocol";
   import { useSession, useSessions } from "./session-client.svelte";
-  import { sessionName } from "./session-presentation";
   import { go } from "../../routes";
   import { namedFiles } from "./attachments.svelte";
   import SessionMarkdown from "./SessionMarkdown.svelte";
@@ -26,7 +25,7 @@
   // An app's own session goes by the app's name, and is opened as the app.
   const titleOf = (from: From) => {
     const row = sender(from);
-    return row?.app ? sessionName(row) : from.title;
+    return row?.app ? row.agent.name : from.title;
   };
   const openSender = (from: From) => {
     const row = sender(from);

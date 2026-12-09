@@ -584,12 +584,13 @@ export class SessionRuntime {
       // What a session the person started left them: its last note, and how many since they looked.
       ...(!metadata.parent && metadata.note ? { note: metadata.note, ...(metadata.notes ? { notes: metadata.notes } : {}) } : {}),
       ...(metadata.schedule ? { schedule: { ...metadata.schedule } } : {}),
+      ...(metadata.from ? { from: { id: metadata.from, name: this.agentsKnown().get(metadata.from)?.name ?? metadata.from } } : {}),
       ...(metadata.held ? { held: { ...metadata.held } } : {}),
       ...(processes ? { processes } : {}),
       ...(session?.readOnly ? { readOnly: session.readOnly } : {}),
       ...(!session && this.problems.has(metadata.id) ? { problem: this.problems.get(metadata.id)! } : {}),
       // Only while its agent is an app: an agent that stopped being one has ordinary sessions.
-      ...(metadata.app && known?.home ? { app: true as const, ...(metadata.badge ? { badge: metadata.badge } : {}) } : {}),
+      ...(metadata.app && known?.home ? { app: true as const } : {}),
     };
   }
   /**
@@ -1278,7 +1279,7 @@ export class SessionRuntime {
       const metadata = this.storage.read(each);
       if (metadata.queued !== undefined || this.live.has(each)) throw new RuntimeError("busy");
       // Put away, an app's own session is no longer the app: opening the app makes a new one.
-      const { held: _held, app: _app, badge: _badge, ...kept } = metadata;
+      const { held: _held, app: _app, ...kept } = metadata;
       this.storage.write({ ...kept, archived: true });
       this.processes.stopSession(each);
       // The ports it opened to the person's devices close with it.

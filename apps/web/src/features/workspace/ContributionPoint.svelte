@@ -4,7 +4,7 @@
   import AppPart from "../apps/AppPart.svelte";
   import ConversationPart from "./ConversationPart.svelte";
   import { contributionsFor, loadView } from "./extension-views";
-  import { useSession } from "./session-client.svelte";
+  import { useSession, useSessions } from "./session-client.svelte";
 
   /**
    * One of a session's contribution points: draws what extensions contributed here, in the order
@@ -23,6 +23,7 @@
    */
   let { point, data, only, bar }: { point: string; data?: unknown; only?: string; bar?: () => HTMLElement | undefined } = $props();
   const session = useSession();
+  const client = useSessions();
   const contributions = $derived(
     contributionsFor(session.doc?.extensions, point).filter((contribution) => only === undefined || contribution.key === only),
   );
@@ -37,9 +38,24 @@
     openSession,
     ...(bar ? { bar: intoBar } : {}),
   });
-  /** Goes to a session's own screen: this one's, or one it started. From an app, Back there returns to the app. */
-  function openSession(id: string = session.id) {
-    if (typeof id !== "string" || (id !== session.id && !session.open(id))) throw new Error("This session did not start that one.");
+  /**
+   * Goes to a session's own screen: this one's, one it started, or a conversation its agent started
+   * for the person. From an app, Back there returns to the app.
+   */
+  async function openSession(id: string = session.id) {
+    const agent = session.info?.agent.id;
+    const reachable = () => {
+      if (id === session.id || client.sessions.some((each) => each.id === id && !!agent && each.from?.id === agent)) return true;
+      try {
+        return !!session.open(id);
+      } catch {
+        return false;
+      }
+    };
+    if (typeof id !== "string") throw new Error("This session did not start that one.");
+    // One it just started reaches the list a moment after its id does.
+    for (let tries = 0; !reachable() && tries < 40; tries++) await new Promise((settle) => setTimeout(settle, 50));
+    if (!reachable()) throw new Error("This session did not start that one.");
     go({ name: "session", id });
   }
   /** Moves an element of the view into the bar, for as long as both are there. Without a bar it stays where it is. */

@@ -57,7 +57,10 @@
       ),
   );
   // A session of an app's agent is listed in the app's App info, where its mark would only repeat it.
-  const agent = $derived(session.agent && session.agent.id !== DEFAULT_AGENT && !session.agent.home ? session.agent.name : undefined);
+  // A conversation an app started for the person carries the app's mark: it says where it came from.
+  const agent = $derived(
+    session.agent && session.agent.id !== DEFAULT_AGENT && !session.agent.home ? session.agent.name : session.from?.name,
+  );
   let row = $state<HTMLElement>();
   /** The row's actions, opened by a long press or a right-click. */
   let actions = $state(false);

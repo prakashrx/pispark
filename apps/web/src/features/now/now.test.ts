@@ -95,10 +95,28 @@ test("what didn't work: a failed run once, as its schedule or routine; a session
   ]);
   expect(now.failed[0]!.detail).toMatch(/^Every weekday at 9:00 am · failed /);
   expect(now.failed[1]!.detail).toMatch(/^Daily Brief · failed /);
-  expect(now.failed[1]!.route).toEqual({ name: "session", id: "run" });
+  // A run of an app's routine is the app's: it opens the app, not its conversation.
+  expect(now.failed[1]!.route).toEqual({ name: "app", id: "brief" });
   expect(now.away).toEqual([]);
   const spark = sparkOf(now, []);
   expect([spark.count, spark.failed, spark.label]).toEqual([0, true, "3 runs didn’t work"]);
+});
+
+test("what an app's work says opens the app, under the app's name; a conversation it started for the person opens as itself", () => {
+  const now = nowOf(
+    sources({
+      sessions: [
+        session("app", { app: true, agent: brief, title: "Source trust handoff" }),
+        session("step", { parent: "app", ask: { state: "asked" }, raised: "Which source?" }),
+        session("story", { title: "About the story", agent: brief, from: { id: "brief", name: "Daily Brief" }, unread: true }),
+      ],
+    }),
+    NOW,
+  );
+  expect(now.waiting.map((each) => [each.title, each.route])).toEqual([["Daily Brief", { name: "app", id: "brief" }]]);
+  expect(now.away.map((each) => [each.title, each.source, each.route])).toEqual([
+    ["About the story", "Daily Brief", { name: "session", id: "story" }],
+  ]);
 });
 
 test("while you were away: what did something since you looked, newest first, with its note", () => {

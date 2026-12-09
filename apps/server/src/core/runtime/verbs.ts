@@ -35,7 +35,9 @@ export function validVerb(value: unknown): value is Verb {
         (r.model === undefined || (typeof r.model === "string" && MODEL.test(r.model))) &&
         data(r.data) &&
         flag(r.collect) &&
-        flag(r.keep)
+        flag(r.keep) &&
+        flag(r.standalone) &&
+        !(r.standalone && (r.collect || r.keep))
       );
     case "start_process":
       return (

@@ -18,7 +18,7 @@ export default function (pi) {
       title: "Today",
       component: file("./Today.svelte"),
       props: { refreshed, fresh },
-      // What is new on the page: shown on the app's icon, also while the app is not loaded.
+      // What is new on the page: shown with its name among the views.
       badge: fresh,
       // The question is asked after the call returns: a call is short, a person's answer is not.
       calls: { refresh: () => void ask(), read },
