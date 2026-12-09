@@ -7,7 +7,7 @@
  * `GET /api/now` serves the same summary of what is for the person (`ServerNow`) to a paired host
  * showing a server that is not on screen. Design: the host contract change in the design repo.
  */
-import { sessionState, type Attention, type AttentionItem, type AttentionKind, type SessionState } from "./attention.js";
+import { sessionState, type Attention, type AttentionItem, type AttentionKind, type LineAnswer, type SessionState } from "./attention.js";
 import { agentIcon, type AgentSummary } from "./agent-protocol.js";
 import type { SessionInfo } from "./protocol.js";
 
@@ -43,6 +43,8 @@ export interface NowLine {
   icon?: string;
   /** When it happened (ISO). */
   at?: string;
+  /** For what waits: how to answer it in a line (see `LineAnswer`). */
+  answer?: LineAnswer;
 }
 /** An app on this server, as a host lists it. */
 export interface HostApp {
@@ -105,7 +107,7 @@ export type FromHost =
 const LINES = 20;
 /** Now, for a host: the counts and the first lines, waiting first. */
 export function nowSummary(attention: Attention): NowSummary {
-  const line = ({ key, kind, title, detail, source, href, state, icon, at }: AttentionItem): NowLine => ({
+  const line = ({ key, kind, title, detail, source, href, state, icon, at, answer }: AttentionItem): NowLine => ({
     key,
     kind,
     title,
@@ -115,6 +117,7 @@ export function nowSummary(attention: Attention): NowSummary {
     ...(state !== undefined ? { state } : {}),
     ...(icon ? { icon } : {}),
     ...(at ? { at } : {}),
+    ...(answer ? { answer } : {}),
   });
   const items = [...attention.waiting, ...attention.failed, ...attention.away].slice(0, LINES).map(line);
   return {

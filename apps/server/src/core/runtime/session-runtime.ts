@@ -572,6 +572,7 @@ export class SessionRuntime {
       ...(session?.setupChanged ? { agentChanged: true } : {}),
       ...(session?.asking ? { waiting: true } : {}),
       ...(session?.question ? { question: session.question } : {}),
+      ...(session?.choice ? { choice: session.choice } : {}),
       ...(metadata.seenAt && lastActivity > metadata.seenAt ? { unread: true } : {}),
       ...(session?.workingSince ? { workingSince: new Date(session.workingSince).toISOString() } : {}),
       ...(session?.waitingForSlot || (!session && metadata.queued !== undefined) ? { queued: true } : {}),
