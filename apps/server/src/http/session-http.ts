@@ -20,7 +20,8 @@ import { type SessionRuntime, RuntimeError } from "../core/runtime/session-runti
 import { AgentHttp } from "./agent-http.js";
 import { Commands, validCommand } from "./commands.js";
 import { attentionOf } from "../contract/attention.js";
-import { HOST_CONTRACT, nowSummary, type ServerNow } from "../contract/host-bridge.js";
+import { HOST_CONTRACT, hostApps, nowSummary, type ServerNow } from "../contract/host-bridge.js";
+import { listAgents } from "../core/agents/resolve.js";
 import { HostHttp } from "./host-http.js";
 import { body, failure, logFailure, sendJson, statusOf } from "./io.js";
 import { LiveStreams, MAX_FOLLOWED } from "./live-streams.js";
@@ -386,15 +387,18 @@ export class SessionHttp {
     }
     // What is for the person, for a host showing this server off screen: read only, it empties nothing.
     if (path === "/api/now" && plain && method === "GET") {
+      const sessions = this.runtime.list();
       const attention = attentionOf(
-        {
-          sessions: this.runtime.list(),
-          schedules: this.runtime.listSchedules().schedules,
-          routines: this.runtime.listRoutines().routines,
-        },
+        { sessions, schedules: this.runtime.listSchedules().schedules, routines: this.runtime.listRoutines().routines },
         Date.now(),
       );
-      sendJson(response, 200, { v: HOST_CONTRACT, ...this.host.identity(), ...nowSummary(attention) } satisfies ServerNow);
+      sendJson(response, 200, {
+        v: HOST_CONTRACT,
+        ...this.host.identity(),
+        ...nowSummary(attention),
+        apps: hostApps(listAgents(this.runtime.agents), sessions),
+        muted: this.notifications.mutedApps(),
+      } satisfies ServerNow);
       return true;
     }
     // Routines agents offer: every one (`GET`), switch one on or off (`POST {on}`), run one now.

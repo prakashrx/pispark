@@ -7,7 +7,9 @@
  * `GET /api/now` serves the same summary of what is for the person (`ServerNow`) to a paired host
  * showing a server that is not on screen. Design: the host contract change in the design repo.
  */
-import type { Attention, AttentionKind, SessionState } from "./attention.js";
+import { sessionState, type Attention, type AttentionItem, type AttentionKind, type SessionState } from "./attention.js";
+import { agentIcon, type AgentSummary } from "./agent-protocol.js";
+import type { SessionInfo } from "./protocol.js";
 
 export const HOST_CONTRACT = 1;
 /** The most a message may be, in characters of its JSON. */
@@ -37,6 +39,23 @@ export interface NowLine {
   route?: string;
   /** How its session stands now ("" at rest; "working" while it works). Absent for a schedule or routine. */
   state?: SessionState;
+  /** The address of its source's icon, on this server, when it has one. */
+  icon?: string;
+  /** When it happened (ISO). */
+  at?: string;
+}
+/** An app on this server, as a host lists it. */
+export interface HostApp {
+  id: string;
+  name: string;
+  /** Where it opens: what `open` takes. */
+  route: string;
+  /** The address of its icon, on this server, when it has one. */
+  icon?: string;
+  /** Its notes you haven't seen. */
+  count?: number;
+  /** How it stands ("" at rest): its own session's state. */
+  state?: SessionState;
 }
 /** What the mark shows, and the first lines of Now. */
 export interface NowSummary {
@@ -45,6 +64,8 @@ export interface NowSummary {
   /** A session is at work. */
   live: boolean;
   items: NowLine[];
+  /** What is at work now, newest first. */
+  working?: NowLine[];
 }
 /** `GET /api/now`: who this server is, and its Now. */
 export interface ServerNow extends NowSummary {
@@ -53,6 +74,10 @@ export interface ServerNow extends NowSummary {
   version: string;
   /** A newer PiSpark ready to install here. */
   update?: string;
+  /** Its apps, by name. */
+  apps?: HostApp[];
+  /** The apps whose news never notifies (Settings' choice, for every device). */
+  muted?: string[];
 }
 
 /** What the page tells the host. */
@@ -80,18 +105,45 @@ export type FromHost =
 const LINES = 20;
 /** Now, for a host: the counts and the first lines, waiting first. */
 export function nowSummary(attention: Attention): NowSummary {
-  const items = [...attention.waiting, ...attention.failed, ...attention.away]
-    .slice(0, LINES)
-    .map(({ key, kind, title, detail, source, href, state }): NowLine => ({
-      key,
-      kind,
-      title,
-      detail,
-      ...(source ? { source } : {}),
-      ...(href ? { route: href } : {}),
-      ...(state !== undefined ? { state } : {}),
-    }));
-  return { waiting: attention.waiting.length, failed: attention.failed.length, live: attention.live, items };
+  const line = ({ key, kind, title, detail, source, href, state, icon, at }: AttentionItem): NowLine => ({
+    key,
+    kind,
+    title,
+    detail,
+    ...(source ? { source } : {}),
+    ...(href ? { route: href } : {}),
+    ...(state !== undefined ? { state } : {}),
+    ...(icon ? { icon } : {}),
+    ...(at ? { at } : {}),
+  });
+  const items = [...attention.waiting, ...attention.failed, ...attention.away].slice(0, LINES).map(line);
+  return {
+    waiting: attention.waiting.length,
+    failed: attention.failed.length,
+    live: attention.live,
+    items,
+    working: attention.working.slice(0, LINES).map(line),
+  };
+}
+
+/** The apps on this server, each with its icon, its unseen notes and how its own session stands. */
+export function hostApps(agents: AgentSummary[], sessions: SessionInfo[]): HostApp[] {
+  return agents
+    .filter((agent) => agent.valid && agent.home)
+    .map((agent) => {
+      const own = sessions.find((session) => session.app && session.agent.id === agent.id);
+      const icon = agentIcon(agent);
+      const state = own ? sessionState(own) : "";
+      return {
+        id: agent.id,
+        name: agent.name,
+        route: `#/app/${encodeURIComponent(agent.id)}`,
+        ...(icon ? { icon } : {}),
+        ...(own?.notes ? { count: own.notes } : {}),
+        ...(state ? { state } : {}),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const text = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
