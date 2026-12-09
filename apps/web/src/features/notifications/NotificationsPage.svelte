@@ -22,6 +22,7 @@
     { event: "failed", label: "A run fails" },
     { event: "finished", label: "A long run finishes", hint: "Over 2 minutes, when you weren’t watching" },
     { event: "schedule-failed", label: "A schedule or routine fails" },
+    { event: "news", label: "An app has news", hint: "Its notes, like new stories. Mute one in its App info" },
   ];
   const browser = $derived(
     n.support === "home-screen"

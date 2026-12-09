@@ -158,4 +158,10 @@ test("notification test and pending need the device's push endpoint", async (t) 
   assert.equal((await send(f.base, "/api/notifications/presence", { page: "p1", visible: true })).status, 200);
   assert.deepEqual(await (await send(f.base, "/api/notifications/pending", { endpoint })).json(), { notifications: [] });
   assert.equal((await send(f.base, "/api/notifications/nothing", { endpoint })).status, 404);
+  // Which apps' news never notifies: read, changed one at a time, and checked.
+  assert.deepEqual(await (await send(f.base, "/api/notifications/apps", {})).json(), { muted: [] });
+  assert.deepEqual(await (await send(f.base, "/api/notifications/apps", { agent: "ai-feed", muted: true })).json(), { muted: ["ai-feed"] });
+  assert.equal((await send(f.base, "/api/notifications/apps", { agent: "ai-feed" })).status, 400);
+  assert.equal((await send(f.base, "/api/notifications/apps", { agent: "../x", muted: true })).status, 400);
+  assert.deepEqual(await (await send(f.base, "/api/notifications/apps", { agent: "ai-feed", muted: false })).json(), { muted: [] });
 });

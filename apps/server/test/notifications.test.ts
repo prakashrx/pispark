@@ -96,6 +96,39 @@ test("an app that needs you is named as the app, and tapping the notification op
   }
 });
 
+test("an app's note is its news: told as asked, never for an app muted on every device, and the mute is kept", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "pispark-notify-"));
+  const app = (extra: object) =>
+    session("a", { agent: { id: "ai-feed", name: "AI Feed", layered: false, home: "today" }, app: true, ...extra });
+  const plain = (extra: object) => session("p", { title: "Plain", ...extra });
+  let sessions = [app({}), plain({})];
+  try {
+    const n = new Notifications(folder, () => sessions, (async () => new Response(null, { status: 201 })) as typeof fetch);
+    n.subscribe("phone", PHONE, ["news"]);
+    n.sessionsChanged();
+    // A note from the app is told, with what it said; one from a session the person started is not news.
+    sessions = [app({ note: "10 new stories", notes: 1 }), plain({ note: "half way", notes: 1 })];
+    n.sessionsChanged();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(n.take("phone", PHONE), [{ title: "AI Feed", body: "10 new stories", url: "/#/app/ai-feed", tag: "a:news" }]);
+    // Muted, its next note is not told; the mute outlasts a restart.
+    n.muteApp("ai-feed", true);
+    assert.deepEqual(new Notifications(folder, () => sessions).mutedApps(), ["ai-feed"]);
+    sessions = [app({ note: "3 more", notes: 2 }), plain({})];
+    n.sessionsChanged();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(n.take("phone", PHONE), []);
+    // Unmuted, the next one is told again.
+    n.muteApp("ai-feed", false);
+    sessions = [app({ note: "1 more", notes: 3 }), plain({})];
+    n.sessionsChanged();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(n.take("phone", PHONE).length, 1);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test("a session another one started never notifies on its own; what needs you is named after its parent, and a raise needs you", async () => {
   const folder = await mkdtemp(join(tmpdir(), "pispark-notify-"));
   let now = Date.UTC(2026, 10, 18, 9);

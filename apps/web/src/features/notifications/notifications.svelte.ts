@@ -1,4 +1,9 @@
-import { NOTIFY_EVENTS, type NotificationState, type NotifyEvent } from "../../../../server/src/contract/notification-protocol";
+import {
+  NOTIFY_EVENTS,
+  type AppNotifications,
+  type NotificationState,
+  type NotifyEvent,
+} from "../../../../server/src/contract/notification-protocol";
 import { RequestFailed, requestJson } from "../workspace/transport";
 
 /**
@@ -128,6 +133,11 @@ class DeviceNotifications {
 }
 
 export const deviceNotifications = new DeviceNotifications();
+
+/** The apps whose news never notifies, on every device; given an app and a choice, that one changed first. */
+export async function mutedApps(change?: { agent: string; muted: boolean }): Promise<string[]> {
+  return (await post<AppNotifications>("apps", change ?? {})).muted;
+}
 
 async function post<T = unknown>(path: string, body: unknown): Promise<T> {
   // Bounded in size and time like every other request; a refusal reads as one.
