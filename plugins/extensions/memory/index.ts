@@ -3,6 +3,21 @@ import { dirname, join, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { check, details, files, keep, kindOf, readText, scopeOf, skillDir, type Scope } from "./store.js";
 
+/** The settings an agent gives memory: declared in package.json, passed in by PiSpark as Pi flags. */
+const NEW_SESSIONS = "memory-new-sessions";
+const STARTED = "memory-started-sessions";
+const ADDITIONAL = "memory-additional-files";
+/** What all additional files together may add to every session's prompt. */
+export const ADDITIONAL_CAP = 16000;
+
+/** How a session uses memory: whether another session started it, and whether it may change memory. */
+export interface Use {
+  child: boolean;
+  writes: boolean;
+  /** More of the agent's own detail files to load in full, as the agent's settings name them. */
+  additional: string[];
+}
+
 /**
  * memory: what an agent remembers across sessions, kept inside the agent itself (and what is about the person, once).
  *
@@ -48,7 +63,8 @@ export function edited(before: string | undefined, input: Record<string, unknown
 }
 
 /** The brief: the files with what they hold, where detail goes, and how to find what is older. */
-export async function brief(scope: Scope, child: boolean): Promise<string> {
+export async function brief(scope: Scope, use: Use): Promise<string> {
+  const { child, writes } = use;
   const parts = [
     "## Memory",
     `What you remember across sessions: you.md about the person, for every agent, and your own memory in your agent's folder (${scope.own}), which no other agent reads. Plain files you change with your ordinary file tools. These are loaded at the start of each session; each has a cap, and a write over it is refused, so keep them short and true. A file that doesn't exist yet is created by writing it.`,
@@ -56,6 +72,17 @@ export async function brief(scope: Scope, child: boolean): Promise<string> {
   for (const file of files(scope)) {
     const text = ((await readText(file.path)) ?? "").trim();
     parts.push(`### ${file.what} (${file.path}, ${text.length}/${file.cap})\n${text || "(empty)"}`);
+  }
+  let room = ADDITIONAL_CAP;
+  for (const name of use.additional) {
+    const path = resolve(scope.own, name);
+    const kind = kindOf(scope, path);
+    // Only the agent's own detail files: notes.md and tasks.md are loaded already, and nothing outside its memory is.
+    if (!kind || "refused" in kind || kind.kind !== "detail") continue;
+    const text = ((await readText(path)) ?? "").trim();
+    if (!text || text.length > room) continue;
+    room -= text.length;
+    parts.push(`### ${name.replace(/\\/g, "/")}, loaded as your settings ask (${path}, ${text.length}/${kind.cap})\n${text}`);
   }
   const index = await details(scope);
   parts.push(
@@ -73,7 +100,11 @@ export async function brief(scope: Scope, child: boolean): Promise<string> {
     ].join("\n"),
   );
   if (child)
-    parts.push("You were started by another session: read memory, but don't write it. Put what should be remembered in your answer.");
+    parts.push(
+      writes
+        ? "You were started by another session: you may keep your own memory up to date, but not you.md, which only the person's own sessions change."
+        : "You were started by another session: read memory, but don't write it. Put what should be remembered in your answer.",
+    );
   return parts.join("\n\n");
 }
 
@@ -83,6 +114,20 @@ interface Self {
 }
 
 export default function memory(pi: ExtensionAPI) {
+  pi.registerFlag(NEW_SESSIONS, { type: "boolean", description: "Memory: on in new sessions" });
+  pi.registerFlag(STARTED, { type: "string", description: "Memory: in sessions another one starts (Off, Read, Read and write)" });
+  pi.registerFlag(ADDITIONAL, { type: "string", description: "Memory: more of the agent's own memory files to load, comma-separated" });
+  /** In a session another one started: memory Off (the person may still turn it on, to read), Read, or Read and write. */
+  const started = () => {
+    const value = pi.getFlag(STARTED);
+    return value === "Read" || value === "Read and write" ? value : "Off";
+  };
+  const additional = () =>
+    String(pi.getFlag(ADDITIONAL) ?? "")
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean);
+
   let home: string | undefined;
   pi.events.emit("pispark:api", (api: { place?: { home?: string } }) => (home = api.place?.home || undefined));
 
@@ -106,6 +151,8 @@ export default function memory(pi: ExtensionAPI) {
 
   let scope: Scope | undefined;
   let child = false;
+  /** Whether this session may change memory: the person's own sessions may; one another started, if its agent says so. */
+  let writes = true;
   /** The brief as it was when the session began: kept the same all session, so the prompt cache holds. */
   let frozen: string | undefined;
   /** What this run did: other work, writes to memory , the reminder, what the person said. */
@@ -159,9 +206,10 @@ export default function memory(pi: ExtensionAPI) {
     let chosen: boolean | undefined;
     for (const entry of ctx.sessionManager.getBranch())
       if (entry.type === "custom" && entry.customType === STATE) chosen = (entry.data as { off?: unknown } | undefined)?.off === true;
-    // A session another one started is off unless the person turned it on: its brief from that session is what it needs.
     await scopeFor(ctx);
-    off = chosen ?? child;
+    // A session another one started follows its agent's setting for those; any other, its setting for new sessions.
+    off = chosen ?? (child ? started() === "Off" : pi.getFlag(NEW_SESSIONS) === false);
+    writes = !child || started() === "Read and write";
     show();
   });
   pi.on("session_compact", () => {
@@ -182,7 +230,7 @@ export default function memory(pi: ExtensionAPI) {
         reminded: false,
         said: event.messageType === "user" ? event.prompt : undefined,
       };
-    frozen ??= await brief(s, child);
+    frozen ??= await brief(s, { child, writes, additional: additional() });
     event.systemPromptOptions.sections.memory = frozen;
   });
 
@@ -203,7 +251,9 @@ export default function memory(pi: ExtensionAPI) {
     }
     if (off) return { block: true, reason: "Not saved. The person switched memory off in this session." };
     if ("refused" in kind) return { block: true, reason: `Not saved. ${kind.refused}` };
-    if (child) return { block: true, reason: "Not saved. A session started by another one doesn't write memory: put it in your answer." };
+    if (!writes) return { block: true, reason: "Not saved. A session started by another one doesn't write memory: put it in your answer." };
+    if (child && kind.kind === "you")
+      return { block: true, reason: "Not saved. you.md is changed only in the person's own sessions: put it in your answer." };
     const before = await readText(file);
     const after = event.toolName === "write" ? (typeof input.content === "string" ? input.content : undefined) : edited(before, input);
     const reason = after === undefined ? undefined : check(kind.kind, kind.cap, after, kind.skill);
@@ -265,11 +315,12 @@ export default function memory(pi: ExtensionAPI) {
   pi.on("agent_settled", (event, ctx) => {
     const said = run.said;
     const kept = run.kept;
-    if (off || event.aborted || child || !ctx.model) return;
+    if (off || event.aborted || !ctx.model) return;
     void (async () => {
       try {
         const s = await scopeFor(ctx);
-        if (said && said.trim().length >= 16) await capture(ctx, s, said);
+        // Only the person's own words hold rules: a session another one started was given its starter's.
+        if (!child && said && said.trim().length >= 16) await capture(ctx, s, said);
         // What the run changed is put in order: a newer line wins over the line it makes untrue.
         if (kept) await tidy(ctx, s);
       } catch {

@@ -7,6 +7,32 @@
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"
   },
+  "pispark": {
+    "settings": {
+      "memory-new-sessions": {
+        "type": "boolean",
+        "label": "On in new sessions",
+        "help": "Off: a session starts without memory, and Memory under the message box turns it on.",
+        "default": true
+      },
+      "memory-started-sessions": {
+        "type": "choice",
+        "label": "Started by another session",
+        "help": "What a session another one starts gets: none, read only, or its agent's own memory to keep up to date (never you.md).",
+        "options": [
+          "Off",
+          "Read",
+          "Read and write"
+        ],
+        "default": "Off"
+      },
+      "memory-additional-files": {
+        "type": "text",
+        "label": "Additional files",
+        "help": "More of the agent's own memory files to load in every session, comma-separated, like notes/people.md, tasks/trip.md."
+      }
+    }
+  },
   "pi": {
     "extensions": [
       "./index.ts"

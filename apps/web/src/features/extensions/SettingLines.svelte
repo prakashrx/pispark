@@ -6,6 +6,7 @@
    * further down (Settings, Default, a parent), "reset" once set here. Used by Settings › Extensions
    * & MCP (the values every agent starts from) and an agent's Extensions tab (its overrides).
    */
+  import Selector from "../../lib/ui/Selector.svelte";
   import Toggle from "../../lib/ui/Toggle.svelte";
   import type { ExtensionSettingValue, ResolvedSetting } from "../../../../server/src/contract/agent-protocol";
   import SecretField from "../secrets/SecretField.svelte";
@@ -72,16 +73,13 @@
               onchange={(event: Event) => set(s.name, (event.currentTarget as HTMLInputElement).checked)}
             />
           {:else if s.type === "choice"}
-            <select
-              class="inline"
-              aria-labelledby={id}
+            <Selector
+              label={labelOf(s)}
+              options={(s.options ?? []).map((option) => ({ value: option, label: option }))}
+              bind:value={() => String(s.value ?? ""), (value) => value && set(s.name, value)}
+              placeholder="Choose"
               {disabled}
-              value={String(s.value ?? "")}
-              onchange={(e) => set(s.name, e.currentTarget.value)}
-            >
-              {#if s.value === undefined}<option value="" disabled>Choose</option>{/if}
-              {#each s.options ?? [] as option (option)}<option value={option}>{option}</option>{/each}
-            </select>
+            />
           {:else}
             <input
               class="inline ui-input"

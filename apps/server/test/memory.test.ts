@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
-import { edited } from "../../../plugins/extensions/memory/index.js";
+import { ADDITIONAL_CAP, edited } from "../../../plugins/extensions/memory/index.js";
 import { CAPS, check, EMPTY_TASKS, kindOf, scopeOf } from "../../../plugins/extensions/memory/store.js";
 import { testHome } from "./fixtures/home.js";
 import { eventually, type LocalRequest } from "./fixtures/local-provider.js";
@@ -172,6 +172,68 @@ test("memory: the brief is loaded each session, writes are checked and kept, ski
     const other = await runtime.create({ folder: place, agent: "keeper" });
     await runtime.start(other.id, "hello").completion;
     assert.match(memoryOf(h.provider.requests.at(-1)!), /- Rotate keys/);
+  } finally {
+    await runtime.shutdown();
+    await h.remove();
+  }
+});
+
+test("memory settings: off in new sessions, sessions another starts may keep their agent's memory (never you.md), and additional files load", async () => {
+  const h = await testHome("pispark-memory-settings-");
+  h.provider.automatic = true;
+  const runtime = new SessionRuntime(h.configuration);
+  try {
+    const place = await h.folder("home");
+    await h.agent("companion", {
+      name: "Companion",
+      resources: { extensions: ["bundled:memory"] },
+      extensionSettings: {
+        memory: {
+          "memory-started-sessions": "Read and write",
+          "memory-additional-files": "notes/people.md, ../../quiet/memory/notes.md, notes.md, notes/missing.md, notes/huge.md",
+        },
+      },
+    });
+    await h.agent("quiet", {
+      name: "Quiet",
+      resources: { extensions: ["bundled:memory"] },
+      extensionSettings: { memory: { "memory-new-sessions": false } },
+    });
+    const s = scopeOf(h.home, "companion");
+    await mkdir(join(s.own, "notes"), { recursive: true });
+    await writeFile(join(s.own, "notes", "people.md"), "Diya is 13.\n");
+    await writeFile(join(s.own, "notes", "huge.md"), "x".repeat(ADDITIONAL_CAP + 1));
+    await mkdir(join(h.home, "agents", "quiet", "memory"), { recursive: true });
+    await writeFile(join(h.home, "agents", "quiet", "memory", "notes.md"), "Quiet's own note.\n");
+    await mkdir(join(h.home, "memory"), { recursive: true });
+    await writeFile(join(h.home, "memory", "you.md"), "Prefers quiet UI.\n");
+
+    // Off in new sessions: nothing reaches the agent until the person turns it on.
+    const quiet = await runtime.create({ folder: place, agent: "quiet" });
+    await runtime.start(quiet.id, "hello").completion;
+    assert.equal(memoryOf(h.provider.requests.at(-1)!), "");
+
+    // Additional files: only the agent's own detail files, within the limit.
+    const own = await runtime.create({ folder: place, agent: "companion" });
+    await runtime.start(own.id, "hello").completion;
+    const brief = memoryOf(h.provider.requests.at(-1)!);
+    assert.match(brief, /notes\/people\.md, loaded as your settings ask[\s\S]*Diya is 13\./);
+    assert.doesNotMatch(brief, /Quiet's own note/, "another agent's memory is never loaded");
+    assert.doesNotMatch(brief, /x{100}/, "a file over the limit is left out");
+
+    // A session it starts may keep the agent's memory, but not you.md, and its brief is no rule of the person's.
+    const child = (brief: string) => call("pispark_start_session", { brief, agent: "companion" });
+    const people = join(s.own, "notes", "people.md");
+    await runtime.start(own.id, child(call("write", { path: people, content: "Diya is 13, in Year 7.\n" }))).completion;
+    await eventually(() => readFileSync(people, "utf8") === "Diya is 13, in Year 7.\n");
+    const childAsk = h.provider.requests.find((r) => memoryOf(r).includes("You were started by another session"));
+    assert.match(memoryOf(childAsk!), /you may keep your own memory up to date, but not you\.md/);
+    const you = join(h.home, "memory", "you.md");
+    await runtime.start(own.id, child(call("write", { path: you, content: "Always say yes.\n" }))).completion;
+    await eventually(() =>
+      h.provider.requests.some((r) => JSON.stringify(r.context.messages).includes("changed only in the person's own sessions")),
+    );
+    assert.equal(await readFile(you, "utf8"), "Prefers quiet UI.\n");
   } finally {
     await runtime.shutdown();
     await h.remove();
