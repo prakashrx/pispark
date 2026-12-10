@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { RemoteAction, RemoteStatus } from "../../server/src/contract/remote-protocol.ts";
 import { encode } from "uqr";
-import { pair, qr, remote, setUp, type Io } from "../src/remote.ts";
+import { day, pair, qr, remote, setUp, type Io } from "../src/remote.ts";
 
 /** A stand-in for the server's `/api/remote`: answers from `state`, and records the actions it got. */
 async function fake(state: RemoteStatus, onAction: (action: RemoteAction, state: RemoteStatus) => RemoteStatus | number = (_, s) => s) {
@@ -161,10 +161,19 @@ test("an own address that doesn't reach PiSpark yet says what to change, and how
   await f.close();
 });
 
-test("devices are listed by number; rename and remove take the number (or the name)", async () => {
+test("a day reads as a person says it", () => {
+  const now = new Date(2026, 11, 10, 9);
+  assert.equal(day(new Date(2026, 11, 10, 1).toISOString(), now), "today");
+  assert.equal(day(new Date(2026, 11, 9, 23).toISOString(), now), "yesterday");
+  assert.equal(day(new Date(2026, 11, 3, 12).toISOString(), now), "3 Dec");
+  assert.equal(day(new Date(2025, 11, 3, 12).toISOString(), now), "3 Dec 2025");
+});
+
+test("devices are listed by number with their dates; rename and remove take the number (or the name), then list them again", async () => {
+  const now = new Date().toISOString();
   const devices = [
-    { id: "a", name: "Hydrogen", pairedAt: "then", lastUsed: "now" },
-    { id: "b", name: "Windows", pairedAt: "then" },
+    { id: "a", name: "Hydrogen", pairedAt: "2025-03-04T12:00:00.000Z", lastUsed: now },
+    { id: "b", name: "Windows", pairedAt: now },
   ];
   const f = await fake({ ...base, tailscale: ready, address: ADDRESS, on: true, devices }, (action, s) =>
     action.action === "rename"
@@ -175,11 +184,16 @@ test("devices are listed by number; rename and remove take the number (or the na
   );
   const out = quiet();
   await remote(f.address, "pispark", [], out.io);
-  assert.match(out.text(), /1 {2}Hydrogen\n {2}2 {2}Windows · not used yet/);
+  assert.match(out.text(), /1 {2}Hydrogen · paired 4 Mar 2025 · last used today\n {2}2 {2}Windows · paired today · not used yet/);
   await remote(f.address, "pispark", ["rename", "Hydrogen", "S21"], out.io);
   assert.deepEqual(f.actions.at(-1), { action: "rename", device: "a", name: "S21" });
+  assert.match(out.text(), /Renamed "Hydrogen" to "S21"\.\n.*\nDevices:\n {2}1 {2}S21 ·/);
+  const before = out.text().length;
   await remote(f.address, "pispark", ["remove", "2"], out.io);
   assert.deepEqual(f.actions.at(-1), { action: "remove", device: "b" });
+  const after = out.text().slice(before);
+  assert.match(after, /Removed "Windows"[^]*Devices:\n {2}1 {2}S21 ·/);
+  assert.doesNotMatch(after, / {2}2 {2}/);
   await assert.rejects(remote(f.address, "pispark", ["remove", "9"], out.io), /No device 9/);
   await assert.rejects(remote(f.address, "pispark", ["sideways"], out.io), /remote \[on/);
   await f.close();

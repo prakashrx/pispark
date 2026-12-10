@@ -94,9 +94,25 @@ function show(status: RemoteStatus, command: string, say: Say) {
   if (!status.devices.length) say(`No devices yet. Pair one: ${command} pair`);
   else {
     say("Devices:");
-    status.devices.forEach((device, i) => say(`  ${i + 1}  ${device.name}${device.lastUsed ? "" : " · not used yet"}`));
+    // The dates tell apart two devices with the same name.
+    status.devices.forEach((device, i) =>
+      say(
+        `  ${i + 1}  ${device.name} · paired ${day(device.pairedAt)} · ${device.lastUsed ? `last used ${day(device.lastUsed)}` : "not used yet"}`,
+      ),
+    );
     say(`Pair another: ${command} pair · rename: ${command} remote rename <n> <name> · remove: ${command} remote remove <n>`);
   }
+}
+
+/** A date as a person says it: today, yesterday, 3 Dec, or 3 Dec 2025 in another year. */
+export function day(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const ago = Math.round((midnight(now) - midnight(date)) / 86_400_000);
+  if (ago === 0) return "today";
+  if (ago === 1) return "yesterday";
+  const year = date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" as const };
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...year });
 }
 
 /** The device a number from the list (or a name) means. */
@@ -179,12 +195,15 @@ export async function remote(address: string, command: string, args: string[], i
       if (!name) throw new Error(`${command} remote rename <n> <new name>`);
       const status = await call(address, { action: "rename", device: device.id, name });
       say(`Renamed "${device.name}" to "${name}".`);
+      show(status, command, say);
       return status;
     }
     case "remove": {
       const device = deviceFor(await call(address), rest[0], command);
       const status = await call(address, { action: "remove", device: device.id });
       say(`Removed "${device.name}". It has to pair again to open PiSpark.`);
+      // The numbers move up: the list shows them as they are now.
+      show(status, command, say);
       return status;
     }
     default:

@@ -380,6 +380,12 @@ export class Visit {
       if (!["eventsource", "websocket"].includes(request.resourceType())) this.loading.set(request, Date.now());
     });
     page.on("requestfinished", (request) => this.loading.delete(request));
+    // A page's own request is done loading once it is answered: a stream stays open after that, and the
+    // browser never says a `keepalive` one finished.
+    page.on("response", (response) => {
+      const request = response.request();
+      if (["fetch", "xhr"].includes(request.resourceType())) this.loading.delete(request);
+    });
     // A request that failed is told once, with its address, by the two handlers below; a browser asks for a favicon unbidden.
     page.on(
       "console",

@@ -54,4 +54,6 @@ test("an app's work is what its own session started and the other sessions of it
     state: "",
     line: "idle",
   });
+  // Nor does the app's own session when a restart cut it short: opening the app picks it up.
+  expect(appStanding("feed", [own({ note: "idle", interrupted: true })])).toMatchObject({ state: "", line: "idle" });
 });
