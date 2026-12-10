@@ -738,9 +738,16 @@ test("notification routes: the key, subscribe with a push service only, state, p
   assert.equal((await post("unsubscribe", { endpoint })).status, 200);
 
   // Unread: a session that did something since it was seen; seeing it reads it, on every device.
-  f.provider.automatic = true;
+  // It is new once its turn ends, not on every step while it works.
   const id = await f.create("a");
-  await f.settle(await f.post({ type: "start", sessionId: id, text: "hello" }));
+  const run = await f.post({ type: "start", sessionId: id, text: "hello" });
+  await eventually(() => f.provider.requests.length === 1);
+  f.provider.requests[0]!.pushText(" more");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(f.runtime.list().find((s) => s.id === id)?.status, "running");
+  assert.equal(f.runtime.list().find((s) => s.id === id)?.unread, undefined);
+  f.provider.requests[0]!.release();
+  assert.equal((await f.settle(run)).outcome, "completed");
   await eventually(() => f.runtime.list().find((s) => s.id === id)?.unread === true);
   assert.equal((await f.settle(await f.post({ type: "seen", sessionId: id }))).outcome, "completed");
   assert.equal(f.runtime.list().find((s) => s.id === id)?.unread, undefined);
