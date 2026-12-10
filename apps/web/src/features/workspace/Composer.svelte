@@ -273,8 +273,9 @@
     data-empty={!text.trim() || undefined}
     aria-label={mode === "ask" ? "New session" : "Reply to session"}
     onpointerdown={(event) => {
-      // Keep the dock still until the native click sends, stops, or opens the picker.
-      if (event.pointerType === "touch" && event.target instanceof Element && event.target.closest(".send-btn, .attach-btn"))
+      // A tap on any button in the row (Send, attach, an extension's) keeps the text focused: the keyboard stays
+      // up and the dock stays still, so the tap lands where it was aimed.
+      if (event.pointerType === "touch" && event.target instanceof Element && event.target.closest(".composer-row button"))
         event.preventDefault();
     }}
     onsubmit={(event) => {

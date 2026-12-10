@@ -33,9 +33,12 @@ extensions/<name>/index.ts      the entry point (default export)
 extensions/<name>/*.ts          helpers
 extensions/<name>/*.svelte      views, if any
 extensions/<name>/package.json  its settings (below), and npm dependencies with a package-lock.json
+extensions/<name>/icon.svg      its icon, shown wherever extensions are listed
 ```
 
 Add `local:<name>` to `resources.extensions` in `agent.json`.
+
+Give every extension an icon: a square `icon.svg` (or `icon.png`, at most 256 KB) drawn to fill its tile, in PiSpark's style: a soft two-tone gradient background in the extension's own colour and one simple white shape that says what it does, no text. Without one, the extension shows its initial.
 
 ```ts
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

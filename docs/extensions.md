@@ -10,6 +10,10 @@ Extensions style text with Pi's theme. PiSpark gives them a theme whose colors s
 
 Pi's terminal components are just `render(width)` → lines, so PiSpark calls an extension's own renderers on the server, with no terminal, at 80 columns (`core/extensions/extension-render.ts`). The browser wraps narrower views. Components get the parts of a TUI that render-only components use (its size and `requestRender`). Extension UI updates reach the browser at most every 100 ms, so animated titles and spinners stay cheap.
 
+## An extension's icon
+
+A folder extension may have a square `icon.svg` or `icon.png` (at most 256 KB) beside its entry point, drawn to fill its tile, as an agent's icon is. Settings › Extensions shows it in place of the extension's initial (`ExtensionCatalogEntry.icon` is its version; `GET /api/extensions/<name>/icon` serves it, sandboxed like an agent's). PiSpark's own extensions all have one.
+
 ## Supported
 
 | Pi API                                                                 | In PiSpark                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |

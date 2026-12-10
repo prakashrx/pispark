@@ -34,13 +34,8 @@ import {
   validItemName,
 } from "./format.js";
 import { inventory, readText, resource, skillFiles, type LayerItem } from "./resources.js";
+import { iconIn, type Icon } from "./icon.js";
 
-/** An agent's icon files, first found wins, and the most one may be. */
-const ICON_FILES: readonly [string, string][] = [
-  ["icon.svg", "image/svg+xml"],
-  ["icon.png", "image/png"],
-];
-const ICON_MAX = 256 * 1024;
 export type { LayerItem } from "./resources.js";
 
 const MAX_FILE = 256 * 1024;
@@ -203,23 +198,9 @@ export class AgentStore {
    * falls back to the app's own mark in `plugins/agents/default/`. `version` changes whenever the
    * file does, so a client can keep it until then.
    */
-  icon(id: string): { file: string; type: string; version: string } | undefined {
+  icon(id: string): Icon | undefined {
     if (!validAgentId(id)) return undefined;
-    const dirs = [this.dir({ agent: id })];
-    if (id === DEFAULT_AGENT) dirs.push(join(this.bundledDir, "agents", DEFAULT_AGENT));
-    for (const dir of dirs) {
-      for (const [name, type] of ICON_FILES) {
-        const file = join(dir, name);
-        try {
-          const stat = statSync(file);
-          if (stat.isFile() && stat.size > 0 && stat.size <= ICON_MAX)
-            return { file, type, version: `${stat.size.toString(36)}${Math.round(stat.mtimeMs).toString(36)}` };
-        } catch {
-          /* Not this one. */
-        }
-      }
-    }
-    return undefined;
+    return iconIn(this.dir({ agent: id })) ?? (id === DEFAULT_AGENT ? iconIn(join(this.bundledDir, "agents", DEFAULT_AGENT)) : undefined);
   }
   /** Where an item's files live: a layer's folder, the Shared library, or the app's `plugins/`. */
   private fileRoot(target: ItemTarget): string {

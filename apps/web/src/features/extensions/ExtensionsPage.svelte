@@ -12,7 +12,7 @@
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Input from "../../lib/ui/Input.svelte";
   import InputFrame from "../../lib/ui/InputFrame.svelte";
-  import type { ExtensionCatalogEntry, ExtensionSettingValue } from "../../../../server/src/contract/agent-protocol";
+  import { extensionIcon, type ExtensionCatalogEntry, type ExtensionSettingValue } from "../../../../server/src/contract/agent-protocol";
   import type { McpServerInfo, RegistryGroup, RegistryServer } from "../../../../server/src/contract/mcp-protocol";
   import { agentRequest } from "../agent/agent-client.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
@@ -126,7 +126,7 @@
       {#each shownExtensions as e (e.name)}
         <li class="row">
           <button type="button" class="open" aria-expanded={open === e.name} onclick={() => (open = open === e.name ? undefined : e.name)}>
-            <span class="mark"><IdentityMark name={e.name} size="md" /></span>
+            <span class="mark"><IdentityMark name={e.name} size="md" src={extensionIcon(e)} fill /></span>
             <span class="text">
               <span class="name">{e.name}<span class="kind">Extension</span></span>
               <span class="state">

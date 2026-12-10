@@ -80,6 +80,8 @@ export type ExtensionSettingValue = string | number | boolean;
 export interface ExtensionCatalogEntry {
   name: string;
   description?: string;
+  /** Its icon's version when it has one (`icon.svg` or `icon.png` in its folder): `extensionIcon` makes its address. */
+  icon?: string;
   settings: ResolvedSetting[];
 }
 
@@ -254,6 +256,10 @@ export interface SessionAgent {
   /** Its icon's version, when it has one. */
   icon?: string;
 }
+
+/** Where an extension's icon is read, for one that has one, as `agentIcon` does for an agent. */
+export const extensionIcon = (extension: { name: string; icon?: string }): string | undefined =>
+  extension.icon ? `/api/extensions/${encodeURIComponent(extension.name)}/icon?v=${encodeURIComponent(extension.icon)}` : undefined;
 
 /** Where an agent's icon is read, for one that has one: the version keeps a changed icon from being taken for the old. */
 export const agentIcon = (agent: { id: string; icon?: string }): string | undefined =>

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AgentStore } from "../src/core/agents/store.js";
 import {
   bindingOf,
+  catalogIcon,
   checkCycles,
   extensionCatalog,
   listAgents,
@@ -390,7 +391,7 @@ test("extension settings: declared in package.json, set per agent, nearest layer
 });
 
 test("extension settings start from Settings: below Default, listed with their values, checked against the declaration", async (t) => {
-  const { store: s, agent, remove } = await store();
+  const { store: s, agent, home, remove } = await store();
   t.after(remove);
   const manifest = JSON.stringify({
     name: "search",
@@ -424,6 +425,13 @@ test("extension settings start from Settings: below Default, listed with their v
     ["SEARCH_KEY", 20, "us"],
   );
   assert.ok(extensionCatalog(s).some((e) => e.name === "browser"));
+  // An extension's own icon.svg is listed by its version and served by name; none, none.
+  assert.equal(search().icon, undefined);
+  writeFileSync(join(home, "agents", "default", "extensions", "search", "icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+  assert.match(search().icon ?? "", /^[a-z0-9]+$/);
+  assert.match(catalogIcon(s, "search")!.file, /icon\.svg$/);
+  assert.ok(catalogIcon(s, "browser"), "PiSpark's own extensions have icons");
+  assert.equal(catalogIcon(s, "nothing"), undefined);
   // Cleared, a setting falls back to the extension's own default.
   setExtensionValue(s, "search", "results", null);
   assert.equal(search().settings[1]!.value, 5);
