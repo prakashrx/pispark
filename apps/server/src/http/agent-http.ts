@@ -7,7 +7,8 @@ import { Type, type Static, type TProperties } from "typebox";
 import { ITEM_TYPES, type DiscoveredTool, type AgentTarget, type ItemTarget, type ResourceReference } from "../contract/agent-protocol.js";
 import type { AgentStore } from "../core/agents/store.js";
 import { AgentError, parseResource } from "../core/agents/format.js";
-import { checkCycles, extensionCatalog, listAgents, setExtensionValue, viewAgent } from "../core/agents/resolve.js";
+import { catalogIcon, checkCycles, extensionCatalog, listAgents, setExtensionValue, viewAgent } from "../core/agents/resolve.js";
+import type { Icon } from "../core/agents/icon.js";
 import { RuntimeError } from "../core/runtime/errors.js";
 import { exact, shaped, type Same } from "./shape.js";
 
@@ -47,7 +48,7 @@ const OPERATIONS = {
 };
 
 /**
- * GET /api/agents and GET /api/agents/<id>/icon, then POST /api/agents/{read,create,save,delete,resources,resource/select,
+ * GET /api/agents, GET /api/agents/<id>/icon and GET /api/extensions/<name>/icon, then POST /api/agents/{read,create,save,delete,resources,resource/select,
  * resource/promote,file/read,file/write,file/delete,extensions,extension/setting}. A target is `{ agent: id }` or
  * `{ session: id }` (a session's own layer); file/read and file/write also take
  * `{ library: "shared" | "bundled" }`.
@@ -59,9 +60,12 @@ export class AgentHttp {
     private readonly tools?: (target: AgentTarget) => Promise<{ tools: DiscoveredTool[]; incomplete: boolean } | undefined>,
   ) {}
   async handle(request: IncomingMessage, response: ServerResponse) {
-    const icon =
-      request.method === "GET" && /^\/api\/agents\/([a-z0-9-]{1,48})\/icon$/.exec(new URL(request.url!, "http://localhost").pathname);
-    if (icon) return void this.icon(response, icon[1]!);
+    const pathname = new URL(request.url!, "http://localhost").pathname;
+    const agentIcon = request.method === "GET" && /^\/api\/agents\/([a-z0-9-]{1,48})\/icon$/.exec(pathname);
+    if (agentIcon) return void this.icon(response, this.store.icon(agentIcon[1]!));
+    const extensionIcon = request.method === "GET" && /^\/api\/extensions\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/icon$/.exec(pathname);
+    if (extensionIcon) return void this.icon(response, catalogIcon(this.store, extensionIcon[1]!));
+    if (pathname.startsWith("/api/extensions/")) return sendJson(response, 404, { error: "not-found" });
     const requestId = randomUUID(),
       started = Date.now();
     await correlated({ requestId }, async () => {
@@ -168,11 +172,10 @@ export class AgentHttp {
     });
   }
   /**
-   * An agent's icon, from its folder. Served so it can't run anything (an SVG is a document); kept
+   * An agent's or an extension's icon, from its folder. Served so it can't run anything (an SVG is a document); kept
    * for long, since its address changes with it. None is ordinary: the page shows the initial.
    */
-  private icon(response: ServerResponse, id: string) {
-    const icon = this.store.icon(id);
+  private icon(response: ServerResponse, icon: Icon | undefined) {
     let bytes: Buffer | undefined;
     try {
       bytes = icon && readFileSync(icon.file);

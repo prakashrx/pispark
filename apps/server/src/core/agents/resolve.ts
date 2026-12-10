@@ -8,6 +8,7 @@ import type {
   AgentDefinition,
   ExtensionSettingValue,
   ExtensionCatalogEntry,
+  ExtensionSetting,
   AgentSummary,
   AgentTarget,
   AgentView,
@@ -17,6 +18,7 @@ import type {
 } from "../../contract/agent-protocol.js";
 import { BUILTIN_TOOLS, DEFAULT_AGENT, digest, fail, frontmatter, parseSwitch, AgentError } from "./format.js";
 import type { LayerItem, AgentStore } from "./store.js";
+import { iconIn, type Icon } from "./icon.js";
 
 const MAX_LAYERS = 16;
 
@@ -458,21 +460,40 @@ export function checkCycles(store: AgentStore, target: AgentTarget, definition: 
  * (Settings › Extensions): set there, or the extension's own default.
  */
 export function extensionCatalog(store: AgentStore): ExtensionCatalogEntry[] {
-  const found = new Map<string, ExtensionCatalogEntry>();
   const base = store.extensionValues.all();
-  const add = (item: LayerItem) => {
-    if (item.type !== "extensions" || item.unavailable || !item.location || found.has(item.name) || found.size >= 128) return;
-    const declared = declaredSettings(item.location);
-    if (!declared.length) return;
-    found.set(item.name, {
+  return [...extensionsWithSettings(store).values()].map(({ item, declared }) => {
+    const icon = extensionIcon(item);
+    return {
       name: item.name,
       ...(item.description ? { description: item.description } : {}),
+      ...(icon ? { icon: icon.version } : {}),
       settings: declared.map((setting) => {
         const value = base[item.name]?.[setting.name];
         if (value !== undefined && fits(setting, value)) return { ...setting, value, setBy: SETTINGS_LAYER };
         return setting.default === undefined ? { ...setting } : { ...setting, value: setting.default };
       }),
-    });
+    };
+  });
+}
+
+/** The icon of an extension Settings › Extensions lists, by its name. */
+export function catalogIcon(store: AgentStore, name: string): Icon | undefined {
+  const found = extensionsWithSettings(store).get(name);
+  return found && extensionIcon(found.item);
+}
+
+/** A folder extension's own icon, beside its entry file; a single-file extension has none. */
+function extensionIcon(item: LayerItem): Icon | undefined {
+  return item.location && /^index\.(ts|js|mjs)$/.test(basename(item.location)) ? iconIn(dirname(item.location)) : undefined;
+}
+
+/** The extensions that declare settings, by name, the first found of each name: what agents use, then the libraries. */
+function extensionsWithSettings(store: AgentStore): Map<string, { item: LayerItem; declared: ExtensionSetting[] }> {
+  const found = new Map<string, { item: LayerItem; declared: ExtensionSetting[] }>();
+  const add = (item: LayerItem) => {
+    if (item.type !== "extensions" || item.unavailable || !item.location || found.has(item.name) || found.size >= 128) return;
+    const declared = declaredSettings(item.location);
+    if (declared.length) found.set(item.name, { item, declared });
   };
   // What agents use, then what the libraries offer (PiSpark's own extensions among them).
   for (const summary of store.list()) {
@@ -486,7 +507,7 @@ export function extensionCatalog(store: AgentStore): ExtensionCatalogEntry[] {
     for (const layer of layers) for (const item of store.items(layer.target, layer.definition)) add(item);
   }
   for (const item of store.libraryItems("extensions")) add(item);
-  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return new Map([...found].sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /** Sets (or, with null, clears) a value in Settings, checked against the extension's declaration. */

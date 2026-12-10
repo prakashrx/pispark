@@ -69,3 +69,21 @@ test("a focused Ask or Reply opens Attach on the first touch and preserves the d
   await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
   await check(page.getByRole("textbox", { name: "Reply to session", exact: true }), "Keep the Reply draft");
 });
+
+test("an extension's button beside Send works on the first touch and keeps the keyboard's text focused", async ({ page }) => {
+  await page.goto("/#/new");
+  await page.getByRole("button", { name: "Agent: Default" }).tap();
+  await page.getByRole("option", { name: "Extension views", exact: true }).tap();
+  const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
+  await ask.fill('tool:shout:{"word":"hi"}');
+  await page.getByRole("button", { name: "Start session" }).tap();
+  const reply = page.getByRole("textbox", { name: "Reply to session", exact: true });
+  await reply.fill("Still typing");
+  await expect(reply).toBeFocused();
+  const toggle = page.locator('[data-point="session.input.actions"]').getByRole("button", { name: "Fixture mode" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(reply).toBeFocused();
+  await expect(reply).toHaveText("Still typing");
+});
