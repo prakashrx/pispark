@@ -1,6 +1,15 @@
 <script lang="ts" module>
   /** Compact: phones (design language §7). */
   const COMPACT = "(max-width: 599.98px)";
+  /** Calls back with whether the screen is compact (a phone), now and on every change; returns the stop. */
+  export function watchCompact(changed: (compact: boolean) => void): (() => void) | undefined {
+    const media = window.matchMedia?.(COMPACT);
+    if (!media) return;
+    const update = () => changed(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }
 </script>
 
 <script lang="ts">
@@ -33,14 +42,7 @@
   let pull = $state(0);
   let pullFrom: number | undefined;
 
-  $effect(() => {
-    const media = window.matchMedia?.(COMPACT);
-    if (!media) return;
-    const update = () => (compact = media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  });
+  $effect(() => watchCompact((matches) => (compact = matches)));
   $effect(() => {
     if (!("popover" in layer)) return;
     layer.popover = compact ? "manual" : null;

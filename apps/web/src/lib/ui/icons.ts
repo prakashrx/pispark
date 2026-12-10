@@ -225,6 +225,21 @@ export const icons = {
       },
     },
   ],
+  camera: [
+    {
+      tag: "path",
+      attrs: { d: "M4 8h3l2-3h6l2 3h3v11H4z", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "1.8" },
+    },
+    { tag: "circle", attrs: { cx: "12", cy: "13", r: "3.5", "stroke-width": "1.8" } },
+  ],
+  image: [
+    { tag: "rect", attrs: { x: "4", y: "4", width: "16", height: "16", rx: "3", "stroke-width": "1.8" } },
+    { tag: "circle", attrs: { cx: "9.5", cy: "9.5", r: "1.5", "stroke-width": "1.8" } },
+    {
+      tag: "path",
+      attrs: { d: "M20 15l-4.5-4.5L6 20", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "1.8" },
+    },
+  ],
   checkBold: [
     {
       tag: "path",

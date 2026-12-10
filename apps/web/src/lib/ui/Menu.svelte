@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Popover from "./Popover.svelte";
+  import Icon from "./Icon.svelte";
+  import type { IconName } from "./icons";
   let {
     label,
     items,
@@ -16,6 +18,7 @@
     items: {
       id: string;
       label: string;
+      icon?: IconName;
       disabled?: boolean;
       destructive?: boolean;
       onselect: () => void;
@@ -47,14 +50,14 @@
         role="menuitem"
         disabled={item.disabled}
         style="color: var(--foreground); border-radius: var(--radius-sm);"
-        class="block w-full px-3 py-2 text-left text-sm hover:bg-accent focus:bg-accent disabled:opacity-50"
+        class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent focus:bg-accent disabled:opacity-50"
         class:!text-[var(--danger-foreground)]={item.destructive}
         onclick={() => {
           close();
           item.onselect();
         }}
       >
-        {item.label}
+        {#if item.icon}<Icon name={item.icon} class="menu-icon" />{/if}{item.label}
       </button>
     {/each}
   {/snippet}
@@ -63,3 +66,12 @@
 {#snippet dots()}<svg class="w-[18px] h-[18px] text-muted-foreground" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
   </svg>{/snippet}
+
+<style>
+  :global(.menu-icon) {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    color: var(--muted-foreground);
+  }
+</style>

@@ -54,13 +54,24 @@ test("a draft upload has a tappable removal control and stays out of Artifacts",
   expect((await response.json()).files).not.toContainEqual(expect.objectContaining({ name: "draft.txt" }));
 });
 
-test("a focused Ask or Reply opens Attach on the first touch and preserves the draft", async ({ page }) => {
+test("a focused Ask or Reply opens + on the first touch, offers the camera, and preserves the draft", async ({ page }) => {
   await page.goto("/#/new");
   const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
   const check = async (box: typeof ask, draft: string) => {
     await box.fill(draft);
     await expect(box).toBeFocused();
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Attach files" }).tap()]);
+    await page.getByRole("button", { name: "Add to message" }).tap();
+    const menu = page.getByRole("menu", { name: "Add to message" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Take photo", "Photos", "Files"]);
+    const [camera] = await Promise.all([page.waitForEvent("filechooser"), menu.getByRole("menuitem", { name: "Take photo" }).tap()]);
+    expect(camera.isMultiple()).toBe(false);
+    expect(
+      await camera.element().evaluate((el) => [(el as HTMLInputElement).accept, (el as HTMLInputElement).getAttribute("capture")]),
+    ).toEqual(["image/*", "environment"]);
+    await camera.setFiles([]);
+    await page.getByRole("button", { name: "Add to message" }).tap();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), menu.getByRole("menuitem", { name: "Files" }).tap()]);
+    expect(chooser.isMultiple()).toBe(true);
     await chooser.setFiles([]);
     await expect(box).toHaveText(draft);
   };
