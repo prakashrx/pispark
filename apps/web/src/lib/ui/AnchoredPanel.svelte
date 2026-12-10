@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** Compact: phones (design language §7). */
-  const COMPACT = "(max-width: 599.98px)";
+  export const COMPACT = "(max-width: 599.98px)";
 </script>
 
 <script lang="ts">

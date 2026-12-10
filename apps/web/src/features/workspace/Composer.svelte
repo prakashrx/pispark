@@ -12,6 +12,9 @@
   import { Attachments, BLOCKED } from "./attachments.svelte";
   import Selector from "../../lib/ui/Selector.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
+  import Menu from "../../lib/ui/Menu.svelte";
+  import { COMPACT } from "../../lib/ui/AnchoredPanel.svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import type { Session } from "./session.svelte";
   import { useSession, useSessions } from "./session-client.svelte";
   import { OWN_COMMANDS, ownCommand } from "./own-commands";
@@ -26,6 +29,22 @@
   const text = $derived(mode === "ask" ? sessions.askDraft : (session?.draft ?? ""));
   let input: RichInput | undefined = $state();
   let picker: HTMLInputElement | undefined = $state();
+  /** Opens the device's picker: any files, only images, or straight to the camera. */
+  function openPicker(kind: "files" | "photos" | "camera") {
+    if (!picker) return;
+    picker.accept = kind === "files" ? "" : "image/*";
+    picker.multiple = kind !== "camera";
+    if (kind === "camera") picker.setAttribute("capture", "environment");
+    else picker.removeAttribute("capture");
+    picker.click();
+  }
+  // On a phone + offers the camera and photos too; elsewhere it opens the file picker.
+  const phone = new MediaQuery(COMPACT);
+  const addItems = [
+    { id: "camera", label: "Take photo", icon: "camera" as const, onselect: () => openPicker("camera") },
+    { id: "photos", label: "Photos", icon: "image" as const, onselect: () => openPicker("photos") },
+    { id: "files", label: "Files", icon: "file" as const, onselect: () => openPicker("files") },
+  ];
   // While this box shows the session, what is put into its reply goes in at the cursor.
   $effect(() => {
     if (mode === "reply" && session && input) return session.showIn(input);
@@ -345,16 +364,25 @@
       <input
         bind:this={picker}
         type="file"
-        multiple
         hidden
         onchange={() => {
           input?.insertFiles([...(picker?.files ?? [])]);
           if (picker) picker.value = "";
         }}
       />
-      <Button variant="ghost" aria-label="Attach files" title="Attach files" class="attach-btn" onclick={() => picker?.click()}>
-        <Icon name="plus" class="w-[18px] h-[18px]" />
-      </Button>
+      {#if phone.current}<span class="attach-menu">
+          <Menu label="Add to message" items={addItems}>
+            {#snippet trigger()}<Icon name="plus" class="w-[18px] h-[18px]" />{/snippet}
+          </Menu>
+        </span>{:else}<Button
+          variant="ghost"
+          aria-label="Attach files"
+          title="Attach files"
+          class="attach-btn"
+          onclick={() => openPicker("files")}
+        >
+          <Icon name="plus" class="w-[18px] h-[18px]" />
+        </Button>{/if}
       {#if mode === "reply"}<ContributionPoint point="session.input.actions" />{/if}
       <span class="flex-1"></span>
       <!-- One button: Send, Stop while a reply runs, Cancel while the message waits its turn. -->
@@ -519,7 +547,8 @@
     gap: 0.25rem;
     margin-left: -0.375rem;
   }
-  .composer :global(.attach-btn) {
+  .composer :global(.attach-btn),
+  .attach-menu :global(.ui-button) {
     width: 2.25rem;
     height: 2.25rem;
     padding: 0;
