@@ -8,6 +8,10 @@ import { mcpConfig } from "../src/core/runtime/mcp.js";
 import { SignIns } from "../src/core/sign-in/sign-in.js";
 import { RuntimeError } from "../src/core/runtime/errors.js";
 import { testHome } from "./fixtures/home.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
+import { McpHttp } from "../src/http/mcp-http.js";
+import type { McpRegistry } from "../src/core/runtime/mcp-registry.js";
 
 async function fixture(t: import("node:test").TestContext) {
   const h = await testHome("pispark-mcp-");
@@ -76,4 +80,21 @@ test("the sign-in callback finishes only a sign-in PiSpark is waiting on", async
   const { servers } = await fixture(t);
   assert.equal(servers.callback("http://127.0.0.1:3000/oauth/callback?code=x&state=nobody"), false);
   assert.equal(servers.callback("http://127.0.0.1:3000/oauth/callback?code=x"), false);
+});
+
+test("over the remote address, the callback is read at the same https address the sign-in sent the service to", async () => {
+  const seen: string[] = [];
+  const servers = {
+    signIn: async (_name: string, redirect: string) => (seen.push(redirect), { id: "s", token: "t" }),
+    callback: (address: string) => (seen.push(address), true),
+  } as unknown as McpServers;
+  const http = new McpHttp(servers, {} as McpRegistry);
+  const response = { writeHead: () => {}, end: () => {}, setHeader: () => {} } as unknown as ServerResponse;
+  const remote = { local: false } as const;
+  const host = "desk.tail0.ts.net";
+  const signIn = Readable.from([Buffer.from(JSON.stringify({ name: "docs" }))]) as unknown as IncomingMessage;
+  Object.assign(signIn, { method: "POST", headers: { host, "content-type": "application/json" } });
+  await http.handle(signIn, response, "/api/mcp/sign-in", remote);
+  await http.callback({ headers: { host }, url: "/oauth/callback?code=x&state=y" } as IncomingMessage, response, remote);
+  assert.deepEqual(seen, [`https://${host}/oauth/callback`, `https://${host}/oauth/callback?code=x&state=y`]);
 });
