@@ -243,7 +243,7 @@ export class SessionHttp {
     const remotePath = path === "/api/remote" || path.startsWith("/api/remote/");
     // A service returning from a sign-in PiSpark started: matched by its one-time state, not by device,
     // since the browser it lands in may not send the pairing cookie (or never paired: the phone app).
-    if (path === "/oauth/callback" && method === "GET") return this.mcp.callback(request, response);
+    if (path === "/oauth/callback" && method === "GET") return this.mcp.callback(request, response, who);
     // A device at the remote address that hasn't paired may only ask what it is, and pair.
     if (!who.local && !who.device && !(remotePath && ["/api/remote/me", "/api/remote/pair"].includes(path)))
       return sendJson(response, 401, { error: "unpaired" });

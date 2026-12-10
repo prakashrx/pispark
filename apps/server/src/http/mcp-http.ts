@@ -20,6 +20,9 @@ const BODIES = {
   entry: taking({ name: Type.String({ minLength: 3, maxLength: 200, pattern: "^[A-Za-z0-9.-]+/[A-Za-z0-9._-]+$" }) }),
 };
 
+/** The address the browser reached PiSpark at (admitted, so ours): the remote address is served over HTTPS. */
+const origin = (request: IncomingMessage, who: Admission) => `${who.local ? "http" : "https"}://${request.headers.host}`;
+
 /** The page the service sends the browser back to: says how it went, in plain words. */
 const page = (done: boolean) =>
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PiSpark</title>` +
@@ -39,9 +42,8 @@ export class McpHttp {
     readonly registry: McpRegistry,
   ) {}
 
-  async callback(request: IncomingMessage, response: ServerResponse) {
-    const host = request.headers.host ?? "localhost";
-    const done = this.servers.callback(`http://${host}${request.url}`);
+  async callback(request: IncomingMessage, response: ServerResponse, who: Admission) {
+    const done = this.servers.callback(`${origin(request, who)}${request.url}`);
     response.writeHead(done ? 200 : 410, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     response.end(page(done));
   }
@@ -99,7 +101,7 @@ export class McpHttp {
       case "/api/mcp/sign-in": {
         const { name } = BODIES.named(input);
         // The service sends the browser back to the address it reached PiSpark at (admitted, so ours).
-        const redirect = `${who.local ? "http" : "https"}://${request.headers.host}/oauth/callback`;
+        const redirect = `${origin(request, who)}/oauth/callback`;
         return sendJson(response, 201, await servers.signIn(name, redirect, who.local && hasDesktop() ? "here" : "elsewhere"));
       }
       default:
