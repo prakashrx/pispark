@@ -13,8 +13,7 @@
   import Selector from "../../lib/ui/Selector.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
   import Menu from "../../lib/ui/Menu.svelte";
-  import { COMPACT } from "../../lib/ui/AnchoredPanel.svelte";
-  import { MediaQuery } from "svelte/reactivity";
+  import { watchCompact } from "../../lib/ui/AnchoredPanel.svelte";
   import type { Session } from "./session.svelte";
   import { useSession, useSessions } from "./session-client.svelte";
   import { OWN_COMMANDS, ownCommand } from "./own-commands";
@@ -39,7 +38,8 @@
     picker.click();
   }
   // On a phone + offers the camera and photos too; elsewhere it opens the file picker.
-  const phone = new MediaQuery(COMPACT);
+  let phone = $state(false);
+  $effect(() => watchCompact((compact) => (phone = compact)));
   const addItems = [
     { id: "camera", label: "Take photo", icon: "camera" as const, onselect: () => openPicker("camera") },
     { id: "photos", label: "Photos", icon: "image" as const, onselect: () => openPicker("photos") },
@@ -364,13 +364,14 @@
       <input
         bind:this={picker}
         type="file"
+        multiple
         hidden
         onchange={() => {
           input?.insertFiles([...(picker?.files ?? [])]);
           if (picker) picker.value = "";
         }}
       />
-      {#if phone.current}<span class="attach-menu">
+      {#if phone}<span class="attach-menu">
           <Menu label="Add to message" items={addItems}>
             {#snippet trigger()}<Icon name="plus" class="w-[18px] h-[18px]" />{/snippet}
           </Menu>
