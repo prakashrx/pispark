@@ -26,6 +26,10 @@
   const text = $derived(mode === "ask" ? sessions.askDraft : (session?.draft ?? ""));
   let input: RichInput | undefined = $state();
   let picker: HTMLInputElement | undefined = $state();
+  // While this box shows the session, what is put into its reply goes in at the cursor.
+  $effect(() => {
+    if (mode === "reply" && session && input) return session.showIn(input);
+  });
   // A project agent works in its own folder; Ask's choice waits for the next other agent.
   const bound = $derived(sessions.agents.items.find((p) => p.id === sessions.agents.selected)?.folder);
   const agentOptions = $derived([
