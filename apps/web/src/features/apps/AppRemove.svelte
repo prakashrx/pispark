@@ -35,8 +35,8 @@
       }
       for (const routine of stopped) await client.routines.set(routine, false);
       await client.refresh();
-      if (router.route.name === "app" && router.route.id === id) go({ name: "home" });
-      attention.say(`Removed ${name} from Home`, {
+      if (router.route.name === "app" && router.route.id === id) go({ name: "apps" });
+      attention.say(`Removed ${name} from Apps`, {
         label: "Undo",
         run: () =>
           void client.agents
@@ -57,9 +57,9 @@
 </script>
 
 <ConfirmDialog
-  title={`Remove ${app.name} from Home?`}
-  text={`${app.name} leaves Home${running.length ? " and stops running on its own" : ""}. Nothing is deleted: its agent and everything it saved are kept. It is listed under Agents, where you can make it an app again or delete it.`}
-  action="Remove from Home"
+  title={`Remove ${app.name} from Apps?`}
+  text={`${app.name} leaves Apps${running.length ? " and stops running on its own" : ""}. Nothing is deleted: its agent and everything it saved are kept. It is listed under Agents, where you can make it an app again or delete it.`}
+  action="Remove from Apps"
   {busy}
   onconfirm={() => void remove()}
   oncancel={onclose}

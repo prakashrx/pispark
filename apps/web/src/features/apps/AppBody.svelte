@@ -33,7 +33,7 @@
   <div class="note">
     <p class="note-title">There is no app here</p>
     <p>It may have been removed, or it is no longer an app.</p>
-    {#if !placed}<a class="ui-button" href={href({ name: "home" })}>Home</a>{/if}
+    {#if !placed}<a class="ui-button" href={href({ name: "apps" })}>Apps</a>{/if}
   </div>
 {:else if frame.stage === "failed"}
   <div class="note" role="alert">
@@ -47,7 +47,7 @@
       <a class="ui-button" href={href({ name: "session", id: session.id })}>Open its session</a>
     {:else}
       <p>{failed}</p>
-      {#if !placed}<a class="ui-button" href={href({ name: "home" })}>Home</a>{/if}
+      {#if !placed}<a class="ui-button" href={href({ name: "apps" })}>Apps</a>{/if}
     {/if}
   </div>
 {:else}

@@ -2,7 +2,7 @@ import type { SessionInfo } from "../../../../server/src/contract/protocol";
 import { foremostState, parentState, sessionState, STATE_WORDS, type SessionState } from "../workspace/session-presentation";
 
 /**
- * How an app stands, for its icon on Home and its App info: read from the session list alone, so
+ * How an app stands, for its icon on Apps and its App info: read from the session list alone, so
  * nothing has to run to draw it.
  */
 export interface AppStanding {

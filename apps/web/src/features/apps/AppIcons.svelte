@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
-   * Apps on Home: an app is opened from here. One form at every size: the app's mark with its name
-   * under it, and on the mark's corner its state or how many notes it left since you looked. On compact they sit four
-   * across above the sessions; where there is room (`home`) they are a centred row above the
-   * message box, with the app's line on hover or focus and a "more" button.
+   * The apps, as a home screen sets them: an app is opened from here. Each is its mark with its name
+   * under it, and on the mark's corner its state or how many notes it left since you looked. Where
+   * there is room they sit in a roomy grid, each with its line under its name and a "more" button;
+   * on compact, four across, with the line read out only.
    *
    * What you do to an app lives outside it, here: Open, Change, App info and Remove, from a
    * right-click, a long press, the menu key or Shift+F10, or the "more" button.
@@ -17,13 +17,13 @@
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Menu from "../../lib/ui/Menu.svelte";
   import SessionMark from "../workspace/SessionMark.svelte";
+  import { layout } from "../../shell/layout.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
   import type { AgentSummary } from "../../../../server/src/contract/agent-protocol";
   import AppRemove from "./AppRemove.svelte";
   import { build, canBuild } from "./app-builder";
   import { appStanding } from "./app-standing";
 
-  let { home = false }: { home?: boolean } = $props();
   const client = useSessions();
   const id = $props.id();
   const apps = $derived(
@@ -31,6 +31,7 @@
   );
   let removing = $state<AgentSummary>();
   const builds = $derived(canBuild(client));
+  const compact = $derived(layout.size === "compact");
   // New app: named in place, where the tile was.
   let naming = $state(false);
   let name = $state("");
@@ -86,15 +87,15 @@
 </script>
 
 {#if apps.length || builds}
-  <nav class="apps" class:home aria-labelledby={id}>
-    <h2 {id} class={home ? "sr-only" : "label"}>Apps</h2>
+  <nav class="apps" class:compact aria-labelledby={id}>
+    <h2 {id} class="sr-only">Apps</h2>
     <ul class="grid">
       {#each apps as { agent, state, line, badge } (agent.id)}
         <li class="cell">
           <a
             class="icon"
             href={href({ name: "app", id: agent.id })}
-            aria-describedby={line ? `${id}-${agent.id}` : undefined}
+            aria-describedby={line && compact ? `${id}-${agent.id}` : undefined}
             onpointerdown={pressStart}
             onpointerup={pressEnd}
             onpointercancel={pressEnd}
@@ -125,9 +126,10 @@
             <span class="name">
               {agent.name}{#if badge}<span class="sr-only">({badge} new)</span>{/if}
             </span>
+            {#if line && !compact}<span class="line">{line}</span>{/if}
           </a>
-          <!-- The app's line: shown on hover or focus where there is a pointer, always read out. -->
-          {#if line}<span id={`${id}-${agent.id}`} class={home ? "hint" : "sr-only"} role={home ? "tooltip" : undefined}>{line}</span>{/if}
+          <!-- On compact the line has no room: it is read out. -->
+          {#if line && compact}<span id={`${id}-${agent.id}`} class="sr-only">{line}</span>{/if}
           <span class="more">
             <Menu
               label={`Actions for ${agent.name}`}
@@ -179,20 +181,13 @@
 <style>
   .apps {
     width: 100%;
-    --under: var(--sidebar, var(--background));
+    --under: var(--background);
   }
-  .label {
-    padding: 0.75rem 0.75rem 0.25rem;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    color: var(--muted-foreground);
-  }
-  /* Compact: four across, above the sessions. */
+  /* Where there is room: a roomy grid, as a tablet's home screen. */
   .grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.25rem;
-    padding: 0 0.25rem 0.25rem;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 1.5rem 0.5rem;
   }
   .cell {
     position: relative;
@@ -202,33 +197,89 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    min-height: 5.25rem;
-    padding: 0.625rem 0.125rem 0.375rem;
-    border-radius: var(--radius-md);
+    width: 100%;
+    padding: 0.75rem 0.25rem 0.5rem;
+    border-radius: var(--radius-lg);
     text-align: center;
     /* A long press opens the icon's menu, not the browser's own for a link. */
     -webkit-touch-callout: none;
     user-select: none;
   }
+  /* Pointed at or focused; on touch only while pressed, so a tap leaves no highlight behind. */
+  .cell:focus-within {
+    --under: var(--accent);
+  }
+  .cell:focus-within .icon,
   .icon:active {
-    background: var(--sidebar-hover, var(--accent));
+    background: var(--accent);
+  }
+  @media (hover: hover) {
+    .cell:hover {
+      --under: var(--accent);
+    }
+    .cell:hover .icon {
+      background: var(--accent);
+    }
   }
   .mark {
     position: relative;
+    margin-bottom: 0.625rem;
+  }
+  /* The mark reads as an icon on any surface: its own edge and a soft lift, not a card around it. */
+  .mark :global(.identity),
+  .plus {
+    width: 4.5rem;
+    height: 4.5rem;
+    border-radius: 1.125rem;
+  }
+  .mark :global(.identity) {
+    font-size: 1.75rem;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent),
+      0 1px 2px rgb(0 0 0 / 0.06),
+      0 8px 20px -10px rgb(0 0 0 / 0.3);
+  }
+  .name,
+  .line {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .name {
+    font-size: var(--text-sm);
+    font-weight: 500;
+  }
+  .line {
+    margin-top: 0.125rem;
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
+  }
+  /* A phone: four across, as its own home screen sets them. */
+  .compact .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem 0;
+  }
+  .compact .icon {
+    padding: 0.5rem 0.125rem 0.375rem;
+  }
+  .compact .mark {
     margin-bottom: 0.375rem;
   }
-  /* The mark reads as an icon on any surface: its own edge, not a card around it. */
-  .mark :global(.identity) {
-    width: 3rem;
-    height: 3rem;
-    border-radius: var(--radius-md);
-    box-shadow:
-      0 0 0 1px var(--border),
-      var(--shadow-sm);
+  .compact .mark :global(.identity),
+  .compact .plus {
+    width: 3.5rem;
+    height: 3.5rem;
+    border-radius: 0.9375rem;
+  }
+  .compact .mark :global(.identity) {
+    font-size: 1.375rem;
+  }
+  .compact .name {
+    font-size: var(--text-xs);
   }
   /* New app: an empty place for one, not an app. */
   .new {
-    width: 100%;
     color: var(--muted-foreground);
   }
   .new:hover,
@@ -238,21 +289,11 @@
   .plus {
     display: grid;
     place-items: center;
-    width: 3rem;
-    height: 3rem;
     border: 1px dashed var(--border-strong, var(--border));
-    border-radius: var(--radius-md);
   }
   /* Named in place: the tile becomes the field, with no dialog over the page. */
   .cell.naming {
     grid-column: 1 / -1;
-  }
-  .home .cell.naming {
-    flex: 0 0 100%;
-    width: 100%;
-  }
-  .home .cell.naming:hover,
-  .home .cell.naming:focus-within {
     --under: var(--background);
   }
   .new-form {
@@ -296,18 +337,10 @@
     font-variant-numeric: tabular-nums;
     box-shadow: 0 0 0 2px var(--under);
   }
-  .name {
-    max-width: 100%;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   /*
-   * The "more" button is the menu's own, at the icon's corner; the menu hangs under the whole icon,
-   * so it does not cover the app it is for. Compact has no pointer to show the button to: it stays
-   * for assistive technology, and a long press opens the same menu.
+   * The "more" button is the menu's own, at the icon's corner, shown on hover or focus; the menu
+   * hangs under the whole icon, so it does not cover the app it is for. Compact has no pointer to
+   * show the button to: it stays for assistive technology, and a long press opens the same menu.
    */
   .more {
     position: absolute;
@@ -315,84 +348,33 @@
     display: flex;
     justify-content: flex-end;
     align-items: flex-start;
-    padding: 0.125rem;
+    padding: 0.25rem;
     pointer-events: none;
   }
   .more > :global(div) {
     position: static;
   }
   .more :global(.ui-button) {
-    min-width: 1.25rem;
-    width: 1.25rem;
-    height: 1.25rem;
-    min-height: 1.25rem;
+    min-width: 1.5rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    min-height: 1.5rem;
     padding: 0;
     opacity: 0;
+    pointer-events: auto;
+  }
+  .compact .more :global(.ui-button) {
+    pointer-events: none;
   }
   .more :global(.layer) {
     pointer-events: auto;
   }
-  .home .more :global(.ui-button) {
-    pointer-events: auto;
-  }
-  .home .cell:hover .more :global(.ui-button),
-  .home .cell:focus-within .more :global(.ui-button),
-  .home .more :global(.ui-button[aria-expanded="true"]) {
+  .cell:hover .more :global(.ui-button),
+  .cell:focus-within .more :global(.ui-button),
+  .more :global(.ui-button[aria-expanded="true"]) {
     opacity: 1;
   }
-
-  /* Where there is room: a centred row above the message box. */
-  .home {
-    --under: var(--background);
-  }
-  .home .grid {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    padding: 0;
-  }
-  .home .cell {
-    width: 6.5rem;
-  }
-  .home .cell:hover,
-  .home .cell:focus-within {
-    --under: var(--accent);
-  }
-  .home .cell:hover .icon,
-  .home .cell:focus-within .icon {
-    background: var(--accent);
-  }
-  /* The app's line, above the icon it belongs to, clear of the greeting. */
-  .hint {
-    position: absolute;
-    z-index: 5;
-    bottom: calc(100% + 0.25rem);
-    left: 50%;
-    translate: -50% 0;
-    width: max-content;
-    max-width: 15rem;
-    padding: 0.375rem 0.625rem;
-    border-radius: var(--radius-sm);
-    background: var(--foreground);
-    color: var(--background);
-    font-size: var(--text-xs);
-    line-height: 1.4;
-    text-align: center;
-    pointer-events: none;
+  .compact .more :global(.ui-button) {
     opacity: 0;
-    transition: opacity 120ms ease 250ms;
-  }
-  .cell:hover .hint,
-  .icon:focus-visible ~ .hint {
-    opacity: 1;
-  }
-  /* With its menu open, the line would sit over it. */
-  .cell:has(:global([aria-expanded="true"])) .hint {
-    opacity: 0;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .hint {
-      transition: none;
-    }
   }
 </style>

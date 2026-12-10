@@ -64,7 +64,7 @@
   <div class="scroll"><AppBody {frame} {session} {failed} /></div>
   <!-- The way out: PiSpark's one control on an app, small and over its corner, only where the sidebar is not beside it. -->
   {#if compact}
-    <a class="corner" href={href({ name: "home" })} aria-label="Back to Home" title="Back to Home">
+    <a class="corner" href={href({ name: "apps" })} aria-label="Back to Apps" title="Back to Apps">
       <span class="dot"><Icon name="back" class="h-4 w-4" /></span>
     </a>
   {:else if layout.menuShown}

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * The app's navigation: PiSpark's mark, then Agents, Settings and New session as icons; Search,
-   * Apps (on compact), sessions by date, Archived. The mark is also the status: it says when a
+   * Apps (a row that opens their own screen), sessions by date, Archived. The mark is also the status: it says when a
    * session works, how many wait for you and when a run didn't work, and pressing it shows Now in
    * place of the sessions. The same content is the sidebar on expanded, the drawer on medium and
    * the first screen on compact.
@@ -11,7 +11,9 @@
   import Input from "../lib/ui/Input.svelte";
   import InputFrame from "../lib/ui/InputFrame.svelte";
   import SparkMark from "../lib/ui/SparkMark.svelte";
-  import AppIcons from "../features/apps/AppIcons.svelte";
+  import { canBuild, isBuild } from "../features/apps/app-builder";
+  import { appStanding } from "../features/apps/app-standing";
+  import SessionMark from "../features/workspace/SessionMark.svelte";
   import SessionTree from "../features/workspace/SessionTree.svelte";
   import SessionRow from "../features/workspace/SessionRow.svelte";
   import { useSessions } from "../features/workspace/session-client.svelte";
@@ -38,8 +40,15 @@
   const newestFirst = $derived([...client.sessions].sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)));
   // A session another one started is listed under it (when that one is listed). An app's own
   // session is the app, and the other sessions of its agent are its work: App info lists them.
+  // The conversations apps are built in are on Apps.
   const listed = $derived(new Set(client.sessions.map((session) => session.id)));
-  const roots = $derived(newestFirst.filter((session) => !session.agent?.home && !(session.parent && listed.has(session.parent))));
+  const roots = $derived(
+    newestFirst.filter((session) => !session.agent?.home && !isBuild(session) && !(session.parent && listed.has(session.parent))),
+  );
+  // Apps: one row, there when there are apps or they can be built; it says when one needs you.
+  const apps = $derived(client.agents.items.filter((agent) => agent.valid && agent.home));
+  const showApps = $derived(apps.length > 0 || canBuild(client));
+  const appNeedsYou = $derived(apps.some((agent) => appStanding(agent.id, client.sessions).state === "needs-you"));
   $effect(() => {
     if (screen) client.phoneList.query = query;
   });
@@ -135,8 +144,11 @@
       if (screen) client.phoneList.top = event.currentTarget.scrollTop;
     }}
   >
-    <!-- Now holds only what is for you: an app is a line there when it waits, fails or finishes. -->
-    {#if screen && !layout.now && !needle}<AppIcons />{/if}
+    <!-- Apps: a screen of their own, one row above the sessions; it says when one needs you. -->
+    {#if showApps && !layout.now && !needle}<a class="nav-item apps-row" href="#/apps" aria-current={at("apps")}>
+        <Icon name="apps" class="h-4 w-4" /><span class="flex-1">Apps</span>
+        {#if appNeedsYou}<SessionMark state="needs-you" />{/if}
+      </a>{/if}
     {#if layout.now}<nav aria-label="Now"><NowList {now} /></nav>
     {:else}<nav aria-label="Sessions" bind:this={sessionsNav}>
         {#if needle}
@@ -323,6 +335,9 @@
     padding: 0.75rem;
     font-size: var(--text-md);
     color: var(--muted-foreground);
+  }
+  .apps-row {
+    margin-bottom: 0.25rem;
   }
   .archived {
     margin-top: 0.5rem;

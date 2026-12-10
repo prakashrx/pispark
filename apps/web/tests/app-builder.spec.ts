@@ -2,11 +2,13 @@ import { expect, type Page } from "@playwright/test";
 import { hostedTest as test } from "./isolated-host";
 import { openView } from "./panels";
 
-// App Builder comes with PiSpark. "New app" on Home and "Change" on an app open the conversation an
+// App Builder comes with PiSpark. "New app" on Apps and "Change" on an app open the conversation an
 // app is built in, with the app itself running beside it: there is no draft and nothing to publish.
 // A turn of App Builder that changed the app can be undone, once. "Feed app" is an app.
 const apps = (page: Page) => page.getByRole("navigation", { name: "Apps" });
 const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
+/** The conversations apps are being built in: on Apps, not among the sessions. */
+const building = (page: Page) => page.getByRole("region", { name: "Being built" });
 const chip = (page: Page, state: string) => page.getByRole("button", { name: state, exact: true });
 const feed = (page: Page) => page.getByRole("region", { name: "Feed app", exact: true });
 const reply = (page: Page) =>
@@ -26,7 +28,7 @@ async function dataFolder(page: Page) {
   };
 }
 const change = async (page: Page) => {
-  await page.goto("/");
+  await page.goto("/#/apps");
   await apps(page).getByRole("button", { name: "Actions for Feed app" }).click();
   await page.getByRole("menuitem", { name: "Change" }).click();
   await expect(page).toHaveURL(/#\/s\/[0-9a-f-]+\/view\/preview$/);
@@ -36,12 +38,12 @@ const turn = async (page: Page, text = "done") => {
   await reply(page).fill(text);
   await reply(page).press("Enter");
 };
-test("a new app is named in place on Home, built in its own folder beside the conversation, and is on Home once it has a page", async ({
+test("a new app is named in place on Apps, built in its own folder beside the conversation, and is an app once it has a page", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/");
+  await page.goto("/#/apps");
   const tile = apps(page).getByRole("button", { name: "New app" });
   await tile.focus();
   await page.keyboard.press("Enter");
@@ -59,7 +61,7 @@ test("a new app is named in place on Home, built in its own folder beside the co
   await expect(page).toHaveURL(/#\/s\/[0-9a-f-]+\/view\/preview$/);
   // The conversation, named after the app, and the app beside it: nothing to show yet, and nothing to publish.
   await expect(reply(page)).toBeVisible();
-  await expect(sessions(page).getByRole("link", { name: /Reading list/ })).toBeVisible();
+  await expect(sessions(page).getByRole("link", { name: /Reading list/ })).toHaveCount(0);
   await expect(page.getByText("Nothing to show yet")).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish" })).toHaveCount(0);
   // Where it is is a chip. It opens what the app runs on, over the page; Escape closes it and focus returns.
@@ -71,11 +73,12 @@ test("a new app is named in place on Home, built in its own folder beside the co
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();
   await expect(chip(page, "New")).toBeFocused();
-  // Until it has a page, it is no app on Home.
-  await page.goto("/");
+  // Until it has a page, it is no app; its conversation is listed on Apps, under Being built.
+  await page.goto("/#/apps");
   await expect(apps(page).getByRole("link")).toHaveText([/Feed app/, /Log app/]);
+  await expect(building(page).getByRole("link", { name: /Reading list/ })).toBeVisible();
 
-  // App Builder builds it: it is on Home at once, with no reload.
+  // App Builder builds it: it is on Apps at once, with no reload.
   const files = await dataFolder(page);
   await files.put(
     "agents/reading-list/extensions/app/index.ts",
@@ -92,7 +95,7 @@ test("a new app is named in place on Home, built in its own folder beside the co
     JSON.stringify({ name: "Reading list", home: "list", resources: { extensions: ["local:app"] } }),
   );
   await expect(apps(page).getByRole("link")).toHaveText([/Feed app/, /Log app/, /Reading list/], { timeout: 20_000 });
-  await sessions(page)
+  await building(page)
     .getByRole("link", { name: /Reading list/ })
     .click();
   await openView(page, "Preview");
@@ -110,7 +113,7 @@ test("an app is changed in place: what changed shows at once, and a turn's chang
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await change(page);
-  // The app itself runs beside the conversation, as it is on Home.
+  // The app itself runs beside the conversation, as it is on Apps.
   await expect(feed(page).getByRole("heading", { name: "Today's stories" })).toBeVisible();
   await expect(reply(page)).toBeVisible();
   await expect(chip(page, "Running")).toBeVisible();
@@ -127,7 +130,7 @@ test("an app is changed in place: what changed shows at once, and a turn's chang
   await expect(page.getByText(/^Shown at/)).toHaveCount(0);
   await page.getByRole("radiogroup", { name: "Preview size" }).getByText("Desktop").click();
 
-  // App Builder's turn changes the app: it shows beside the conversation and on Home alike, and Undo is over the reply box.
+  // App Builder's turn changes the app: it shows beside the conversation and on Apps alike, and Undo is over the reply box.
   await turn(
     page,
     `tool:bash:${JSON.stringify({ command: `sed -i "s/Today's stories/Today's top stories/" extensions/app/Today.svelte` })}`,
@@ -162,7 +165,7 @@ test("an app that does not load says why, where you see it; App Builder can be a
   const alert = page.getByRole("alert").filter({ hasText: "Feed app did not load" });
   await expect(alert).toBeVisible({ timeout: 20_000 });
   await expect(alert).toContainText("extensions/broken/index.ts: items is not defined");
-  await expect(alert).toContainText("It shows the same on Home until it loads again.");
+  await expect(alert).toContainText("It shows the same on Apps until it loads again.");
   await alert.getByRole("button", { name: "Ask App Builder to fix it" }).click();
   await expect(page.getByText("The app does not load. Find out why and fix it.")).toBeVisible();
   // The code is put right: the app comes back by itself.

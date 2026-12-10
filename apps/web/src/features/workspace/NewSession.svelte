@@ -2,13 +2,12 @@
   /**
    * New session (set 2). Where there's room the greeting and the composer sit together in the
    * middle of the screen; on a phone the composer stays at the bottom, under the thumb. The
-   * folder, agent and model sit under the composer. This is Home where there is room: the apps
-   * sit above the greeting. On a phone Home is the list screen, and they are there.
+   * folder, agent and model sit under the composer. This is Home where there is room; apps have
+   * a screen of their own.
    */
   import Screen from "../../shell/Screen.svelte";
   import { layout } from "../../shell/layout.svelte";
   import Composer from "./Composer.svelte";
-  import AppIcons from "../apps/AppIcons.svelte";
   import { useSessions } from "./session-client.svelte";
 
   const sessions = useSessions();
@@ -39,7 +38,6 @@
 {:else}
   <Screen title="New session">
     <div class="together">
-      <div class="box apps"><AppIcons home /></div>
       {@render greeting()}
       <div class="box"><Composer /></div>
     </div>
@@ -67,10 +65,6 @@
     width: 100%;
     max-width: 44rem;
     text-align: left;
-  }
-  /* With apps above it, the greeting keeps the same distance from them as from the message box. */
-  .apps:empty {
-    display: none;
   }
   .greeting {
     font-size: var(--text-2xl);
