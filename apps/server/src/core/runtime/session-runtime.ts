@@ -80,6 +80,11 @@ const APP_DATA_FILES = 5000;
 /** How long an app is waited for when an extension asks how it stands. */
 const APP_CHECK_MS = 30_000;
 /** Whether a path is this folder, as the file system has it. */
+/** A session in the middle of a turn: waiting for a slot, running, or stopping it. */
+function atWork(session?: Session): boolean {
+  return !!session && ["queued", "running", "cancelling", "stopping"].includes(session.status);
+}
+
 function sameFolder(folder: string): (other: string) => boolean {
   const real = (path: string) => {
     let found = path;
@@ -573,7 +578,8 @@ export class SessionRuntime {
       ...(session?.asking ? { waiting: true } : {}),
       ...(session?.question ? { question: session.question } : {}),
       ...(session?.choice ? { choice: session.choice } : {}),
-      ...(metadata.seenAt && lastActivity > metadata.seenAt ? { unread: true } : {}),
+      // New once it rests: a session at work is not new on every step, only when its turn ends.
+      ...(metadata.seenAt && lastActivity > metadata.seenAt && !atWork(session) ? { unread: true } : {}),
       ...(session?.workingSince ? { workingSince: new Date(session.workingSince).toISOString() } : {}),
       ...(session?.waitingForSlot || (!session && metadata.queued !== undefined) ? { queued: true } : {}),
       ...(metadata.forkOf
