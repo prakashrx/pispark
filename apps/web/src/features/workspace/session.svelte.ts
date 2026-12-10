@@ -115,6 +115,20 @@ export class Session {
     this.draft = text.slice(0, 65536);
     this.draftRevision++;
   }
+  /** The reply box showing this session, which puts text at its cursor; absent while another session is shown. */
+  private input?: { insert(text: string): void };
+  /** A reply box shows this session; the function it returns says it no longer does. */
+  showIn(input: { insert(text: string): void }) {
+    this.input = input;
+    return () => {
+      if (this.input === input) this.input = undefined;
+    };
+  }
+  /** Puts text into the reply at its cursor, over any selection, as pasting would; at the end while the reply isn't shown. */
+  insert(text: string) {
+    if (this.input) this.input.insert(text);
+    else this.setDraft(this.draft + text);
+  }
   /** Edit one of the person's messages in the reply box. */
   edit(entryId: string, text: string) {
     if (!this.editing) this.editing = { entryId, draft: this.draft };

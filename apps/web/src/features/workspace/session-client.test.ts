@@ -500,3 +500,22 @@ test("a lost connection's error goes by itself once the workspace answers again;
     client.dispose();
   }
 });
+test("text put into a reply goes to the box showing it, or at the end while none does", () => {
+  const client = new SessionClient();
+  const session = client.session("insert");
+  session.setDraft("Hello ");
+  session.insert("world");
+  expect(session.draft).toBe("Hello world");
+  const placed: string[] = [];
+  const first = { insert: (text: string) => placed.push(`first:${text}`) };
+  const second = { insert: (text: string) => placed.push(`second:${text}`) };
+  const releaseFirst = session.showIn(first);
+  session.insert("a");
+  // A new box takes over before the old one lets go: the old one's goodbye must not undo it.
+  session.showIn(second);
+  releaseFirst();
+  session.insert("b");
+  expect(placed).toEqual(["first:a", "second:b"]);
+  expect(session.draft).toBe("Hello world");
+  client.dispose();
+});

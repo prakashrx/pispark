@@ -99,6 +99,29 @@
   export function focus() {
     editor.focus();
   }
+  /**
+   * Puts text where the cursor was last in the box, over any selection, as pasting would (undo keeps it); at the end
+   * when the cursor has never been in it. Works while focus is elsewhere, such as on the button that asked.
+   */
+  export function insert(text: string) {
+    const range = last && editor.contains(last.startContainer) ? last : endRange();
+    editor.focus();
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    insertText(text);
+  }
+
+  /** Where the cursor last stood in the box, kept while focus is elsewhere. */
+  let last: Range | undefined;
+  $effect(() => {
+    const keep = () => {
+      const selection = getSelection();
+      if (selection?.rangeCount && editor.contains(selection.anchorNode)) last = selection.getRangeAt(0).cloneRange();
+    };
+    document.addEventListener("selectionchange", keep);
+    return () => document.removeEventListener("selectionchange", keep);
+  });
 
   function chip(id: string): HTMLElement {
     const node = document.createElement("span");
@@ -212,6 +235,9 @@
   function caretRange(): Range {
     const selection = getSelection();
     if (selection?.rangeCount && editor.contains(selection.anchorNode)) return selection.getRangeAt(0);
+    return endRange();
+  }
+  function endRange(): Range {
     const range = document.createRange();
     range.selectNodeContents(editor);
     range.collapse(false);
