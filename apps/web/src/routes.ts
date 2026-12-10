@@ -21,6 +21,8 @@ export type DetailsView = (typeof detailsViews)[number];
 export type Route =
   | { name: "home" }
   | { name: "new" }
+  /** Apps: every app as an icon, and the conversations apps are being built in. */
+  | { name: "apps" }
   /**
    * `panel`: a session's Details as their own screen (compact); wider, the side panel opens on it.
    * `view`: a view an extension offers of the session, by its key: beside the conversation, or a
@@ -48,6 +50,7 @@ export function parseRoute(hash: string): Route {
   const [first, second, third, fourth] = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   switch (first) {
     case "new":
+    case "apps":
     case "archived":
       return { name: first };
     // Background is a section of Settings now; its old address still lands there.
@@ -110,6 +113,8 @@ export function routeTitle(route: Route): string {
       return "New session";
     case "session":
       return "Session";
+    case "apps":
+      return "Apps";
     case "app":
       return route.info ? "App info" : "App";
     case "archived":

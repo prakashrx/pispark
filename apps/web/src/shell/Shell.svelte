@@ -13,6 +13,7 @@
   import SessionScreen from "../features/workspace/SessionScreen.svelte";
   import AppScreen from "../features/apps/AppScreen.svelte";
   import AppInfo from "../features/apps/AppInfo.svelte";
+  import AppsScreen from "../features/apps/AppsScreen.svelte";
   import Screen from "./Screen.svelte";
   import Button from "../lib/ui/Button.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -172,6 +173,8 @@
       {:else}
         <Screen title="Session"><p role="status" class="text-sm text-muted-foreground">Opening…</p></Screen>
       {/if}
+    {:else if route.name === "apps"}
+      <AppsScreen />
     {:else if route.name === "app" && route.info}
       {#key route.id}<AppInfo id={route.id} />{/key}
     {:else if route.name === "app"}

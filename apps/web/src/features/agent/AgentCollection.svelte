@@ -23,7 +23,7 @@
   let base = $state("");
   const visible = $derived(
     client.items
-      // An app is on Home, and its agent is reached from its App info. One that cannot run is listed, so it can be put right.
+      // An app is on Apps, and its agent is reached from its App info. One that cannot run is listed, so it can be put right.
       .filter((item) => !(item.home && item.valid))
       .filter((item) => `${item.name} ${item.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase())),
   );

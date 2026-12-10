@@ -97,7 +97,7 @@
   }
 </script>
 
-<Screen title="App info" backLabel="Home">
+<Screen title="App info" back={{ name: "apps" }} backLabel="Apps">
   {#if app}
     <div class="page">
       <header class="head">
@@ -183,7 +183,7 @@
           <Icon name="person" class="h-4 w-4" /><span class="grow">Its agent</span><Icon name="chevronRight" class="h-4 w-4" />
         </a>
         <div class="end">
-          <button type="button" class="word danger" onclick={() => (removing = true)}>Remove from Home</button>
+          <button type="button" class="word danger" onclick={() => (removing = true)}>Remove from Apps</button>
           <p class="quiet">Nothing is deleted: its agent and everything it saved are kept.</p>
         </div>
       </section>
@@ -194,7 +194,7 @@
     <div class="none">
       <p class="none-title">There is no app here</p>
       <p class="quiet">It may have been removed, or it is no longer an app.</p>
-      <a class="ui-button" href={href({ name: "home" })}>Home</a>
+      <a class="ui-button" href={href({ name: "apps" })}>Apps</a>
     </div>
   {/if}
 </Screen>

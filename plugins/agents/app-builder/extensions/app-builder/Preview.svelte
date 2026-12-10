@@ -205,7 +205,7 @@
           <p class="note-title">{name} did not load</p>
           {#if problem}<p class="why">{problem}</p>{/if}
           <p>
-            It shows the same on Home until it loads again. Ask App Builder to fix it{#if undoable}, or undo its last change over the reply
+            It shows the same on Apps until it loads again. Ask App Builder to fix it{#if undoable}, or undo its last change over the reply
               box{/if}.
           </p>
           <button type="button" class="button" disabled={!!busy} onclick={fix}>Ask App Builder to fix it</button>

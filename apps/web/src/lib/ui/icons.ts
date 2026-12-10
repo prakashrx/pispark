@@ -56,6 +56,12 @@ export const icons = {
       },
     },
   ],
+  apps: [
+    {
+      tag: "path",
+      attrs: { d: "M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z", "stroke-linejoin": "round", "stroke-width": "1.8" },
+    },
+  ],
   archive: [
     {
       tag: "path",

@@ -385,7 +385,7 @@ export default function appBuilder(pi: ExtensionAPI) {
           `You are building the app "${look(at).name}" (id ${at.app}). Your working folder (${at.folder}) is the app itself: what you change is what the person uses. There is no draft and nothing to publish.`,
           "PiSpark loads your change when you call app_check, and once more when your turn ends; not at every file you write. When your turn ends, the person can undo what it changed in one click; only the newest turn's change can be undone.",
           `The app's data is ${at.data}: its real data. The app's code finds it as its working folder (ctx.cwd). Anything you add there to try something, take out again before you finish.`,
-          "The person sees the app running in the Preview view (beside this conversation, or a screen of its own on a phone), at phone and desktop size, and on Home. It comes forward by itself when you finish work that changed the app: no need to tell them to open it.",
+          "The person sees the app running in the Preview view (beside this conversation, or a screen of its own on a phone), at phone and desktop size, and on Apps. It comes forward by itself when you finish work that changed the app: no need to tell them to open it.",
           ...(address(at.app)
             ? [
                 `To look at the app yourself, open ${address(at.app)} in the browser, at phone size and at desktop size. That address is for your browser on the server; to point the person at the app, link /#/app/${at.app} (it opens wherever they are).`,

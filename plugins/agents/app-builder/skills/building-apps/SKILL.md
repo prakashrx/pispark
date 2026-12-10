@@ -7,7 +7,7 @@ description: Build or change a PiSpark app in place. Use for any request to make
 
 An app is an agent with a home view: the person opens it, they do not talk to it. It is one Pi extension (`extensions/app/`) that offers its pages as views, keeps its data as files, and does its work in code, with a model only for the steps that need one.
 
-You build in the app's own folder, which is your working folder: what you change is the app the person uses, beside the conversation and on Home. PiSpark loads your change when you call `app_check` and when your turn ends, not at every file you write. When your turn ends, the person can undo what it changed in one click: only the newest turn's change.
+You build in the app's own folder, which is your working folder: what you change is the app the person uses, beside the conversation and on Apps. PiSpark loads your change when you call `app_check` and when your turn ends, not at every file you write. When your turn ends, the person can undo what it changed in one click: only the newest turn's change.
 
 ## The shape of an app
 
@@ -176,7 +176,7 @@ There is no house style. Choose a look that suits what the app is, and commit to
 
 ## Its icon
 
-Every app has one: it is how the person finds the app on Home, in the phone app and beside everything the app says. Make it when you make the app, in the app's look, and change it when the person asks ("make the icon blue").
+Every app has one: it is how the person finds the app on Apps, in the phone app and beside everything the app says. Make it when you make the app, in the app's look, and change it when the person asks ("make the icon blue").
 
 - **One file, beside `agent.json`:** `icon.svg` (a square `viewBox`, such as `0 0 512 512`), or `icon.png` at 512 × 512. At most 256 KB. PiSpark finds it by its name; nothing else to set.
 - **Square art, background to the edge.** PiSpark rounds the corners, as a phone does: never draw your own rounded tile or a border.
