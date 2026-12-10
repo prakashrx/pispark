@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { dirname, join } from "node:path";
@@ -33,6 +34,19 @@ test("view compiler: one browser module on the page's shared Svelte, addressed b
   assert.match(code, /export\s*\{[^}]*default/);
   assert.equal(await compileView(join(viewExtension, "Counter.svelte"), viewExtension), hash, "same source, same address");
   await assert.rejects(compileView(join(viewExtension, "Broken.svelte"), viewExtension), /Broken\.svelte|Expected|Unexpected/);
+});
+
+test("view compiler: an edited component's styles get a new name, so a page that has the old ones adds them", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "pispark-styled-"));
+  const file = join(folder, "Styled.svelte");
+  const styleName = async (color: string) => {
+    await writeFile(file, `<p class="x">Hi</p>\n<style>.x { color: ${color}; }</style>\n`);
+    return /svelte-[a-z0-9]+/.exec(viewBundle(await compileView(file, folder))!)?.[0];
+  };
+  const red = await styleName("red");
+  assert.ok(red);
+  assert.notEqual(await styleName("blue"), red);
+  assert.equal(await styleName("red"), red, "the same styles keep their name");
 });
 
 test("extensions show components with Pi's bus: points, props, calls back, entries with data, failures", async () => {

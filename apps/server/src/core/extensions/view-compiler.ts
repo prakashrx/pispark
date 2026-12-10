@@ -119,7 +119,15 @@ const svelteFiles: Plugin = {
     build.onLoad({ filter: /\.svelte$/ }, async (args) => {
       const source = await readFile(args.path, "utf8");
       try {
-        const { js } = compile(source, { filename: args.path, generate: "client", css: "injected", runes: true });
+        // Styles are named by what they say, not by the file: an open page adds a component's styles once
+        // per name, so an edited component's new styles would otherwise never reach it.
+        const { js } = compile(source, {
+          filename: args.path,
+          generate: "client",
+          css: "injected",
+          runes: true,
+          cssHash: ({ css, hash }) => `svelte-${hash(css)}`,
+        });
         return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
       } catch (error) {
         return svelteError(error, args.path);

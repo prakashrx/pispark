@@ -36,17 +36,14 @@ export function appStanding(agent: string, sessions: SessionInfo[]): AppStanding
   const work = sessions
     .filter((session) => session !== own && (session.agent.id === agent || started(session)))
     .sort((a, b) => b.lastActivity.localeCompare(a.lastActivity));
-  // A run that PiSpark's restart cut short long ago says nothing about the app today.
-  const workStates = work.map(sessionState).filter((state) => state !== "interrupted");
-  const state = foremostState([
-    own
-      ? parentState(
-          own,
-          work.filter((session) => session.parent === own.id && session.ask),
-        )
-      : "",
-    ...workStates,
-  ]);
+  // A session a restart cut short says nothing about the app today: opening the app picks it up again.
+  const ownState = own
+    ? parentState(
+        own,
+        work.filter((session) => session.parent === own.id && session.ask),
+      )
+    : "";
+  const state = foremostState([ownState, ...work.map(sessionState)].filter((state) => state !== "interrupted"));
   return { own, work, state, line: lineOf(state, own, work), ...(own?.notes ? { badge: own.notes > 99 ? "99+" : String(own.notes) } : {}) };
 }
 
