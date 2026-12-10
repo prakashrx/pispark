@@ -43,11 +43,19 @@ A built-in agent (App Builder, Agent Builder) keeps its memory at the same place
 - **Procedures become skills.** When you ask an agent to remember how to do something, or it follows the same steps a second time, it writes a skill into its own memory, and fixes one that turned out wrong.
 - **Older detail is in the sessions.** The files never need to hold everything: the agent searches earlier sessions with `pispark_find` and reads one with `pispark_look`.
 
-## Switching it off
+## Settings, and switching it off
+
+Memory's settings are in Settings › Extensions & MCP (every agent) and on an agent's Extensions tab (that agent), or in `agent.json` under `extensionSettings.memory`. An app can also give them to the sessions it starts, in the agent it starts them with.
+
+| Setting | What it does |
+|---|---|
+| **On in new sessions** (`memory-new-sessions`, default on) | Off: the agent's sessions start without memory, until Memory under the message box turns it on. |
+| **Started by another session** (`memory-started-sessions`: `Off`, `Read`, `Read and write`; default `Off`) | What a session another one starts gets. Off: no memory unless the person turns it on, and then only to read. Read: loaded, not changed. Read and write: it keeps its agent's own memory up to date, as an app's helpers do. |
+| **Additional files** (`memory-additional-files`) | More of the agent's own detail files (`notes/people.md, tasks/trip.md`) to load in full in every session, up to 16,000 characters together. Anything outside the agent's own memory is ignored. |
 
 - **For one session:** **Memory** in the status line under the message box. From the next message nothing is shown to the agent and nothing is saved, until you turn it on again; the choice is kept with the session.
 - **For an agent:** switch the extension off in that agent's settings.
-- **Sessions started by another session** work without memory unless you turn it on: the brief they were given is what they need. They never write it, and say in their answer what should be kept.
+- **A session another one started never changes you.md, and nothing in it is taken as your rules:** what it was told came from the session that started it, not from you. With Read or Off it says in its answer what should be kept.
 
 ## Cost
 
