@@ -1,0 +1,7 @@
+{
+  "name": "@pispark/extension",
+  "private": true,
+  "type": "module",
+  "description": "What an extension imports to use PiSpark: the running PiSpark's own copy (apps/server/src/extension.ts). See docs/extensions.md.",
+  "exports": "./index.js"
+}

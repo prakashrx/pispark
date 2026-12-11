@@ -22,7 +22,7 @@ export interface Host extends Omit<HostParts, "Markdown" | "Conversation" | "App
  *
  * `pi` is Pi's own, untouched; `pispark` is what PiSpark adds (`contract/extension.ts`). A
  * component types what it is given with `Host` and `Session`. The import resolves only in PiSpark,
- * which maps the name to this file when it loads extensions.
+ * which finds this file through `apps/server/modules/@pispark/extension` when it loads extensions.
  */
 export function extension<T>(setup: (pi: ExtensionAPI, pispark: PiSpark) => T): (pi: ExtensionAPI) => T {
   return (pi) => {

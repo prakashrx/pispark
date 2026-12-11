@@ -51,7 +51,7 @@ export default extension((pi, pispark) => {
 ```
 
 - **One way in.** `pi` is Pi's own object; `pispark` is everything PiSpark adds, typed (`apps/server/src/contract/extension.ts`). Nothing is said on Pi's event bus by hand: the one event between them is the handover of `pispark` when the extension loads (`HANDOVER`), which `extension()` does.
-- **Only in PiSpark.** PiSpark maps the name to its own copy when it loads extensions (`core/runtime/pi-boundary.ts`), so an extension always runs against the PiSpark it is in; there is nothing to install. Terminal Pi does not resolve it, so an extension that imports it is for PiSpark.
+- **Only in PiSpark.** PiSpark puts its own copy (`apps/server/modules/@pispark/extension`) on Node's search path when it loads extensions (`core/runtime/pi-boundary.ts`), so an extension always runs against the PiSpark it is in; there is nothing to install. Terminal Pi does not resolve it, so an extension that imports it is for PiSpark.
 - **Failures throw** with what went wrong in words. Where there is more for code, the error carries it as `data`: a start refused over its agent has `{ agents }`.
 - **Load time and session time.** As in Pi, an extension says what it offers when it loads (tools, flags), and does session things (placing components, keeping awake) in the session, usually from `session_start`.
 

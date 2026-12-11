@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
+import Module from "node:module";
+import { delimiter } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   createCodemodeExtension,
   createToolSearchExtension,
@@ -47,21 +48,28 @@ const PI_BUILT_INS: { name: string; factory: ExtensionFactory }[] = [
 
 /** The name extensions import PiSpark by: `import { extension } from "@pispark/extension"`. */
 export const EXTENSION_IMPORT = "@pispark/extension";
-let importMapped = false;
+let importFound = false;
 /**
- * Maps `@pispark/extension` to the extensions' entry (`src/extension.ts`, built as `extension.js`)
- * for every extension Pi loads in this process. Pi resolves only its own packages for extensions;
- * the rest goes through Node, which this hook teaches the one name. Always this PiSpark's own copy,
- * so an extension never runs against another version's.
+ * Lets every extension Pi loads in this process import `@pispark/extension`: the package in
+ * `apps/server/modules/` goes on Node's search path, as `NODE_PATH` would put it there. Pi resolves
+ * only its own packages for extensions and hands the rest to Node's `require.resolve`, which an
+ * import hook doesn't reach on Node 22 (the Node releases ship), so the path is the one way that
+ * works on every Node PiSpark supports. The environment is left as it was, so nothing PiSpark
+ * starts inherits it. Always this PiSpark's own copy, so an extension never runs against another
+ * version's.
  */
-function mapExtensionImport(): void {
-  if (importMapped) return;
-  importMapped = true;
-  const built = new URL("../../extension.js", import.meta.url);
-  const url = (existsSync(built) ? built : new URL("../../extension.ts", import.meta.url)).href;
-  registerHooks({
-    resolve: (specifier, context, next) => (specifier === EXTENSION_IMPORT ? { url, shortCircuit: true } : next(specifier, context)),
-  });
+function findExtensionImport(): void {
+  if (importFound) return;
+  importFound = true;
+  const modules = fileURLToPath(new URL("../../../modules", import.meta.url));
+  const before = process.env.NODE_PATH;
+  process.env.NODE_PATH = [modules, before].filter(Boolean).join(delimiter);
+  try {
+    (Module as unknown as { _initPaths(): void })._initPaths();
+  } finally {
+    if (before === undefined) delete process.env.NODE_PATH;
+    else process.env.NODE_PATH = before;
+  }
 }
 
 /** Where PiSpark's own extension is said to come from. */
@@ -81,7 +89,7 @@ export async function loadExplicitExtensions(
   /** More of Pi's own extensions for this session (its MCP servers), loaded like the built-ins. */
   more: { name: string; factory: ExtensionFactory }[] = [],
 ): Promise<LoadExtensionsResult> {
-  mapExtensionImport();
+  findExtensionImport();
   let loader: ExplicitLoader;
   let fromFactory: FactoryLoader;
   try {
