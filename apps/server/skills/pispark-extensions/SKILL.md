@@ -52,7 +52,9 @@ export default function (pi: ExtensionAPI) {
 
 ## Keys and options
 
-An API key or option the extension needs is a Pi flag (`pi.registerFlag`), read with `pi.getFlag()` when a tool runs, never `process.env` alone. Declare it in the extension's `package.json` under `pispark.settings` (types `secret`, `text`, `number`, `boolean`, `choice`; `label`, `help`, `default`, `required`) so the person fills it in on the agent's page; a `secret` is picked from their Secrets and its value never enters the conversation. Never ask for a key with `ctx.ui.input`. See `docs/extensions.md` (Settings).
+An API key or option the extension needs is a Pi flag (`pi.registerFlag`), read with `pi.getFlag()` when a tool runs, never `process.env` alone. Declare it in the extension's `package.json` under `pispark.settings` (types `secret`, `text`, `number`, `boolean`, `choice`; `label`, `help`, `default`, `required`) so the person fills it in on the agent's page; a `secret` is picked from their Secrets and its value never enters the conversation. Never ask for a key with `ctx.ui.input`. See `docs/extensions.md` (Settings). A `choice` declared without `options` is filled in by the extension with `pispark.settings.choices(name, () => [{ value, label, group? }])`.
+
+For kinds of model Pi has none of, use `pispark.models`, never a key of the extension's own: `pispark.models.getAvailableOfType("automatic-speech-recognition")` lists speech-to-text models of the providers the person is connected to, and `pispark.models.transcribe(model, { data, type })` turns audio into `{ text }`. Chat, image and classifier models are Pi's (`ctx.modelRegistry`). See `docs/extensions.md` (Models of every kind).
 
 ## Start and follow work from code
 
