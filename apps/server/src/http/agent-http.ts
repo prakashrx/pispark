@@ -50,7 +50,7 @@ const OPERATIONS = {
 
 /**
  * GET /api/agents, GET /api/agents/<id>/icon, GET /api/extensions/<name>/icon and
- * GET /api/extensions/<name>/choices/<setting> (the options an extension gives a choice of its own), then POST /api/agents/{read,create,save,delete,resources,resource/select,
+ * GET /api/extensions/<name>/choices/<setting>[?agent=<id>] (the options an extension gives a choice of its own), then POST /api/agents/{read,create,save,delete,resources,resource/select,
  * resource/promote,file/read,file/write,file/delete,extensions,extension/setting}. A target is `{ agent: id }` or
  * `{ session: id }` (a session's own layer); file/read and file/write also take
  * `{ library: "shared" | "bundled" }`.
@@ -61,14 +61,17 @@ export class AgentHttp {
     /** The tools an agent's extensions register, found without a session. */
     private readonly tools?: (target: AgentTarget) => Promise<{ tools: DiscoveredTool[]; incomplete: boolean } | undefined>,
     /** The options an extension gives one of its choice settings, found without a session. */
-    private readonly choices?: (extension: string, setting: string) => Promise<Choice[] | undefined>,
+    private readonly choices?: (extension: string, setting: string, agent?: string) => Promise<Choice[] | undefined>,
   ) {}
-  private async sendChoices(response: ServerResponse, extension: string, setting: string) {
+  private async sendChoices(request: IncomingMessage, response: ServerResponse, extension: string, setting: string) {
+    const agent = new URL(request.url!, "http://localhost").searchParams.get("agent") ?? undefined;
+    if (agent !== undefined && !/^[a-z0-9-]{1,48}$/.test(agent)) return sendJson(response, 400, { error: "invalid-input" });
     try {
-      const found = await this.choices?.(extension, setting);
+      const found = await this.choices?.(extension, setting, agent);
       if (!found) return sendJson(response, 404, { error: "not-found" });
       sendJson(response, 200, { choices: found }, MAXIMUM);
-    } catch {
+    } catch (error) {
+      logFailure(this.store.logger, request, error, { status: 502, code: "extension" });
       sendJson(response, 502, { error: "choices-failed" });
     }
   }
@@ -81,7 +84,7 @@ export class AgentHttp {
     if (extensionIcon) return void this.icon(response, catalogIcon(this.store, extensionIcon[1]!));
     const choices =
       request.method === "GET" && /^\/api\/extensions\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/choices\/([a-z][a-z0-9-]{0,63})$/.exec(pathname);
-    if (choices) return void this.sendChoices(response, choices[1]!, choices[2]!);
+    if (choices) return void this.sendChoices(request, response, choices[1]!, choices[2]!);
     if (pathname.startsWith("/api/extensions/")) return sendJson(response, 404, { error: "not-found" });
     const requestId = randomUUID(),
       started = Date.now();

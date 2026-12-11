@@ -30,11 +30,12 @@ export function declaredSettings(location: string): ExtensionSetting[] {
   for (const [name, raw] of Object.entries(declared).slice(0, MAX_SETTINGS)) {
     if (!FLAG_NAME.test(name) || !plain(raw) || !TYPES.has(raw.type as string)) continue;
     const type = raw.type as ExtensionSetting["type"];
+    // A choice declared without options is one the extension fills in itself (`pispark.settings.choices`).
+    const supplied = type === "choice" && raw.options === undefined;
     const options = type === "choice" && Array.isArray(raw.options) ? raw.options.filter((o) => short(o, 128)).slice(0, 32) : undefined;
-    // A choice without options is one the extension fills in itself (`pispark.settings.choices`).
-    if (type === "choice" && options && !options.length) continue;
+    if (type === "choice" && !supplied && !options?.length) continue;
     const setting: ExtensionSetting = { name, type };
-    if (type === "choice" && !options) setting.supplied = true;
+    if (supplied) setting.supplied = true;
     if (short(raw.label, 120)) setting.label = raw.label as string;
     if (short(raw.help, 300)) setting.help = raw.help as string;
     if (raw.required === true) setting.required = true;

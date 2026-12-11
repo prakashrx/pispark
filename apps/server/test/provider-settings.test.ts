@@ -251,7 +251,12 @@ test("ProviderSettings: public native construction and exclusive ownership on su
   const config = { home: root };
   const settings = await ProviderSettings.create(config);
   try {
-    assert((await settings.catalog()).providers.length > 30);
+    const catalog = await settings.catalog();
+    assert(catalog.providers.length > 30);
+    // What each provider's models do: Pi's kinds first, then those PiSpark provides for it.
+    const offers = (id: string) => catalog.providers.find((p) => p.id === id)?.offers;
+    assert.deepEqual(offers("openrouter"), ["chat", "image", "classifier", "automatic-speech-recognition"]);
+    assert.deepEqual(offers("anthropic"), ["chat"]);
   } finally {
     await settings.close();
   }

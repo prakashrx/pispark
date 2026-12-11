@@ -128,7 +128,7 @@ export class SessionHttp {
     this.agents = new AgentHttp(
       runtime.agents,
       (target) => runtime.discoverTools(target),
-      (extension, setting) => runtime.choices(extension, setting),
+      (extension, setting, agent) => runtime.choices(extension, setting, agent),
     );
     this.remote =
       remote &&

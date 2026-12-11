@@ -5,7 +5,7 @@ import { kindsOf, ModelKinds } from "../src/core/runtime/model-kinds.js";
 import type { ProviderSettings } from "../src/core/runtime/provider-settings.js";
 
 /** Providers as ModelKinds sees them: which exist, how each is signed in, and its key. */
-function providers(signedIn: Record<string, { key?: string; oauth?: boolean; baseUrl?: string }>) {
+function providers(signedIn: Record<string, { key?: string; oauth?: boolean; baseUrl?: string }>, applied = { count: 0 }) {
   const names: Record<string, string> = { openai: "OpenAI", openrouter: "OpenRouter", groq: "Groq", anthropic: "Anthropic" };
   return {
     runtime: {
@@ -13,7 +13,7 @@ function providers(signedIn: Record<string, { key?: string; oauth?: boolean; bas
       isUsingOAuth: (id: string) => !!signedIn[id]?.oauth,
       getAuth: async (id: string) => (signedIn[id]?.key ? { auth: { apiKey: signedIn[id].key } } : undefined),
     },
-    applySecretKeys: async () => {},
+    applySecretKeys: async () => void applied.count++,
   } as unknown as ProviderSettings;
 }
 
@@ -51,6 +51,37 @@ test("models of a kind come only from providers connected with a key, OpenRouter
   // The list is kept a while: asking again reads nothing new.
   await kinds.getAvailableOfType("automatic-speech-recognition");
   assert.equal(calls.length, 1);
+});
+
+test("keys from Secrets are applied once per call, not once per provider", async () => {
+  const applied = { count: 0 };
+  const kinds = new ModelKinds(
+    providers({ groq: { key: "g" }, openai: { key: "o" } }, applied),
+    service(() => Response.json({ text: "" })).send,
+  );
+  await kinds.getAvailableOfType("automatic-speech-recognition");
+  assert.equal(applied.count, 1);
+  await kinds.transcribe({ provider: "groq", id: "whisper-large-v3" }, wav);
+  assert.equal(applied.count, 2);
+});
+
+test("a caller that gives up stops waiting, and the shared list is still read for the others", async () => {
+  let answer!: (r: Response) => void;
+  const kinds = new ModelKinds(
+    providers({ openrouter: { key: "k" } }),
+    service(() => new Promise<Response>((r) => (answer = r)) as never).send,
+  );
+  const stop = new AbortController();
+  const gaveUp = kinds.getAvailableOfType("automatic-speech-recognition", stop.signal);
+  const waits = kinds.getAvailableOfType("automatic-speech-recognition");
+  await new Promise((r) => setTimeout(r, 10));
+  stop.abort(new Error("gone"));
+  await assert.rejects(gaveUp, /gone/);
+  answer(Response.json({ data: [{ id: "x/y", name: "Y" }] }));
+  assert.deepEqual(
+    (await waits).map((m) => m.id),
+    ["x/y"],
+  );
 });
 
 test("a provider whose list can't be read offers none, and the others still do", async () => {
@@ -95,6 +126,21 @@ test("transcribing says plainly what went wrong", async () => {
   await assert.rejects(kinds(402).transcribe(model, wav), /out of credit/);
   await assert.rejects(kinds(404).transcribe(model, wav), /doesn't have m/);
   await assert.rejects(kinds(500).transcribe(model, wav), /couldn't turn that into text/);
+  // A failure on the way, a timeout or an answer that isn't JSON: also in words.
+  const failing = (send: typeof fetch) => new ModelKinds(providers({ openrouter: { key: "k" } }), send);
+  await assert.rejects(
+    failing((async () => {
+      throw new TypeError("fetch failed");
+    }) as never).transcribe(model, wav),
+    /OpenRouter couldn't be reached/,
+  );
+  await assert.rejects(
+    failing((async () => {
+      throw new DOMException("timed out", "TimeoutError");
+    }) as never).transcribe(model, wav),
+    /OpenRouter didn't answer in time/,
+  );
+  await assert.rejects(failing((async () => new Response("<html>")) as never).transcribe(model, wav), /answer PiSpark couldn't read/);
   // Not connected with a key, an unknown provider, or audio it can't take: refused before anything is sent.
   const none = new ModelKinds(providers({}), service(() => assert.fail("nothing is sent")).send);
   await assert.rejects(none.transcribe(model, wav), /Connect OpenRouter with an API key/);
