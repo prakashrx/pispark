@@ -22,7 +22,7 @@
   import { offerOf } from "../../sign-in/services";
   import { useSessions } from "../../workspace/session-client.svelte";
   import { providerErrorMessages } from "../../../../../server/src/contract/provider-protocol";
-  import type { ProviderInfo } from "./types";
+  import { offersIn, type ProviderInfo } from "./types";
 
   const client = useSessions().providers;
   // Opening Providers tries each saved sign-in, so one that no longer works says so (set 6/2).
@@ -194,9 +194,9 @@
       </div>
       <ul class="choices" aria-label="Providers">
         {#each others as provider (provider.id)}<li>
-            <Line title={provider.name} onopen={() => (adding = provider.id)}>
+            <Line title={provider.name} detail={offerOf(provider.id, provider.methods)} onopen={() => (adding = provider.id)}>
               {#snippet lead()}<ServiceMark id={provider.id} name={provider.name} />{/snippet}
-              {#snippet state()}<span class="muted small">{offerOf(provider.id, provider.methods)}</span>{/snippet}
+              {#snippet state()}<span class="muted small">{offersIn(provider.offers)}</span>{/snippet}
             </Line>
           </li>{:else}<li class="muted p-3">No matching providers.</li>{/each}
       </ul>

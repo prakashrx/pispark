@@ -8,6 +8,7 @@
    */
   import Selector from "../../lib/ui/Selector.svelte";
   import Toggle from "../../lib/ui/Toggle.svelte";
+  import SuppliedChoice from "./SuppliedChoice.svelte";
   import type { ExtensionSettingValue, ResolvedSetting } from "../../../../server/src/contract/agent-protocol";
   import SecretField from "../secrets/SecretField.svelte";
   import { secretName } from "../secrets/recognise";
@@ -71,6 +72,15 @@
               checked={s.value === true}
               {disabled}
               onchange={(event: Event) => set(s.name, (event.currentTarget as HTMLInputElement).checked)}
+            />
+          {:else if s.type === "choice" && s.supplied}
+            <SuppliedChoice
+              {extension}
+              setting={s.name}
+              label={labelOf(s)}
+              value={String(s.value ?? "")}
+              {disabled}
+              onchoose={(value) => set(s.name, value)}
             />
           {:else if s.type === "choice"}
             <Selector

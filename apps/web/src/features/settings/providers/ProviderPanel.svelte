@@ -13,7 +13,7 @@
   import { secretName } from "../../secrets/recognise";
   import { AuthClient } from "../provider-client.svelte";
   import { useSessions } from "../../workspace/session-client.svelte";
-  import type { ProviderInfo } from "./types";
+  import { offersIn, type ProviderInfo } from "./types";
   let {
     provider,
     busy,
@@ -68,6 +68,7 @@
 </script>
 
 <div class="provider-panel">
+  {#if provider.offers.length}<p class="offers">{offersIn(provider.offers)}</p>{/if}
   {#if provider.health === "expired"}<p class="inline-note" data-tone="warning" role="status">
       ! The saved sign-in no longer works. Sign in again to use {provider.name}'s models.
     </p>{/if}
@@ -199,6 +200,10 @@
     display: flex;
     justify-content: flex-end;
     margin-top: 0.75rem;
+  }
+  .offers {
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
   }
   .pick-head {
     margin: 1rem 0 0.25rem;
