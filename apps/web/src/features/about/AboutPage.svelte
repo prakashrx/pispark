@@ -226,7 +226,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    padding: 0.625rem 1rem;
+    padding: 0.625rem 0;
     font-size: var(--text-sm);
   }
   .status:empty {
@@ -248,7 +248,7 @@
     display: block;
   }
   .notes {
-    padding: 0.75rem 1rem;
+    padding: 0.75rem 0;
   }
   /* Notes are read in a settings card, not as a reply: one size down, headings with it. */
   .notes :global(.prose) {

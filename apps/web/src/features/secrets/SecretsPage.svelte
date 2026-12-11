@@ -6,6 +6,7 @@
    * environment is read-only. Values are never shown; actions appear on hover, or behind ⋯ on a phone.
    */
   import { onMount } from "svelte";
+  import Card from "../../lib/ui/Card.svelte";
   import Menu from "../../lib/ui/Menu.svelte";
   import ConfirmDialog from "../../lib/ui/ConfirmDialog.svelte";
   import { layout } from "../../shell/layout.svelte";
@@ -95,11 +96,7 @@
 <div class="secrets">
   {#if client.error}<p class="error" role="alert">{client.error}</p>{/if}
   {#each groups as g (g.id)}
-    <section aria-labelledby={`secrets-${g.id}`}>
-      <div class="head">
-        <h2 id={`secrets-${g.id}`}>{g.label}</h2>
-        <span class="note">{g.note}</span>
-      </div>
+    <Card title={g.label} note={g.note}>
       {#if g.id === "pispark"}
         <div class="add">
           {#if multi}
@@ -210,7 +207,7 @@
             </li>{/if}
         {/each}
       </ul>
-    </section>
+    </Card>
   {/each}
   <p class="foot">
     A secret's value is never shown again, and stays out of conversations and the model. Settings point to one by name, like
@@ -235,33 +232,14 @@
     grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
-    gap: 1.75rem;
-    max-width: 42rem;
-  }
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding-bottom: 0.375rem;
-  }
-  h2 {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-  }
-  .note {
-    font-size: var(--text-xs);
-    color: var(--subtle-foreground);
+    gap: 2.25rem;
   }
   .add {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 0.375rem;
-    margin-bottom: 0.5rem;
+    padding: 0.75rem 0;
   }
   .add > :global(form) {
     align-self: stretch;
@@ -271,16 +249,11 @@
     align-items: center;
     gap: 0.75rem;
     min-height: 3rem;
-    padding: 0.375rem 0.5rem;
-    border-radius: var(--radius);
+    padding: 0.375rem 0;
     font-size: var(--text-sm);
   }
   .line + .line {
     border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
-  }
-  .line:not([data-readonly]):hover,
-  .line:focus-within {
-    background: color-mix(in srgb, var(--muted) 60%, transparent);
   }
   .mark {
     flex-shrink: 0;

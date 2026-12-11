@@ -248,9 +248,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 0.875rem 1rem;
-    border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border));
-    border-radius: var(--radius-md);
+    padding-top: 0.75rem;
   }
   @media (max-width: 640px) {
     .danger-zone {

@@ -98,7 +98,7 @@ test("settings show only real sections, each with its own address", async () => 
   ]);
   expect(screen.queryByText(/Sources|Channels|Keybindings/)).toBeNull();
   await navigate("settings/providers");
-  expect(screen.getByRole("heading", { name: "Your providers" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Connected" })).toBeTruthy();
   expect(screen.getByRole("navigation", { name: "Settings sections" }).querySelector('[aria-current="page"]')?.textContent).toBe(
     "Providers & models",
   );

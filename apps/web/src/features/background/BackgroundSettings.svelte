@@ -4,6 +4,7 @@
    * routines and staying awake; the limit is how many sessions may work at once. What runs and
    * what is scheduled are listed over Now (the mark in the sidebar), not here.
    */
+  import Card from "../../lib/ui/Card.svelte";
   import Toggle from "../../lib/ui/Toggle.svelte";
   import Stepper from "../../lib/ui/Stepper.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
@@ -36,7 +37,7 @@
     </p>{/if}
   {#if error}<p role="alert" class="text-sm text-[var(--danger-foreground)]">{error}</p>{/if}
 
-  <section class="settings" aria-label="Background settings">
+  <Card title="Unattended runs">
     <div class="line">
       <span class="grow">
         <span class="block text-sm">Pause all</span>
@@ -61,7 +62,7 @@
           onchange={(value) => void act(() => client.saveSettings({ maxRunning: value }))}
         />{/if}
     </div>
-  </section>
+  </Card>
 </div>
 
 <style>
@@ -88,9 +89,6 @@
     gap: 0.75rem;
     min-height: 3.25rem;
     padding: 0.5rem 0;
-  }
-  .line + .line {
-    border-top: 1px solid var(--border);
   }
   .grow {
     flex: 1;

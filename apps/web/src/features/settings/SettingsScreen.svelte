@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Settings (set 6): its sections beside the open one where there's room; on a phone, the list
-   * of sections, each opening as its own screen. Each section is a grid of cards.
+   * of sections, each opening as its own screen. Each section is one column of groups.
    */
   import Icon from "../../lib/ui/Icon.svelte";
   import type { IconName } from "../../lib/ui/icons";
@@ -33,6 +33,17 @@
     remote: "globe",
     about: "info",
   };
+  /** Each section's colour, for its icon tile: PiSpark's colourful squircles, as apps and extensions have. */
+  const tints: Record<SettingsSection, string> = {
+    appearance: "linear-gradient(135deg, #ec4899, #d946ef)",
+    providers: "linear-gradient(135deg, #6366f1, #8b5cf6)",
+    secrets: "linear-gradient(135deg, #f59e0b, #f97316)",
+    extensions: "linear-gradient(135deg, #10b981, #14b8a6)",
+    notifications: "linear-gradient(135deg, #f43f5e, #fb7185)",
+    background: "linear-gradient(135deg, #0ea5e9, #38bdf8)",
+    remote: "linear-gradient(135deg, #3b82f6, #6366f1)",
+    about: "linear-gradient(135deg, #ec4899, #f97316)",
+  };
 </script>
 
 {#snippet page(which: SettingsSection)}
@@ -51,7 +62,7 @@
     <nav aria-label="Settings sections">
       {#each sections as [id, info] (id)}
         <a class="section-row" href={href({ name: "settings", section: id })}>
-          <Icon name={icons[id]} class="h-[18px] w-[18px] shrink-0 text-muted-foreground" />
+          <span class="tile mid" style:background={tints[id]}><Icon name={icons[id]} class="h-4 w-4" /></span>
           <span class="min-w-0 flex-1">
             <span class="block font-medium">{info.label}</span>
             <span class="block text-sm text-muted-foreground">{info.hint}</span>
@@ -64,7 +75,10 @@
   </Screen>
 {:else if compact}
   <Screen title={settingsSections[shown].label} back={{ name: "settings" }}>
-    <div class="cards">{@render page(shown)}</div>
+    <div class="cards">
+      <p class="lead">{settingsSections[shown].hint}</p>
+      {@render page(shown)}
+    </div>
   </Screen>
 {:else}
   <Screen title="Settings" wide>
@@ -72,13 +86,22 @@
       <nav aria-label="Settings sections" class="sections">
         {#each sections as [id, info] (id)}
           <a class="nav-item" href={href({ name: "settings", section: id })} aria-current={shown === id ? "page" : undefined}>
-            <Icon name={icons[id]} class="h-4 w-4 text-muted-foreground" /><span class="flex-1">
+            <span class="tile" style:background={tints[id]}><Icon name={icons[id]} class="h-3.5 w-3.5" /></span><span class="flex-1">
               {info.label}
             </span>{#if id === "about" && sessions.host.available}<span class="update">Update</span>{/if}
           </a>
         {/each}
       </nav>
-      <div class="cards">{@render page(shown)}</div>
+      <div class="cards">
+        <header class="page-head">
+          <span class="tile big" style:background={tints[shown]}><Icon name={icons[shown]} class="h-6 w-6" /></span>
+          <div>
+            <h1>{settingsSections[shown].label}</h1>
+            <p class="lead">{settingsSections[shown].hint}</p>
+          </div>
+        </header>
+        {@render page(shown)}
+      </div>
     </div>
   </Screen>
 {/if}
@@ -91,13 +114,53 @@
     max-width: 62rem;
     margin: 0 auto;
   }
-  /* Each card takes a column where there is room for two. */
+  /* One column of groups, the same on every page. */
   .cards {
     min-width: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-    gap: 0.75rem;
-    align-items: start;
+    max-width: 44rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2.25rem;
+  }
+  .tile {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.4375rem;
+    color: #fff;
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.12),
+      0 1px 2px rgb(0 0 0 / 0.12);
+  }
+  .tile.mid {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.5625rem;
+  }
+  .tile.big {
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.875rem;
+  }
+  .page-head {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+  }
+  .page-head h1 {
+    font-size: var(--text-xl);
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+  .lead {
+    margin-top: 0.25rem;
+    font-size: var(--text-sm);
+    color: var(--muted-foreground);
+  }
+  .cards > .lead {
+    margin: 0 0 -1rem;
   }
   .sections {
     position: sticky;
@@ -111,9 +174,6 @@
     .split {
       grid-template-columns: 11rem minmax(0, 1fr);
       gap: 1rem;
-    }
-    .cards {
-      grid-template-columns: minmax(0, 1fr);
     }
   }
   .section-row {

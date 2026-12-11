@@ -16,11 +16,11 @@
   );
 </script>
 
-<Card title="Theme" wide>
+<Card title="Theme">
   <div class="pad"><ThemePicker value={appearance.current.theme} onchange={(theme) => appearance.set({ theme })} /></div>
 </Card>
 
-<Card title="Text size" note={textSizes[size]?.name} wide>
+<Card title="Text size" note={textSizes[size]?.name}>
   <div class="pad">
     <input
       class="slider"
@@ -37,7 +37,7 @@
   </div>
 </Card>
 
-<Card title="Fonts" wide>
+<Card title="Fonts">
   <CardRow label="Interface">
     <Segmented
       label="Interface font"
@@ -58,7 +58,7 @@
 
 <style>
   .pad {
-    padding: 0.75rem 1rem 1rem;
+    padding: 0.5rem 0 0.75rem;
   }
   .slider {
     width: 100%;

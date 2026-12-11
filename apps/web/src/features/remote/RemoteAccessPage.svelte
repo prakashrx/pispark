@@ -255,6 +255,7 @@
         <Button
           id="pair-device"
           size="compact"
+          variant="ghost"
           loading={acting === "pair"}
           disabled={!!acting}
           onclick={() => void actAndFocus({ action: "pair" }, "pairing")}
@@ -515,7 +516,7 @@
     align-items: center;
     gap: 0.5rem;
     min-height: 2.75rem;
-    padding: 0.375rem 0.75rem 0.375rem 1rem;
+    padding: 0.375rem 0;
     font-size: var(--text-sm);
   }
   .device:focus,
@@ -552,6 +553,7 @@
     gap: 1rem;
     align-items: flex-start;
     padding: 1rem;
+    border-radius: var(--radius-md);
     background: var(--muted);
   }
   .code {
