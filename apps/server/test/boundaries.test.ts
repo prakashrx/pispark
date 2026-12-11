@@ -77,8 +77,8 @@ test("the web and the launcher import the server only through its contract", () 
   assert.deepEqual(broken, []);
 });
 
-test("bundled extensions reach PiSpark only through @pispark/extension, never its bus by hand", () => {
-  const plugins = fileURLToPath(new URL("../../../plugins/", import.meta.url));
+test("extensions, bundled or in tests, reach PiSpark only through @pispark/extension, never its bus by hand", () => {
+  const root = fileURLToPath(new URL("../../../", import.meta.url));
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.name === "node_modules"
@@ -89,9 +89,11 @@ test("bundled extensions reach PiSpark only through @pispark/extension, never it
             ? [join(dir, entry.name)]
             : [],
     );
-  const raw = files(plugins).filter((file) => /events\??\.(emit|on)\(\s*["'`]pispark/.test(readFileSync(file, "utf8")));
+  const raw = ["plugins", "apps/server/test", "apps/web/tests"]
+    .flatMap((dir) => files(join(root, dir)))
+    .filter((file) => /events\??\.(emit|on)\(\s*["'`]pispark/.test(readFileSync(file, "utf8")));
   assert.deepEqual(
-    raw.map((file) => relative(plugins, file)),
+    raw.map((file) => relative(root, file)),
     [],
   );
 });

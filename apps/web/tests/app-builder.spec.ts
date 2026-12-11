@@ -82,11 +82,12 @@ test("a new app is named in place on Apps, built in its own folder beside the co
   const files = await dataFolder(page);
   await files.put(
     "agents/reading-list/extensions/app/index.ts",
-    `export default function (pi) {
+    `import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
   pi.on("session_start", () =>
-    pi.events.emit("pispark:view", { point: "session.view", key: "list", title: "To read", component: new URL("./List.svelte", import.meta.url) }),
+    pispark.ui.place("session.view", { key: "list", title: "To read", component: new URL("./List.svelte", import.meta.url) }),
   );
-}
+});
 `,
   );
   await files.put("agents/reading-list/extensions/app/List.svelte", "<h2>Nothing to read yet</h2>");
