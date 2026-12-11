@@ -40,16 +40,16 @@
     remote: "globe",
     about: "info",
   };
-  /** Each section's colour, for its icon tile: the spark's pink and orange for About, a colour of its own for each other. */
+  /** Each section's colour, for its icon: drawn in it, on a faint wash of it. About has the spark's pink. */
   const tints: Record<SettingsSection, string> = {
-    appearance: "linear-gradient(135deg, #ec4899, #d946ef)",
-    providers: "linear-gradient(135deg, #6366f1, #8b5cf6)",
-    secrets: "linear-gradient(135deg, #f59e0b, #f97316)",
-    extensions: "linear-gradient(135deg, #10b981, #14b8a6)",
-    notifications: "linear-gradient(135deg, #f43f5e, #fb7185)",
-    background: "linear-gradient(135deg, #0ea5e9, #38bdf8)",
-    remote: "linear-gradient(135deg, #3b82f6, #6366f1)",
-    about: "linear-gradient(135deg, #ec4899, #f97316)",
+    appearance: "#d946ef",
+    providers: "#6366f1",
+    secrets: "#f59e0b",
+    extensions: "#10b981",
+    notifications: "#f43f5e",
+    background: "#0ea5e9",
+    remote: "#3b82f6",
+    about: "#ec4899",
   };
 </script>
 
@@ -69,7 +69,7 @@
     <nav aria-label="Settings sections">
       {#each sections as [id, info] (id)}
         <a class="section-row" href={href({ name: "settings", section: id })}>
-          <span class="tile mid" style:background={tints[id]}><Icon name={icons[id]} class="h-4 w-4" /></span>
+          <span class="tile mid" style:--tint={tints[id]}><Icon name={icons[id]} class="h-4 w-4" /></span>
           <span class="min-w-0 flex-1">
             <span class="block font-medium">{info.label}</span>
             <span class="block text-sm text-muted-foreground">{info.hint}</span>
@@ -93,7 +93,7 @@
       <nav aria-label="Settings sections" class="sections">
         {#each sections as [id, info] (id)}
           <a class="nav-item" href={href({ name: "settings", section: id })} aria-current={shown === id ? "page" : undefined}>
-            <span class="tile" style:background={tints[id]}><Icon name={icons[id]} class="h-3.5 w-3.5" /></span><span class="flex-1">
+            <span class="tile" style:--tint={tints[id]}><Icon name={icons[id]} class="h-3.5 w-3.5" /></span><span class="flex-1">
               {info.label}
             </span>{#if id === "about" && sessions.host.available}<span class="update">Update</span>{/if}
           </a>
@@ -101,7 +101,7 @@
       </nav>
       <div class="cards">
         <header class="page-head">
-          <span class="tile big" style:background={tints[shown]}><Icon name={icons[shown]} class="h-6 w-6" /></span>
+          <span class="tile big" style:--tint={tints[shown]}><Icon name={icons[shown]} class="h-6 w-6" /></span>
           <div>
             <h2>{settingsSections[shown].label}</h2>
             <p class="lead">{settingsSections[shown].hint}</p>
@@ -129,6 +129,8 @@
     flex-direction: column;
     gap: 2.25rem;
   }
+  /* The section's colour, quietly: the icon in it (drawn toward the text colour, so it reads in light
+     and dark alike), on a faint wash of it. */
   .tile {
     display: inline-grid;
     place-items: center;
@@ -136,10 +138,8 @@
     width: 1.5rem;
     height: 1.5rem;
     border-radius: 0.4375rem;
-    color: #fff;
-    box-shadow:
-      inset 0 0 0 1px rgb(255 255 255 / 0.12),
-      0 1px 2px rgb(0 0 0 / 0.12);
+    color: color-mix(in srgb, var(--tint) 80%, var(--foreground));
+    background: color-mix(in srgb, var(--tint) 15%, transparent);
   }
   .tile.mid {
     width: 2rem;
