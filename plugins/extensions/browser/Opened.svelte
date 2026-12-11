@@ -3,13 +3,14 @@
    * A page the agent opened, as one quiet line in the conversation. The line shows the session's
    * browser, on the page it has now or, when it has none, on this one.
    */
+  import type { Host } from "@pispark/extension";
+
   type Part = { type: string; text?: string };
   type Call = {
     args?: { url?: string };
     status: "running" | "done" | "error" | "blocked" | "unfinished";
     result?: { details?: { url?: string; size?: string; problems?: number }; parts?: Part[] };
   };
-  type Host = { call: (name: string, data?: unknown) => Promise<unknown> };
   let { data, host }: { data: Call; host: Host } = $props();
 
   const told = $derived(data.result?.details);

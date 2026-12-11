@@ -5,7 +5,7 @@ import type { LogLevel } from "../../contract/log.js";
 import { basename, dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
-import type { AgentSession, EventBus, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage, Provider } from "@earendil-works/pi-ai";
 import {
   NOTICE_ENTRY,
@@ -51,7 +51,8 @@ import type { Reach } from "./reach.js";
 import { looked, type SessionMetadata, type SessionStorage } from "./storage.js";
 import { STATUS_ENTRY, WOKEN_ENTRY, type StatusDetails, type WokenDetails } from "../../contract/wake-protocol.js";
 import type { Schedule, ScheduleInput } from "../../contract/schedule-protocol.js";
-import { HEARD_CHANNEL, toolOf, type Answer, type Heard, type Place, type Verb } from "../../contract/verbs.js";
+import { toolOf, type Answer, type Verb } from "../../contract/verbs.js";
+import type { Arrival, Place, SelfInfo } from "../../contract/extension.js";
 
 /**
  * A session started by another one is a worker. It keeps the seven verbs a worker needs (start a
@@ -345,15 +346,13 @@ export class Session {
   private paused = false;
   /** Answered, the run waits for a slot to go on; called to go on. */
   private resuming?: () => void;
-  /** The session's event bus, where its extensions listen. */
-  private bus?: EventBus;
-  /** Data an extension set for this session's result (`RESULT_CHANNEL`). */
+  /** Data an extension set for this session's result (`pispark.self.setResult`). */
   resultData?: unknown;
   /** An extension asked to keep this session loaded; the agent does not allow it yet. */
   holdAsked?: { extension: string; reason: string };
   /** Whom to tell when the person answers `holdAsked`: the extension's own reply, called again. Not saved. */
   holdReply?: HoldReply;
-  /** What its tools and extensions ask of PiSpark on its bus. */
+  /** What its tools and extensions ask of PiSpark. */
   private readonly requests: SessionRequests;
 
   constructor(
@@ -764,14 +763,13 @@ export class Session {
           this.metadata.model = choice;
           this.changed();
         },
-        views,
         requests: {
           bind: (bus) => {
-            this.bus = bus;
-            const unbind = this.requests.bind(bus, development);
+            const unbind = this.requests.bind(bus, views);
             this.unbindRequests = unbind;
             return unbind;
           },
+          tools: this.requests.tools(development),
         },
       },
     });
@@ -922,29 +920,11 @@ export class Session {
   }
 
   /**
-   * Tells this session's extensions what reaches the session, before its agent hears of it. Their
-   * synchronous reply decides: take it, reword it, or (no reply) let it through (see `HEARD_CHANNEL`).
+   * Tells this session's extensions what reaches the session, before its agent hears of it. The
+   * first that answers decides: take it, reword it, or (none) let it through.
    */
-  hear(event: Omit<Heard, "reply">): { action: "skip" } | { action: "send"; text: string } | undefined {
-    if (!this.bus) return undefined;
-    let answer: { action: "skip" } | { action: "send"; text: string } | undefined;
-    const reply: Heard["reply"] = (value) => {
-      if (answer || !value || typeof value !== "object") return;
-      if (value.action === "skip") answer = { action: "skip" };
-      else if (
-        value.action === "send" &&
-        typeof value.text === "string" &&
-        value.text.trim() &&
-        Buffer.byteLength(value.text, "utf8") <= 64 * 1024
-      )
-        answer = { action: "send", text: value.text };
-    };
-    try {
-      this.bus.emit(HEARD_CHANNEL, { ...structuredClone(event), reply } satisfies Heard);
-    } catch {
-      /* A failing listener decides nothing. */
-    }
-    return answer;
+  hear(arrival: Arrival): { action: "skip" } | { action: "send"; text: string } | undefined {
+    return this.requests.hear(arrival);
   }
   /** Adds a status line to the conversation without starting a turn; the agent reads it next time. */
   async addStatus(text: string, details: StatusDetails): Promise<void> {
@@ -959,32 +939,28 @@ export class Session {
     return new ExtensionRevisions(join(this.host.storage.directory(this.id), "extension-revisions"));
   }
   private resources?: object;
-  private inspect(): string {
-    return JSON.stringify(
-      {
-        session: this.id,
-        startedBy: this.startedBy,
-        agent: this.metadata.agent,
-        model: this.metadata.model && `${this.metadata.model.provider}/${this.metadata.model.id}`,
-        cwd: this.metadata.cwd,
-        status: this.status,
-        setupChanged: this.setupChanged,
-        resources: this.resources,
-        activeTools: this.pi?.getActiveToolNames(),
-        local: this.extensionRevisions.read(),
-        pending: this.host.pendingSetup?.(this.id) ?? null,
-        offeredViews: this.views?.view().map(({ point, key, title }) => ({ point, key, title })),
-        extensionErrors: this.extensionErrors,
-        recentErrors: this.ui
-          ?.view()
-          .notices.filter(({ kind }) => kind === "error")
-          .slice(-5)
-          .map(({ lines }) => lines),
-        viewStatus: "Contributions only; browser mounting is not verified.",
-      },
-      null,
-      2,
-    );
+  private inspect(): SelfInfo {
+    return structuredClone({
+      session: this.id,
+      startedBy: this.startedBy,
+      agent: this.metadata.agent,
+      model: this.metadata.model && `${this.metadata.model.provider}/${this.metadata.model.id}`,
+      cwd: this.metadata.cwd,
+      status: this.status,
+      setupChanged: this.setupChanged,
+      resources: this.resources,
+      activeTools: this.pi?.getActiveToolNames(),
+      local: this.extensionRevisions.read(),
+      pending: this.host.pendingSetup?.(this.id) ?? null,
+      offeredViews: this.views?.view().map(({ point, key, title }) => ({ point, key, title })),
+      extensionErrors: this.extensionErrors,
+      recentErrors: this.ui
+        ?.view()
+        .notices.filter(({ kind }) => kind === "error")
+        .slice(-5)
+        .map(({ lines }) => lines),
+      viewStatus: "Contributions only; browser mounting is not verified.",
+    });
   }
   /** The views it offers, and what its extensions reported as errors: the last five, each as one line. */
   standing(): { views: { key: string; title: string }[]; errors: string[] } {

@@ -307,17 +307,15 @@ test("an extension says a verb on the bus; a line it causes survives reload and 
       name,
       { name: "Quiet" },
       {
-        "extensions/quiet.mjs": `export default (pi) => {
+        "extensions/quiet.mjs": `import { extension } from "@pispark/extension";
+      export default extension((pi, pispark) => {
         let started = false;
         pi.on("session_start", (event) => {
           if (started || event.reason !== "new") return;
           started = true;
-          setTimeout(() => pi.events.emit("pispark:verb", {
-            request: { verb: "start_process", command: ${JSON.stringify(SERVER)}, title: "Ticker" },
-            reply: () => {}
-          }), 50);
+          setTimeout(() => pispark.processes.start({ command: ${JSON.stringify(SERVER)}, title: "Ticker", tellAgent: true }), 50);
         });
-      }`,
+      })`,
       },
     );
     const session = await f.runtime.create({ folder: f.folder, agent: name });

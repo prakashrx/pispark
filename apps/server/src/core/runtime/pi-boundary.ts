@@ -1,4 +1,7 @@
 import { readFile } from "node:fs/promises";
+import Module from "node:module";
+import { delimiter } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   createCodemodeExtension,
   createToolSearchExtension,
@@ -43,18 +46,50 @@ const PI_BUILT_INS: { name: string; factory: ExtensionFactory }[] = [
   { name: "tool-search", factory: createToolSearchExtension() },
 ];
 
+/** The name extensions import PiSpark by: `import { extension } from "@pispark/extension"`. */
+export const EXTENSION_IMPORT = "@pispark/extension";
+let importFound = false;
+/**
+ * Lets every extension Pi loads in this process import `@pispark/extension`: the package in
+ * `apps/server/modules/` goes on Node's search path, as `NODE_PATH` would put it there. Pi resolves
+ * only its own packages for extensions and hands the rest to Node's `require.resolve`, which an
+ * import hook doesn't reach on Node 22 (the Node releases ship), so the path is the one way that
+ * works on every Node PiSpark supports. The environment is left as it was, so nothing PiSpark
+ * starts inherits it. Always this PiSpark's own copy, so an extension never runs against another
+ * version's.
+ */
+function findExtensionImport(): void {
+  if (importFound) return;
+  importFound = true;
+  const modules = fileURLToPath(new URL("../../../modules", import.meta.url));
+  const before = process.env.NODE_PATH;
+  process.env.NODE_PATH = [modules, before].filter(Boolean).join(delimiter);
+  try {
+    (Module as unknown as { _initPaths(): void })._initPaths();
+  } finally {
+    if (before === undefined) delete process.env.NODE_PATH;
+    else process.env.NODE_PATH = before;
+  }
+}
+
+/** Where PiSpark's own extension is said to come from. */
+export const OWN = "builtin:pispark";
+
 /**
  * Compatibility debt: Pi exports discovery (which would also load a project's own `.pi/extensions`) and its
  * whole resource loader (settings, packages, project trust), but not the explicit loader both use. No
  * discovery fallback.
  */
 export async function loadExplicitExtensions(
+  /** PiSpark's own extension, first: its tools are reserved, and no other extension may name one of them. */
+  own: ExtensionFactory,
   paths: string[],
   cwd: string,
   bus: EventBus,
   /** More of Pi's own extensions for this session (its MCP servers), loaded like the built-ins. */
   more: { name: string; factory: ExtensionFactory }[] = [],
 ): Promise<LoadExtensionsResult> {
+  findExtensionImport();
   let loader: ExplicitLoader;
   let fromFactory: FactoryLoader;
   try {
@@ -73,6 +108,11 @@ export async function loadExplicitExtensions(
     result = await loader(paths, cwd, bus);
   } catch {
     throw new RuntimeError("resources");
+  }
+  try {
+    result.extensions.unshift(await fromFactory(own, cwd, bus, result.runtime, OWN));
+  } catch (error) {
+    result.errors.unshift({ path: OWN, error: error instanceof Error ? error.message : "failed to load extension" });
   }
   for (const { name, factory } of [...PI_BUILT_INS, ...more]) {
     const path = `builtin:${name}`;

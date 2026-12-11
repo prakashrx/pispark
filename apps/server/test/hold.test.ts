@@ -8,17 +8,14 @@ import { testHome } from "./fixtures/home.js";
 
 // An extension with live work of its own: it asks to keep its session loaded when the session starts.
 const HOLDER = `
-export default function (pi) {
+import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
   pi.on("session_start", () => {
-    pi.events.emit("pispark:hold", {
-      extension: "holder",
-      hold: true,
-      reason: "listening for test messages",
-      reply: (answer) => (globalThis.__holdAnswers ??= []).push(answer.state),
-    });
+    const told = (state) => (globalThis.__holdAnswers ??= []).push(state);
+    told(pispark.self.keepAwake("holder", "listening for test messages", told).state);
   });
   pi.on("session_shutdown", () => (globalThis.__holderStops = (globalThis.__holderStops ?? 0) + 1));
-}
+});
 `;
 const answers = () => ((globalThis as { __holdAnswers?: string[] }).__holdAnswers ??= []);
 
@@ -111,20 +108,19 @@ test("Not now forgets the hold request and switches nothing on", async () => {
 
 // Code of its own that waits for something it started: no turn runs, yet the session has work in flight.
 const WAITER = `
-export default function (pi) {
-  let host;
-  pi.events.emit("pispark:api", (api) => { host = api; });
+import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
   pi.on("session_start", (event) => {
-    if (event.reason !== "new" || !host) return;
+    if (event.reason !== "new") return;
     setTimeout(async () => {
-      const job = await host.startProcess({ command: 'node -e "setTimeout(()=>{},4000)"', title: "job", collect: true });
+      const job = await pispark.processes.start({ command: 'node -e "setTimeout(()=>{},4000)"', title: "job" });
       globalThis.__waited = "waiting";
-      await host.wait({ ids: [job.data.id] });
+      await job.wait();
       globalThis.__waited = "done";
     }, 20);
   });
   pi.on("session_shutdown", () => (globalThis.__waiterStops = (globalThis.__waiterStops ?? 0) + 1));
-}
+});
 `;
 const waiter = () => globalThis as { __waited?: string; __waiterStops?: number };
 

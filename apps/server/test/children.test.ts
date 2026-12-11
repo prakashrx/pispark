@@ -709,11 +709,12 @@ test("archiving a parent takes its children along; restore brings them back; del
 });
 
 const ORCHESTRATE = `
-export default function (pi) {
-  pi.events.on("pispark:heard", (heard) => {
-    if (heard.word !== "answer") return;
-    if (heard.from.title === "Skip me") heard.reply({ action: "skip" });
-    else if (heard.from.title === "Reword") heard.reply({ action: "send", text: "Reworded: " + JSON.stringify(heard.data) });
+import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
+  pispark.self.onArrival((arrival) => {
+    if (arrival.word !== "answer") return;
+    if (arrival.from.title === "Skip me") return { skip: true };
+    if (arrival.from.title === "Reword") return { send: "Reworded: " + JSON.stringify(arrival.data) };
   });
   pi.registerTool({
     name: "submit",
@@ -721,11 +722,11 @@ export default function (pi) {
     description: "Hands the result over.",
     parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"], additionalProperties: false },
     async execute(_id, params) {
-      pi.events.emit("pispark:result", { data: { value: params.value } });
+      pispark.self.setResult({ value: params.value });
       return { content: [{ type: "text", text: "submitted" }], details: undefined };
     },
   });
-}
+});
 `;
 
 test("the parent's extensions see a child's answer first: they may take it or reword it, with the child's data", async () => {

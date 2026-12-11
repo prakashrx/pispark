@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { reason, told } from "../../../plugins/extensions/browser/act.js";
-import browser from "../../../plugins/extensions/browser/index.js";
+import { browser } from "../../../plugins/extensions/browser/index.js";
+import type { PiSpark } from "../src/extension.js";
 import { changed, controls, find, fit, named, near } from "../../../plugins/extensions/browser/outline.js";
 import { Visit, address, launch, sizeOf } from "../../../plugins/extensions/browser/visit.js";
 
@@ -195,13 +196,21 @@ function session(dir: string, images = true) {
   /** Every offer of the "Browser" view, oldest first, and what the extension draws in the conversation. */
   const offers: Offer[] = [];
   const drawn: Offer[] = [];
-  const pi = {
-    events: {
-      emit(channel: string, offer: Offer) {
-        assert.equal(channel, "pispark:view");
-        (offer.point === "session.view" ? offers : drawn).push(offer);
+  // PiSpark's side: each placement (and each change, ask or removal of one) as an offer.
+  const offer = (made: Offer) => ((made.point === "session.view" ? offers : drawn).push(made), made);
+  const pispark = {
+    ui: {
+      place(point: string, placement: Omit<Offer, "point">) {
+        const made = offer({ point, ...placement });
+        return {
+          update: (changes: object) => offer({ ...made, ...changes }),
+          ask: () => (made.attention = true),
+          remove: () => offer({ point, key: made.key }),
+        };
       },
     },
+  } as unknown as PiSpark;
+  const pi = {
     on(event: string, handler: (event?: object, ctx?: object) => Promise<void> | void) {
       assert.ok(["session_start", "session_shutdown"].includes(event), event);
       heard.set(event, handler);
@@ -215,7 +224,7 @@ function session(dir: string, images = true) {
       tools.set(tool.name, tool);
     },
   } as unknown as ExtensionAPI;
-  browser(pi);
+  browser(pi, pispark);
   const ctx = {
     cwd: dir,
     model: { input: images ? ["text", "image"] : ["text"] },

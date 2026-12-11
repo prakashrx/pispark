@@ -51,7 +51,11 @@ test("the mic sits beside Send, takes recordings into the session's folder, and 
       assert.equal(event, "session_start");
       start = handler;
     },
-    events: { emit: (_name: string, data: typeof view) => (view = data) },
+    // PiSpark's side: it hands over `pispark`, whose `ui.place` is what this test reads.
+    events: {
+      emit: (_name: string, take: (pispark: unknown) => void) =>
+        take({ ui: { place: (point: string, placement: object) => void (view = { point, ...placement } as typeof view) } }),
+    },
   } as unknown as ExtensionAPI;
   voice(pi);
   assert.deepEqual([...flags.keys()], ["openrouter-key", "model"]);

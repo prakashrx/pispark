@@ -1,5 +1,6 @@
 import { Type, type Static } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { OwnTools } from "./session-requests.js";
 
 /**
  * `pispark_forward`: an agent asks to open a port on this computer (a dev server it started, say) to
@@ -7,7 +8,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  * PiSpark asks the person each time; their yes opens it (`core/remote/remote-access.ts`).
  */
 export const FORWARD_TOOL = "pispark_forward";
-export const FORWARD_CHANNEL = "pispark:forward";
 
 const parameters = Type.Object(
   {
@@ -18,14 +18,7 @@ const parameters = Type.Object(
 );
 export type ForwardRequest = Static<typeof parameters>;
 
-export interface ForwardMessage {
-  request: ForwardRequest;
-  signal?: AbortSignal;
-  reply: (text: string, error?: boolean) => void;
-  taken?: boolean;
-}
-
-export function registerForwardTool(pi: ExtensionAPI): void {
+export function registerForwardTool(pi: ExtensionAPI, tools?: OwnTools): void {
   pi.registerTool({
     name: FORWARD_TOOL,
     label: "Open a port to the person's devices",
@@ -34,11 +27,8 @@ export function registerForwardTool(pi: ExtensionAPI): void {
       "Let the person open something running on this computer (a dev server, a preview) in their own browser, on their phone or another computer. Give the port; PiSpark asks the person, and answers with the address to give them. Not for another PiSpark (it has remote access of its own). It closes by itself when nothing listens on the port any more, when this session is archived, or after two hours unused; stop: true closes it now.",
     async execute(_id, request, signal) {
       signal?.throwIfAborted();
-      const text = await new Promise<string>((resolve, reject) => {
-        const message: ForwardMessage = { request, signal, reply: (text, error) => (error ? reject(new Error(text)) : resolve(text)) };
-        pi.events.emit(FORWARD_CHANNEL, message);
-        if (!message.taken) reject(new Error("Opening ports is not available here."));
-      });
+      if (!tools) throw new Error("Opening ports is not available here.");
+      const text = await tools.forward(request, signal);
       return { content: [{ type: "text", text }], details: undefined };
     },
   });

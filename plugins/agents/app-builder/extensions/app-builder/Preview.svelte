@@ -7,17 +7,10 @@
    *
    * PiSpark draws the app (`host.App`); this draws what is around it.
    */
-  import type { Component } from "svelte";
+  import type { Host } from "@pispark/extension";
 
   type Stage = "open" | "none" | "failed" | "opening";
   type Routine = { id: string; name: string; when: string; on: boolean };
-  type Host = {
-    call: (name: string, data?: unknown) => Promise<unknown>;
-    /** Puts an element in the bar of the panel or screen this view is shown in. */
-    bar?: (node: HTMLElement) => void;
-    /** An app, as it shows at its own address. */
-    App: Component<{ agent: string; onstage?: (stage: Stage, problem?: string) => void }>;
-  };
   let {
     app = "",
     name = "",

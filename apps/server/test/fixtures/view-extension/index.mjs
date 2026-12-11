@@ -1,12 +1,20 @@
-// An ordinary Pi extension that shows Svelte components in PiSpark's contribution points with Pi's own event bus,
-// and gives each the functions it may call. Terminal Pi has no listener for "pispark:view".
+// An extension that shows Svelte components in PiSpark's contribution points (`pispark.ui.place`),
+// and gives each the functions it may call.
 import { mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { extension } from "@pispark/extension";
 
 const file = (name) => new URL(name, import.meta.url);
-const show = (pi, view) => pi.events.emit("pispark:view", view);
 
-export default function (pi) {
+export default extension((pi, pispark) => {
+  // What is placed, by point and key: placing again at the same point and key replaces it.
+  const placed = new Map();
+  // Whatever a test offers goes as it is (`attention` too), so PiSpark's checks of it are what is tested.
+  const show = (_pi, { point, ...placement }) => {
+    const at = `${point}\u0000${placement.key ?? ""}`;
+    if (placement.component) placed.set(at, pispark.ui.place(point, placement));
+    else placed.get(at)?.remove();
+  };
   // The count is the session's state: saved in Pi's session with appendEntry, and read back from the
   // session's branch when the session starts, so it survives a restart and follows forks.
   let count = 0;
@@ -145,4 +153,4 @@ export default function (pi) {
     },
   });
   pi.registerCommand("note", { handler: async (args) => pi.appendEntry("note", { text: args.trim() }) });
-}
+});

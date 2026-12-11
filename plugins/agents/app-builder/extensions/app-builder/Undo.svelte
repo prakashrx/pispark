@@ -3,7 +3,9 @@
    * Over the reply box once App Builder's turn changed the app: Undo, which puts the app back as it
    * was before that turn. Gone while the next turn runs, and once used.
    */
-  let { name = "", host }: { name?: string; host: { call: (name: string, data?: unknown) => Promise<unknown> } } = $props();
+  import type { Host } from "@pispark/extension";
+
+  let { name = "", host }: { name?: string; host: Host } = $props();
   let busy = $state(false);
   let error = $state("");
   const undo = async () => {

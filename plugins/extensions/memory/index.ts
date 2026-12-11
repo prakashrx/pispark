@@ -1,6 +1,6 @@
-import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { dirname, relative, resolve } from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { extension } from "@pispark/extension";
 import { check, details, files, keep, kindOf, readText, scopeOf, skillDir, type Scope } from "./store.js";
 
 /** The settings an agent gives memory: declared in package.json, passed in by PiSpark as Pi flags. */
@@ -108,12 +108,7 @@ export async function brief(scope: Scope, use: Use): Promise<string> {
   return parts.join("\n\n");
 }
 
-interface Self {
-  agent?: string;
-  startedBy?: string;
-}
-
-export default function memory(pi: ExtensionAPI) {
+export default extension((pi, pispark) => {
   pi.registerFlag(NEW_SESSIONS, { type: "boolean", description: "Memory: on in new sessions" });
   pi.registerFlag(STARTED, { type: "string", description: "Memory: in sessions another one starts (Off, Read, Read and write)" });
   pi.registerFlag(ADDITIONAL, { type: "string", description: "Memory: more of the agent's own memory files to load, comma-separated" });
@@ -128,26 +123,8 @@ export default function memory(pi: ExtensionAPI) {
       .map((name) => name.trim())
       .filter(Boolean);
 
-  let home: string | undefined;
-  pi.events.emit("pispark:api", (api: { place?: { home?: string } }) => (home = api.place?.home || undefined));
-
   /** What PiSpark says of this session: its agent, and who started it. */
-  const self = () =>
-    new Promise<Self>((done) => {
-      const message = {
-        request: { verb: "self", action: "inspect" },
-        reply: (answer: { ok: boolean; text: string }) => {
-          try {
-            done(answer.ok ? (JSON.parse(answer.text) as Self) : {});
-          } catch {
-            done({});
-          }
-        },
-        taken: false,
-      };
-      pi.events.emit("pispark:verb", message);
-      if (!message.taken) done({});
-    });
+  const self = () => pispark.self.info();
 
   let scope: Scope | undefined;
   let child = false;
@@ -160,18 +137,11 @@ export default function memory(pi: ExtensionAPI) {
   const pending = new Map<string, { file: string; before: string | undefined }>();
 
   /** PiSpark's data folder: as PiSpark says, else two above the session's own folder (`<home>/sessions/<id>`). */
-  const homeOf = (ctx: ExtensionContext) => {
-    if (home) return home;
-    try {
-      return dirname(dirname(ctx.sessionManager.getSessionDir()));
-    } catch {
-      return join(homedir(), ".pispark");
-    }
-  };
+  const homeOf = (ctx: ExtensionContext) => pispark.place.home || dirname(dirname(ctx.sessionManager.getSessionDir()));
 
   const scopeFor = async (ctx: ExtensionContext) => {
     if (scope) return scope;
-    const { agent, startedBy } = await self();
+    const { agent, startedBy } = self();
     child = startedBy !== undefined;
     scope = scopeOf(homeOf(ctx), agent ?? "default");
     return scope;
@@ -180,8 +150,7 @@ export default function memory(pi: ExtensionAPI) {
   /** Switched off in this session by the person, from the status line: nothing is shown to the agent or saved. Kept with the session. */
   let off = false;
   const show = () =>
-    pi.events.emit("pispark:view", {
-      point: "session.status",
+    pispark.ui.place("session.status", {
       key: "memory",
       component: new URL("./Status.svelte", import.meta.url),
       props: { off },
@@ -197,7 +166,7 @@ export default function memory(pi: ExtensionAPI) {
 
   // The skills this agent learned load like any other, for this agent only (again on reload).
   pi.on("resources_discover", async (_event, ctx) => {
-    const { agent } = await self();
+    const { agent } = self();
     return { skillPaths: [skillDir(scopeOf(homeOf(ctx), agent ?? "default"))] };
   });
 
@@ -328,7 +297,7 @@ export default function memory(pi: ExtensionAPI) {
       }
     })();
   });
-}
+});
 
 const TIDY = `You keep an agent's memory true. You get its notes (what it knows) and its task list. Fix only what is no longer true: when a newer line says something that makes an older one wrong (a count, a state, "not committed" after it was committed, an open task that a done line closes), correct or remove the older one. Merge lines that say the same thing. Never drop a fact that nothing contradicts, never invent one, keep the wording otherwise, and keep the task list's shape: "## Open" then "## Done lately", one line per item starting with "- ".
 

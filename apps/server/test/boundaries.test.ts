@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
  *   contract  types and pure functions any client may import; imports nothing else
  *   core      the hosting layer; imports contract only
  *   http      the local server; imports core and contract
+ * Two entries sit beside them: index.ts (the server) and extension.ts (what extensions import,
+ * `@pispark/extension`), which reaches the contract only.
  * The web imports the server only through contract.
  */
 const src = fileURLToPath(new URL("../src/", import.meta.url));
@@ -19,6 +21,7 @@ const ALLOWED: Record<string, string[]> = {
   core: ["core", "contract"],
   http: ["http", "core", "contract"],
   "index.ts": ["http", "core", "contract"],
+  "extension.ts": ["contract"],
 };
 
 const walk = (dir: string): string[] =>
@@ -41,7 +44,7 @@ test("the server's zones import only what they may", () => {
   const broken: string[] = [];
   for (const file of walk(src)) {
     const allowed = ALLOWED[zone(file)];
-    assert.ok(allowed, `${relative(src, file)} is outside contract/, core/ and http/`);
+    assert.ok(allowed, `${relative(src, file)} is outside contract/, core/, http/ and the two entries`);
     for (const spec of imports(file)) {
       const target = resolve(dirname(file), spec);
       if (!inside(src, target)) broken.push(`${relative(src, file)} imports outside src: ${spec}`);
@@ -72,4 +75,25 @@ test("the web and the launcher import the server only through its contract", () 
           broken.push(`${relative(web, file)}: ${spec}`);
       }
   assert.deepEqual(broken, []);
+});
+
+test("extensions, bundled or in tests, reach PiSpark only through @pispark/extension, never its bus by hand", () => {
+  const root = fileURLToPath(new URL("../../../", import.meta.url));
+  const files = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.name === "node_modules"
+        ? []
+        : entry.isDirectory()
+          ? files(join(dir, entry.name))
+          : /\.(ts|mjs|js|svelte|md)$/.test(entry.name)
+            ? [join(dir, entry.name)]
+            : [],
+    );
+  const raw = ["plugins", "apps/server/test", "apps/web/tests"]
+    .flatMap((dir) => files(join(root, dir)))
+    .filter((file) => /events\??\.(emit|on)\(\s*["'`]pispark/.test(readFileSync(file, "utf8")));
+  assert.deepEqual(
+    raw.map((file) => relative(root, file)),
+    [],
+  );
 });

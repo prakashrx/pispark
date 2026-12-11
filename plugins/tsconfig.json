@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"],
+    "paths": { "@pispark/extension": ["../apps/server/src/extension.ts"] }
+  },
+  "include": ["**/*.ts", "**/*.svelte"],
+  "exclude": ["**/node_modules", "**/test/**"]
+}

@@ -56,29 +56,30 @@ An API key or option the extension needs is a Pi flag (`pi.registerFlag`), read 
 
 ## Start and follow work from code
 
-An extension can say what the session's agent can, without a model turn, and hears what reaches the session first. Ask for the verbs when the extension loads: `pi.events.emit('pispark:api', (api) => (host = api))`. `host` then has `startSession`, `startProcess`, `schedule`, `send`, `wait`, `look`, `stop`, `raise`, `note` and `self`, each taking the tool's fields and resolving with `{ ok, text, data? }`. Listen with `pi.events.on('pispark:heard', (heard) => …)` and reply `{ action: 'skip' }` or `{ action: 'send', text }`, or not at all. Pass `data` where an agent would pass words, and start with `collect: true` when your code takes the answer itself. A child is put away once it is done unless you start it with `keep: true`. In terminal Pi nothing calls back, so keep `host` optional. Read `docs/extensions.md` (Sessions and processes from code) before building a pipeline.
+An extension can say what the session's agent can, without a model turn, and hears what reaches the session first, through `pispark` (below). `pispark.sessions.start({ brief, … })` and `pispark.processes.start({ command, … })` resolve with what they started: `wait()`, `send()`, `look()`, `stop()`; `pispark.wait([a, b])` waits for several. The code takes the answer with `wait`, unless it starts with `tellAgent: true`. Hear what arrives with `pispark.self.onArrival((arrival) => …)` and return `{ skip: true }`, `{ send: text }`, or nothing. Pass `data` where an agent would pass words. A child is put away once it is done unless you start it with `keep: true`. Failures throw. Read `docs/extensions.md` (What PiSpark gives an extension; Sessions and processes from code) before building a pipeline.
 
 ## Offer a panel
 
-```ts
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+Everything PiSpark adds comes from one import, typed: `pi` stays Pi's own, `pispark` is PiSpark's. Never write `pi.events.emit("pispark:…")`.
 
-export default function (pi: ExtensionAPI) {
+```ts
+import { extension } from "@pispark/extension";
+
+export default extension((pi, pispark) => {
   pi.on("session_start", (_event, ctx) => {
-    pi.events.emit("pispark:view", {
-      point: "session.details",
+    pispark.ui.place("session.details", {
       key: "project-location",
       title: "Project location",
       component: new URL("./Location.svelte", import.meta.url),
       props: { folder: ctx.cwd },
     });
   });
-}
+});
 ```
 
 ```svelte
-<script>
-  let { folder } = $props();
+<script lang="ts">
+  let { folder }: { folder: string } = $props();
 </script>
 
 <p>{folder}</p>
@@ -86,7 +87,7 @@ export default function (pi: ExtensionAPI) {
 
 - `session.details` adds a foldable panel beside Context and Artifacts. `session.view` offers a whole view: it opens in the side panel beside the conversation (360 to 480 px wide), can be widened to the full width, and is a screen of its own on a phone. Set the extension’s own readable width or gutters, and adapt its layout to the container size, since the same view is shown narrow and wide. A view may carry `badge` (a count, or up to eight characters) to say something waits in it before it is opened. A view that shows a page or a preview asks for half the screen with `wide: true`. Put a view’s own controls in the panel’s bar with `<div use:host.bar>`, so there is one row of controls, not two. For smaller additions, use `session.title`, `session.header`, `session.status`, or `session.input.above`, `.below` and `.actions`.
 - Use `item.tool:<name>` for a tool card or `item.custom:<type>` for custom entries and messages. See the docs for what each point passes as `data` and what it replaces.
-- The component can read its live `session`, contribution `data`, `host` and its own props. Re-emit with the same point and key to update props; omit `component` to remove it. Load expensive facts on demand rather than polling while the panel is closed. Use PiSpark's theme tokens and keep controls usable at both wide and narrow sizes. To show a conversation, place PiSpark's own instead of drawing one: `<host.Conversation />` for this session, `<host.Conversation session={session.open(id)} />` for one it started, in a box with a height (`100cqh` is a view's full height); `host.openSession(id)` opens the full screen.
+- The component can read its live `session`, contribution `data`, `host` and its own props; type them with `Session` and `Host` from `@pispark/extension`. `ui.place` returns the placement: `update(changes)` changes its props, `remove()` takes it away, and for a view `ask()` asks to be shown. Load expensive facts on demand rather than polling while the panel is closed. Use PiSpark's theme tokens and keep controls usable at both wide and narrow sizes. To show a conversation, place PiSpark's own instead of drawing one: `<host.Conversation />` for this session, `<host.Conversation session={session.open(id)} />` for one it started, in a box with a height (`100cqh` is a view's full height); `host.openSession(id)` opens the full screen.
 
 ## Reload and verify the real path
 

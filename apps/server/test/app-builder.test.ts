@@ -18,21 +18,19 @@ const MORNING = { id: "morning", name: "Morning fetch", cron: "0 7 * * *", promp
 
 /** A trial app with one page; `version` is what its page shows, so a test can see which code runs. */
 const page = (version: number, more = "") => `
+import { extension } from "@pispark/extension";
 ${more}
-export default function (pi) {
-  let host;
-  pi.events.emit("pispark:api", (api) => (host = api));
+export default extension((pi, pispark) => {
   pi.on("session_start", () =>
-    pi.events.emit("pispark:view", {
-      point: "session.view",
+    pispark.ui.place("session.view", {
       key: "home",
       title: "Home",
       component: new URL("./Home.svelte", import.meta.url),
       props: { version: ${version} },
-      calls: { stand: (agent) => host.app(agent) },
+      calls: { stand: (agent) => pispark.apps.status(agent) },
     }),
   );
-}
+});
 `;
 const files = (version: number, more?: string) => ({
   "extensions/trial/index.ts": page(version, more),
@@ -398,8 +396,8 @@ test("App Builder asks once, over the reply box, whether the app may work on its
       await run.completion;
     };
     // An app whose extension asks to stay awake, with a routine: both are asked about at once when the turn ends.
-    const awake = `pi.on("session_start", () => pi.events.emit("pispark:hold", { extension: "trial", hold: true, reason: "listening for messages" }));`;
-    const index = page(1).replace("export default function (pi) {", `export default function (pi) {\n  ${awake}`);
+    const awake = `pi.on("session_start", () => pispark.self.keepAwake("trial", "listening for messages"));`;
+    const index = page(1).replace("export default extension((pi, pispark) => {", `export default extension((pi, pispark) => {\n  ${awake}`);
     await turn(async () => {
       await f.put("agents/trial/extensions/trial/index.ts", index);
       await f.put("agents/trial/extensions/trial/Home.svelte", "<p>Trial</p>\n");
@@ -441,10 +439,10 @@ test("allowed from App Builder's ask, an app that asked to stay awake is held", 
     const asked = f.provider.requests.length;
     const run = f.runtime.start(id, "make it");
     await eventually(() => f.provider.requests.length > asked);
-    const awake = `pi.on("session_start", () => pi.events.emit("pispark:hold", { extension: "trial", hold: true, reason: "listening" }));`;
+    const awake = `pi.on("session_start", () => pispark.self.keepAwake("trial", "listening"));`;
     await f.put(
       "agents/trial/extensions/trial/index.ts",
-      page(1).replace("export default function (pi) {", `export default function (pi) {\n  ${awake}`),
+      page(1).replace("export default extension((pi, pispark) => {", `export default extension((pi, pispark) => {\n  ${awake}`),
     );
     await f.put("agents/trial/extensions/trial/Home.svelte", "<p>Trial</p>\n");
     await f.put("agents/trial/agent.json", JSON.stringify(APP));

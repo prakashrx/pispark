@@ -16,7 +16,8 @@
   ],
   "scripts": {
     "dev": "concurrently --kill-others --names server,web \"npm run dev -w @pispark/server\" \"npm run dev -w @pispark/web\"",
-    "check": "npm run check:format && npm run check --workspaces",
+    "check": "npm run check:format && npm run check --workspaces && npm run check:plugins",
+    "check:plugins": "tsc -p plugins && svelte-check --workspace plugins --tsconfig ./tsconfig.json --threshold error",
     "check:format": "prettier --check \"{apps,plugins,scripts}/**/*.{ts,js,mjs,svelte,css}\"",
     "test": "npm run test --workspaces",
     "build": "npm run build --workspaces",

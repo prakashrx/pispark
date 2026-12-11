@@ -123,6 +123,8 @@ rmSync(join(app, "node_modules", "@pispark"), { recursive: true, force: true });
 rmSync(join(app, "node_modules", ".package-lock.json"), { force: true });
 for (const [from, to] of [
   ["apps/server/dist", "apps/server/dist"],
+  // What extensions import as `@pispark/extension` (core/runtime/pi-boundary.ts).
+  ["apps/server/modules", "apps/server/modules"],
   // PiSpark's built-in skills, read from beside the server's build.
   ["apps/server/skills", "apps/server/skills"],
   // Keep the workspace skill's references local and matched to the running build.

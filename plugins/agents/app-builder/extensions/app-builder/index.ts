@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { extension, type AppAnswer, type Call, type Placed, type Placement, type Point } from "@pispark/extension";
 import { type FSWatcher, mkdirSync, watch } from "node:fs";
 import { relative, resolve } from "node:path";
 import { Type } from "typebox";
@@ -16,29 +16,6 @@ import { remember, settle, undo, undoable } from "./undo.js";
  * (`undo.ts`).
  */
 
-/** What PiSpark hands an extension that asks (`pispark:api`): the part used here. */
-interface Answer {
-  ok: boolean;
-  text: string;
-  data?: unknown;
-}
-interface Standing extends Answer {
-  problem?: string;
-  pages?: { key: string; title: string }[];
-  errors?: string[];
-  held?: { extension: string; reason: string };
-  holdAsked?: { extension: string; reason: string };
-  log?: { at: string; level: string; text: string; from: string }[];
-}
-interface Api {
-  /** How an app stands, opened and brought up to date first, with what keeps it awake and its newest log lines. */
-  app(agent: string): Promise<Standing>;
-  startSession(fields: { brief: string; title?: string; agent?: string; folder?: string; collect?: boolean }): Promise<Answer>;
-  wait(fields: { ids?: string[]; seconds?: number }, signal?: AbortSignal): Promise<Answer>;
-  /** Where this PiSpark reaches itself, on its own computer, and its data folder. */
-  place: { address: string; home: string };
-}
-
 const said = (text: string) => ({ content: [{ type: "text" as const, text }], details: undefined });
 /** An app's files settle before the view reads them again. */
 const QUIET_MS = 400;
@@ -46,14 +23,25 @@ const RUN_SECONDS = 300;
 /** What the person answered about working on its own, kept in the session (`pi.appendEntry`). */
 const ANSWERED = "app-builder-answered";
 
-export default function appBuilder(pi: ExtensionAPI) {
-  let host: Api | undefined;
-  pi.events.emit("pispark:api", (api: Api) => (host = api));
+export default extension((pi, pispark) => {
   /**
    * Where the agent's own browser, on the server, opens an app: PiSpark's address as it reaches itself
-   * (`place.address`). Not the person's: they may be on a phone. Unset outside PiSpark.
+   * (`place.address`). Not the person's: they may be on a phone.
    */
-  const address = (app: string) => (host?.place.address ? `${host.place.address}/#/app/${app}` : undefined);
+  const address = (app: string) => (pispark.place.address ? `${pispark.place.address}/#/app/${app}` : undefined);
+  /** One component at a point: shown with a placement, taken away without one. */
+  const slot = (point: Point, key: string) => {
+    let placed: Placed | undefined;
+    return (placement?: Omit<Placement, "key">) => {
+      // Placing again at the same key changes what is there; only nothing takes it away.
+      if (!placement) placed?.remove();
+      return (placed = placement && pispark.ui.place(point, { key, ...placement }));
+    };
+  };
+  const preview = slot("session.view", "preview");
+  const start = slot("session.header", "start");
+  const undoOffer = slot("session.input.above", "undo");
+  const askOffer = slot("session.input.above", "ask");
   /** The app this session builds; none when it works anywhere else. */
   let at: Places | undefined;
   let watching: FSWatcher[] = [];
@@ -78,26 +66,14 @@ export default function appBuilder(pi: ExtensionAPI) {
       // Read while a file was half written: the next change shows it.
       return;
     }
-    pi.events.emit("pispark:view", {
-      point: "session.view",
-      key: "preview",
-      title: "Preview",
-      wide: true,
-      component: new URL("./Preview.svelte", import.meta.url),
-      props,
-      calls,
-      ...(attention ? { attention: true } : {}),
-    });
+    const shown = preview({ title: "Preview", wide: true, component: new URL("./Preview.svelte", import.meta.url), props, calls });
+    if (attention) shown?.ask();
   };
   /** What the conversation opens on, until something has been said in it. */
   const greet = (on: boolean) => {
     if (!at || closed) return;
     const seen = on ? look(at) : undefined;
-    pi.events.emit("pispark:view", {
-      point: "session.header",
-      key: "start",
-      ...(seen ? { component: new URL("./Start.svelte", import.meta.url), props: { name: seen.name, made: seen.home } } : {}),
-    });
+    start(seen && { component: new URL("./Start.svelte", import.meta.url), props: { name: seen.name, made: seen.home } });
   };
   const changed = () => {
     touched = true;
@@ -115,42 +91,33 @@ export default function appBuilder(pi: ExtensionAPI) {
     }
   };
   /** How the app stands: loaded with its files as they are now, or why not. */
-  const standing = async () => {
-    if (!host) throw new Error("Not available here: this session is not hosted by PiSpark.");
-    return host.app(at!.app);
-  };
+  const standing = () => pispark.apps.status(at!.app);
   /** Undo over the reply box while there is a change to undo and the agent is at rest. */
   const offerUndo = (on: boolean) => {
     if (!at || closed) return;
     const shown = on && undoable(at);
-    pi.events.emit("pispark:view", {
-      point: "session.input.above",
-      key: "undo",
-      ...(shown ? { component: new URL("./Undo.svelte", import.meta.url), props: { name: look(at).name }, calls } : {}),
-    });
+    undoOffer(shown ? { component: new URL("./Undo.svelte", import.meta.url), props: { name: look(at).name }, calls } : undefined);
   };
   /**
    * Over the reply box while the app wants to work on its own and the person has not answered: its
    * routines that are off, and staying awake when it asks to (`holdAsked`, from how it stands).
    * Hidden while the agent works (`hidden`), and once answered.
    */
-  const offerAsk = (stands?: Standing, hidden = false) => {
+  const offerAsk = (stands?: AppAnswer, hidden = false) => {
     if (!at || closed) return;
     const seen = look(at);
     const routines = hidden ? [] : seen.routines.filter((each) => !each.on && !answered.has(`routine:${each.id}`));
     const awake = !hidden && stands?.holdAsked && !answered.has(`hold:${stands.holdAsked.extension}`) ? stands.holdAsked : undefined;
     asking = [...routines.map((each) => `routine:${each.id}`), ...(awake ? [`hold:${awake.extension}`] : [])];
-    pi.events.emit("pispark:view", {
-      point: "session.input.above",
-      key: "ask",
-      ...(asking.length
+    askOffer(
+      asking.length
         ? {
             component: new URL("./Ask.svelte", import.meta.url),
             props: { name: seen.name, routines: routines.map(({ id, name, when }) => ({ id, name, when })), ...(awake ? { awake } : {}) },
             calls,
           }
-        : {}),
-    });
+        : undefined,
+    );
   };
   /** The person answered the ask: remembered in the session, so it is not asked again. */
   const answer = (switches: string[]) => {
@@ -167,22 +134,12 @@ export default function appBuilder(pi: ExtensionAPI) {
   const run = async (id: string, signal?: AbortSignal): Promise<string> => {
     const found = at && routine(at, id);
     if (!at || !found) throw new Error(`The app has no routine "${id}".`);
-    if (!host) throw new Error("Not available here: this session is not hosted by PiSpark.");
     mkdirSync(at.data, { recursive: true });
-    const started = await host.startSession({
-      brief: found.prompt,
-      title: `${found.name} (tried)`,
-      agent: at.app,
-      folder: at.data,
-      collect: true,
-    });
-    const handle = (started.data as { id?: string } | undefined)?.id;
-    if (!started.ok || !handle) throw new Error(started.text);
-    const done = await host.wait({ ids: [handle], seconds: RUN_SECONDS }, signal);
-    return done.text;
+    const started = await pispark.sessions.start({ brief: found.prompt, title: `${found.name} (tried)`, agent: at.app, folder: at.data });
+    return (await started.wait({ seconds: RUN_SECONDS, ...(signal ? { signal } : {}) })).text;
   };
 
-  const calls = {
+  const calls: Record<string, Call> = {
     /** The app goes back to what it was before the newest change, and is loaded so. */
     undo: async () => {
       if (!at) throw new Error("This session does not build an app.");
@@ -216,15 +173,17 @@ export default function appBuilder(pi: ExtensionAPI) {
       const stands = await standing();
       return { ok: stands.ok, text: stands.text };
     },
-    run: async (request: { id?: unknown }, context?: { signal?: AbortSignal }) => {
-      if (typeof request?.id !== "string") throw new Error("Name the routine.");
+    run: async (data, { signal }) => {
+      const id = (data as { id?: unknown } | undefined)?.id;
+      if (typeof id !== "string") throw new Error("Name the routine.");
       // The view does not wait for the run: it is told it started, and the run shows under this session.
-      void run(request.id, context?.signal).catch(() => {});
+      void run(id, signal).catch(() => {});
       return {};
     },
     /** The person asks App Builder to put right an app that does not load. */
-    fix: (request: { problem?: unknown }, _context?: unknown) => {
-      const why = typeof request?.problem === "string" && request.problem ? `\n\n${request.problem.slice(0, 600)}` : "";
+    fix: (data) => {
+      const problem = (data as { problem?: unknown } | undefined)?.problem;
+      const why = typeof problem === "string" && problem ? `\n\n${problem.slice(0, 600)}` : "";
       void pi.sendUserMessage(`The app does not load. Find out why and fix it.${why}`, idle() ? undefined : { deliverAs: "followUp" });
       return {};
     },
@@ -234,7 +193,7 @@ export default function appBuilder(pi: ExtensionAPI) {
   // without its own conversation, preview or checks. The person starts one from Home.
   pi.on("tool_call", (event, ctx) => {
     const path = (event.input as { path?: unknown }).path;
-    const home = host?.place.home;
+    const home = pispark.place.home;
     if (at || !home || (event.toolName !== "write" && event.toolName !== "edit") || typeof path !== "string") return undefined;
     const rel = relative(resolve(home), resolve(ctx.cwd, path.replace(/^@/, "")));
     if (rel.startsWith("..") || !/^(agents|apps)([\\/]|$)/.test(rel)) return undefined;
@@ -337,7 +296,7 @@ export default function appBuilder(pi: ExtensionAPI) {
     name: "app_status",
     label: "How the app is doing",
     description:
-      "Say how the app the person uses is doing now: whether it loads and its pages, what keeps it awake or asks to, and the newest lines of its log (what its code wrote with host.log, and errors PiSpark caught in it, from routines and background work too). Use it when the person says something is wrong, before you guess, and after a change to background work.",
+      "Say how the app the person uses is doing now: whether it loads and its pages, what keeps it awake or asks to, and the newest lines of its log (what its code wrote with pispark.log, and errors PiSpark caught in it, from routines and background work too). Use it when the person says something is wrong, before you guess, and after a change to background work.",
     promptSnippet: "How the app is doing now: loads, stays awake, its newest log lines.",
     parameters: Type.Object({}, { additionalProperties: false }),
     async execute() {
@@ -404,4 +363,4 @@ export default function appBuilder(pi: ExtensionAPI) {
         ];
     return { systemPrompt: `${event.systemPrompt}\n\n${lines.join("\n")}` };
   });
-}
+});

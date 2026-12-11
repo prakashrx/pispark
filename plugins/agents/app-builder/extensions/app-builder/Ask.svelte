@@ -4,6 +4,8 @@
    * staying awake when it asks to. Asked once, for everything at once, in the conversation the
    * person builds it in. Allow switches on the same things App info does; Not now leaves them off.
    */
+  import type { Host } from "@pispark/extension";
+
   let {
     name = "",
     routines = [],
@@ -13,7 +15,7 @@
     name?: string;
     routines?: { id: string; name: string; when: string }[];
     awake?: { extension: string; reason: string };
-    host: { call: (name: string, data?: unknown) => Promise<unknown> };
+    host: Host;
   } = $props();
   let busy = $state(false);
   let error = $state("");

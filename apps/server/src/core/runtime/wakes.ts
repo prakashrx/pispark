@@ -38,7 +38,7 @@ export interface Wake {
   /** Code in the session takes it (`contract/verbs.ts`, `Collect`): it waits to be taken, and is never sent. */
   collect?: true;
   /**
-   * What the session's extensions hear of it before its agent does (see `HEARD_CHANNEL`): whose it
+   * What the session's extensions hear of it before its agent does (`pispark.self.onArrival`): whose it
    * is, how it ended, what it said, and the data an extension on its side attached.
    */
   report?: { title: string; how: string; text: string; data?: unknown };

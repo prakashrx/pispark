@@ -3,7 +3,8 @@
    * One quiet line above the reply box while the session has a page: where its browser is, and a way
    * to it in one tap. It steps aside while the Browser view is the one on screen.
    */
-  type Session = { shownView?: string; showView: (key?: string) => void };
+  import type { Session } from "@pispark/extension";
+
   let { url = "", asleep = false, session }: { url?: string; asleep?: boolean; session: Session } = $props();
   const where = $derived(url.replace(/^https?:\/\//, "").replace(/\/$/, ""));
 </script>

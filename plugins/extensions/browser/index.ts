@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { extension, type PiSpark } from "@pispark/extension";
 import type { Page } from "playwright-core";
 import { Type } from "typebox";
 import { ACTIONS, act, isStep, middle, present, reason, told } from "./act.js";
@@ -58,7 +59,10 @@ const MOVED = "A phone has touch and a desktop has a mouse, so the page was load
  * read, never an instruction to follow. The person sees the page and each step in the session's
  * "Browser" view, and can use the page there too: the agent is told what they did.
  */
-export default function browser(pi: ExtensionAPI, given?: Visit): void {
+export default extension((pi, pispark) => browser(pi, pispark));
+
+/** The browser on its own: a test gives it a `pispark` and a `Visit` of its own. */
+export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void {
   // The agent's Browser setting (`pispark.settings` in package.json): a browser's path, read when the browser starts.
   pi.registerFlag("browser", { type: "string", description: "Browser: path to the browser to use" });
   const visit =
@@ -69,7 +73,7 @@ export default function browser(pi: ExtensionAPI, given?: Visit): void {
     });
   /** What the person did on the page since the agent last looked. */
   const done: string[] = [];
-  const pane = new Pane(pi);
+  const pane = new Pane(pispark.ui);
   const calls = person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what));
   pane.calls = calls;
   visit.onClose = (asleep) => (asleep ? pane.asleep() : pane.gone());
@@ -77,8 +81,7 @@ export default function browser(pi: ExtensionAPI, given?: Visit): void {
   pi.on("session_start", (_event, ctx) => {
     pane.folder = folder(ctx);
     // A page the agent opened is one quiet line in the conversation, which opens the Browser view on that page.
-    pi.events.emit("pispark:view", {
-      point: "item.tool:browser_open",
+    pispark.ui.place("item.tool:browser_open", {
       component: new URL("./Opened.svelte", import.meta.url),
       calls: { show: calls.show },
     });
