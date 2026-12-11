@@ -3,7 +3,9 @@
    * Memory's place in the status line: whether it is on in this session, and the switch for it.
    * Off means nothing is shown to the agent from its next message, and nothing is saved.
    */
-  let { off, host }: { off: boolean; host: { call: (name: string) => Promise<unknown> } } = $props();
+  import type { Host } from "@pispark/extension";
+
+  let { off, host }: { off: boolean; host: Host } = $props();
   let busy = $state(false);
   async function toggle() {
     busy = true;

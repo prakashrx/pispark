@@ -3,17 +3,12 @@
    * The page a session's browser has open: live, asleep, or as it was after one of the steps taken
    * on it. Live, the person can use it (click, type, scroll) and point at something to talk about.
    */
+  import type { Host, Session } from "@pispark/extension";
+
   type Size = { width: number; height: number };
   type Spot = { x: number; y: number };
   type Step = { n: number; picture: number; what: string; url: string; size: Size; at?: Spot; problems: string[] };
   type Pointed = { name: string; words: string; box: { x: number; y: number; width: number; height: number } };
-  type Host = {
-    call: (name: string, data?: unknown) => Promise<unknown>;
-    file: (path: string) => string;
-    /** Puts an element in the bar of the panel or screen this view is shown in. */
-    bar?: (node: HTMLElement) => void;
-  };
-  type Session = { draft: string; setDraft: (text: string) => void };
   let {
     url = "",
     size = { width: 1280, height: 800 },

@@ -38,13 +38,12 @@ instructions/<name>.md     only when a step needs a model: what its agent is for
 ## The code
 
 ```ts
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { extension } from "@pispark/extension";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export default function app(pi: ExtensionAPI) {
-  let host: any; // PiSpark's verbs, keys, log and signal; undefined in terminal Pi
-  pi.events.emit("pispark:api", (api: unknown) => (host = api));
+// `pi` is Pi's own; `pispark` is what PiSpark gives the app: pages, sessions, keys, log, signal.
+export default extension((pi, pispark) => {
   let folder = "";
   let data = { version: 1, items: [] as { id: string; title: string; saved: boolean }[] };
 
@@ -59,15 +58,14 @@ export default function app(pi: ExtensionAPI) {
   };
   const show = () => {
     const fresh = data.items.filter((item) => !item.saved);
-    pi.events.emit("pispark:view", {
-      point: "session.view",
+    pispark.ui.place("session.view", {
       key: "list",
       title: "To read",
       component: new URL("./Home.svelte", import.meta.url),
       props: { items: fresh },
-      badge: fresh.length || undefined,
+      badge: fresh.length,
       calls: {
-        save: (id: string) => {
+        save: (id) => {
           const item = data.items.find((each) => each.id === id);
           if (item) item.saved = true;
           save();
@@ -75,7 +73,7 @@ export default function app(pi: ExtensionAPI) {
         },
       },
     });
-    // …one emit per page, each with its own key, title and component
+    // …one place per page, each with its own key, title and component
   };
 
   pi.on("session_start", (_event, ctx) => {
@@ -83,10 +81,19 @@ export default function app(pi: ExtensionAPI) {
     load();
     show();
   });
-}
+});
 ```
 
-- **One emit per page.** Emit again with the same key to update what the page shows. The home view comes first in the app's bar; the others follow in the order first offered.
+```svelte
+<script lang="ts">
+  import type { Host } from "@pispark/extension";
+
+  let { items, host }: { items: { id: string; title: string }[]; host: Host } = $props();
+</script>
+```
+
+- **Everything from PiSpark is `pispark`,** typed: never by hand on Pi's event bus. Failures throw with what went wrong in words.
+- **One `ui.place` per page.** Place again with the same key to change what the page shows; what `ui.place` returns can also `update` it and `remove` it. The home view comes first in the app's bar; the others follow in the order first offered.
 - **`calls`** are what a page can ask the code to do. Data in and out is JSON, at most 64 KiB; a call that throws shows its message to the component.
 - **Read `docs/extensions.md` in PiSpark's documentation** for everything a component is given (`session`, `host.call`, `host.file`, `host.put`, `host.Markdown`, `host.Conversation`, `host.App`) before using something not shown here.
 
@@ -94,13 +101,13 @@ export default function app(pi: ExtensionAPI) {
 
 - **Data: files in the app's folder,** which is `ctx.cwd`. Not the session's history (`pi.appendEntry`) and not the session's folder: an app's session can be replaced, and then that is gone.
 - **An API key the person gives: a secret setting,** not a sign-in screen. Register a Pi flag (`pi.registerFlag("weather-key", { type: "string" })`), read it with `pi.getFlag("weather-key")` before each request, and declare it in the extension's `package.json` under `pispark.settings` with `"type": "secret"` and `"required": true` (see `docs/extensions.md`, Settings). The person picks or pastes the key on the app agent's page, or PiSpark asks for it right in the conversation when the app first needs it; the key is kept in their Secrets and never reaches the conversation. Options the person sets once (units, a feed's address) are settings too.
-- **Sign-ins: the app's keys,** never a file, a prop or a note: what a sign-in flow gives the app (an OAuth token it renews) goes in `await host.keys.set("github", token)` and `await host.keys.get("github")`. They are real while you build: trying a sign-out signs the person out. Sign in again afterwards when you can, and tell them either way.
+- **Sign-ins: the app's keys,** never a file, a prop or a note: what a sign-in flow gives the app (an OAuth token it renews) goes in `pispark.keys.set("github", token)` and `pispark.keys.get("github")`. They are real while you build: trying a sign-out signs the person out. Sign in again afterwards when you can, and tell them either way.
 - **A secret pasted into the conversation is not used.** Tell the person to replace it (revoke it with the service), since it is now in the conversation's history; the new one goes in the setting, where PiSpark asks for it without it entering the conversation.
 - **A token a service replaces:** read the keys again before each request and write the new pair at once. Never keep a token in a variable across requests: a routine's run and the app are two running copies of the same sign-in.
 - **Memory: nothing that matters.** Every change you apply reloads the app and clears memory, and so does every restart. Anything that must survive is in a file.
 - **What the person told you is not code.** A name, a city, a folder or anything else from this conversation goes in a setting the app shows or learns, never written into its code.
-- **Stop everything at `session_shutdown`:** timers, polling loops, watchers, requests under way. A reload or a change closes the old copy's session, and after that its `pi` must not be used: an `emit` from a loop that ends after shutdown fails. Pass `host.signal` to every `fetch` and long poll (it aborts when the copy closes), set a `closed` flag at shutdown, and check it before anything that runs after an `await` or on a timer calls `show()`.
-- **Say what background work did, in the app's log:** `host.log("info", "Fetched 12 stories")`, `host.log("error", "The feed did not answer", { status })`. It shows in App info, and `app_status` reads it. Never a key or a token.
+- **Stop everything at `session_shutdown`:** timers, polling loops, watchers, requests under way. A reload or a change closes the old copy's session, and after that its `pi` and `pispark` must not be used: a call from a loop that ends after shutdown fails. Pass `pispark.signal` to every `fetch` and long poll (it aborts when the copy closes), set a `closed` flag at shutdown, and check it before anything that runs after an `await` or on a timer calls `show()`.
+- **Say what background work did, in the app's log:** `pispark.log("info", "Fetched 12 stories")`, `pispark.log("error", "The feed did not answer", { status })`. It shows in App info, and `app_status` reads it. Never a key or a token.
 - **Give the data a `version`,** and when you change its shape, read the old shape too (`migrate` above). The data stays when the person undoes a change, so older code may read a newer shape: keep what you do not know.
 - **Try things on the real data, then put it back.** Anything you add to try a page or a call, take out again before you finish.
 
@@ -186,17 +193,17 @@ Every app has one: it is how the person finds the app on Apps, in the phone app 
 
 ## What an app says outside its pages
 
-- **Something new:** `await host.note("3 new stories · 7:02")`. It is the line under its name and a line in Now, and its icon counts the notes the person hasn't seen yet. It notifies the person when they want an app's news (they can mute your app), so note when there is news, not on every refresh.
-- **A conversation for the person:** `await host.startSession({ brief, title, standalone: true })` starts one of their own, as New session does ("Ask about this story"): listed with their sessions under the app's mark, and it never answers the app. `host.openSession(run.data.id)` takes them there.
-- **It needs the person:** `await host.raise("The sign-in expired. Open the app to sign in again.")`. Use it sparingly.
+- **Something new:** `await pispark.note("3 new stories · 7:02")`. It is the line under its name and a line in Now, and its icon counts the notes the person hasn't seen yet. It notifies the person when they want an app's news (they can mute your app), so note when there is news, not on every refresh.
+- **A conversation for the person:** `const id = await pispark.sessions.startForPerson({ brief, title })` starts one of their own, as New session does ("Ask about this story"): listed with their sessions under the app's mark, and it never answers the app. In a page, `host.openSession(id)` takes them there.
+- **It needs the person:** `await pispark.raise("The sign-in expired. Open the app to sign in again.")`. Use it sparingly.
 - **A question:** `ctx.ui.confirm`, `select` or `input` inside a call. PiSpark shows it over the app's foot, in its own look, while it is open.
 
 ## Work that takes a model, and work that does not
 
 Most of an app is plain code: fetching, parsing, saving, counting. Write that as code. Use a model only for a step that needs judgement or language, and say which steps those are in your plan. Understanding what a person wrote in their own words is such a step: never a pattern that guesses dates or commands from free text.
 
-- **A model step is a session the code starts:** `const run = await host.startSession({ brief, title, agent, collect: true })`, then `await host.wait({ ids: [run.data.id] })` for its answer. `collect: true` means the code takes the answer; without it the answer would go to the app's own agent.
-- **Several at once:** start them all, then one `wait`. The page lists them live from `session.started`, and shows one's conversation with `<host.Conversation session={session.open(id)} />`.
+- **A model step is a session the code starts:** `const run = await pispark.sessions.start({ brief, title, agent })`, then `const { answers } = await run.wait()` for its answer (`answers[run.id]`). The code takes the answer; it never goes to the app's own agent.
+- **Several at once:** start them all, then one `pispark.wait([a, b])`. The page lists them live from `session.started`, and shows one's conversation with `<host.Conversation session={session.open(id)} />`.
 - **A helper needs its own instructions:** start it with an agent definition (`agent: { name, base, … }`) or the id of an agent that exists.
 - **Leave `model` out,** and a helper uses the app's own model. Never guess a model's id: one this PiSpark cannot use fails at the helper's first reply. If the person wants another model for helpers, give them a setting in the app where they choose it, and keep the app's own as the default.
 - **Say plainly when a helper failed,** with its reason, in the page. A row that stays "working" forever is worse than one that says it failed.
@@ -215,10 +222,10 @@ Most of an app is plain code: fetching, parsing, saving, counting. Write that as
 
 An app that keeps a connection open (a chat bot's long poll, a watcher, a socket) works while its session is loaded.
 
-- **Ask to stay awake** when the connection must outlive the person looking: `pi.events.emit("pispark:hold", { extension: "app", hold: true, reason, reply })`, where `extension` is the extension's folder name. The person is asked once: in this conversation, with its routines, when your turn ends (and at the app's foot if it asks while they use it); until they allow it, the app unloads a while after nobody looks at it. `reply` is called at once (`asked`, or `held` when already allowed) and again with their answer (`held` or `denied`): show what it last said, never ask again in a loop.
+- **Ask to stay awake** when the connection must outlive the person looking: `pispark.self.keepAwake("app", reason, told)`, where `"app"` is the extension's folder name. The person is asked once: in this conversation, with its routines, when your turn ends (and at the app's foot if it asks while they use it); until they allow it, the app unloads a while after nobody looks at it. It returns how it stands now (`asked`, or `held` when already allowed), and `told(state)` hears their answer (`held` or `denied`): show what it last said, never ask again in a loop.
 - **One connection.** Start it once, and claim the slot before the first `await`, so a second start finds it taken.
 - **Retry, never give up for good.** A failed connection waits and tries again, and says on the page what is wrong in words.
-- **Stop it with the copy:** pass `host.signal` to the poll, and stop at `session_shutdown` with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
+- **Stop it with the copy:** pass `pispark.signal` to the poll, and stop at `session_shutdown` with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
 - **When something is wrong, look first:** `app_status` says whether the app loads, what keeps it awake, and the newest lines of its log.
 
 1. `app_check` after every change. Fix what it reports before anything else.

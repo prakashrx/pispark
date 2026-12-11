@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { extension } from "@pispark/extension";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -28,7 +28,7 @@ export async function transcribe(
 }
 
 /** Speak instead of typing: a mic beside Send; what you say goes into the reply where the cursor is. */
-export default function voice(pi: ExtensionAPI) {
+export default extension((pi, pispark) => {
   pi.registerFlag(KEY_FLAG, { type: "string", description: "OpenRouter API key" });
   pi.registerFlag(MODEL_FLAG, { type: "string", description: "Speech-to-text model" });
 
@@ -36,16 +36,16 @@ export default function voice(pi: ExtensionAPI) {
     // Recordings wait here only while they are turned into text.
     const folder = join(ctx.sessionManager.getSessionDir(), "extensions", "voice");
     await mkdir(folder, { recursive: true });
-    pi.events.emit("pispark:view", {
-      point: "session.input.actions",
+    pispark.ui.place("session.input.actions", {
       key: "voice",
       component: new URL("./Mic.svelte", import.meta.url),
       files: folder,
       writable: true,
       calls: {
-        transcribe: async (data: { file?: unknown }, { signal }: { signal: AbortSignal }) => {
-          if (typeof data?.file !== "string" || !/^[\w-]{1,64}\.wav$/.test(data.file)) throw new Error("Unknown recording.");
-          const path = join(folder, data.file);
+        transcribe: async (data, { signal }) => {
+          const file = (data as { file?: unknown } | undefined)?.file;
+          if (typeof file !== "string" || !/^[\w-]{1,64}\.wav$/.test(file)) throw new Error("Unknown recording.");
+          const path = join(folder, file);
           try {
             const key = pi.getFlag(KEY_FLAG);
             if (typeof key !== "string" || !key.trim()) throw new Error("Voice needs an OpenRouter key: choose one on the agent's page.");
@@ -63,4 +63,4 @@ export default function voice(pi: ExtensionAPI) {
       },
     });
   });
-}
+});

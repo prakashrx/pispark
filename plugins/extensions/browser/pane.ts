@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { Call, PiSpark, Placed } from "@pispark/extension";
 import type { Page } from "playwright-core";
 import { SIZES, type Size } from "./visit.js";
 
@@ -28,16 +28,13 @@ export interface Step {
   problems: string[];
 }
 
-type Call = (data: unknown) => Promise<unknown>;
-
 /**
  * What the person sees of the session's browser: the "Browser" view (the page, live, and the steps
  * taken on it) and one line above the reply box that opens it. Both are there from the first page
  * until the session ends. While the browser sleeps the view keeps its last picture and its steps.
  * A page needs room, so the view asks for half the screen, and it asks to be shown the first time
  * a page opens. Pictures travel as files in the extension's folder for the session, because a
- * view's props are small; the props say which file is the newest. Terminal Pi has no listener for
- * the offers, so there this does nothing.
+ * view's props are small; the props say which file is the newest.
  */
 export class Pane {
   /** What the view's controls may ask of the extension. */
@@ -65,7 +62,11 @@ export class Pane {
   /** When the view last said it is on screen. */
   private seen = 0;
 
-  constructor(private readonly pi: ExtensionAPI) {}
+  /** The view and the line, once placed. */
+  private view?: Placed;
+  private lineShown?: Placed;
+
+  constructor(private readonly ui: PiSpark["ui"]) {}
 
   /** Whether the person has the view on screen. */
   get watched(): boolean {
@@ -163,8 +164,9 @@ export class Pane {
     this.shown = undefined;
     this.at = undefined;
     this.line = "";
-    this.pi.events.emit("pispark:view", { point: "session.view", key: "browser" });
-    this.pi.events.emit("pispark:view", { point: "session.input.above", key: "browser" });
+    this.view?.remove();
+    this.lineShown?.remove();
+    this.view = this.lineShown = undefined;
   }
 
   /** A live picture from the browser. The newest one is written at most four times a second, each under its own name. */
@@ -206,22 +208,20 @@ export class Pane {
     const asleep = !this.page;
     const first = !this.asked;
     this.asked = true;
-    this.pi.events.emit("pispark:view", {
-      point: "session.view",
+    this.view = this.ui.place("session.view", {
       key: "browser",
       title: "Browser",
       wide: true,
-      ...(first || show ? { attention: true } : {}),
       component: new URL("./Browser.svelte", import.meta.url),
       files: this.folder,
       props: { ...this.at, frame: this.frame, steps: this.steps, asleep },
       calls: this.calls,
     });
+    if (first || show) this.view.ask();
     const line = JSON.stringify({ url: this.at.url, asleep });
     if (line === this.line) return;
     this.line = line;
-    this.pi.events.emit("pispark:view", {
-      point: "session.input.above",
+    this.lineShown = this.ui.place("session.input.above", {
       key: "browser",
       component: new URL("./Line.svelte", import.meta.url),
       props: { url: this.at.url, asleep },

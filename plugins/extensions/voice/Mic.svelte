@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import type { Host, Session } from "@pispark/extension";
 
-  let { session, host } = $props();
+  let { session, host }: { session: Session; host: Host } = $props();
 
   const RATE = 16000;
   /** Long enough for a long thought; short enough to turn into text within a call. */
@@ -58,7 +59,7 @@
         try {
           const file = `${Date.now()}.wav`;
           await host.put(file, wav(chunks, samples));
-          const { text } = await host.call("transcribe", { file });
+          const { text } = (await host.call("transcribe", { file })) as { text?: string };
           if (text) session.insert(`${text} `);
         } catch (error) {
           problem = error instanceof Error ? error.message : "Couldn't turn that into text.";
