@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { resolveSetup, viewAgent } from "../src/core/agents/resolve.js";
 import { ToolDiscovery } from "../src/core/runtime/tool-discovery.js";
+import { declaredSettings } from "../src/core/agents/extension-settings.js";
 import { standardDefault, testHome } from "./fixtures/home.js";
 
 const GREET = `export default (pi) => pi.registerTool({
@@ -70,4 +71,34 @@ test("tools a running session had (such as an MCP server's) are remembered for t
     await runtime.shutdown();
     await h.remove();
   }
+});
+
+test("an extension fills in a choice of its own: loaded without a session and asked when the setting is shown", async () => {
+  const h = await testHome("pispark-choices-");
+  await standardDefault(h.home);
+  const folder = await h.agent(
+    "talker",
+    { name: "Talker" },
+    {
+      "extensions/talk/package.json": JSON.stringify({
+        type: "module",
+        pispark: { settings: { model: { type: "choice", label: "Model" }, mode: { type: "choice", options: [] } } },
+      }),
+      "extensions/talk/index.mjs": `import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
+  pispark.settings.choices("model", async () => {
+    const models = await pispark.models.getAvailableOfType("automatic-speech-recognition");
+    return [{ value: "a/one", label: "One", group: "A" }, { bad: true }, ...models.map((m) => ({ value: m.id, label: m.name }))];
+  });
+});`,
+    },
+  );
+  const discovery = new ToolDiscovery(h.home);
+  const location = `${folder}/extensions/talk/index.mjs`;
+  // Declared without options, the choice is the extension's to fill in; an empty list declares nothing.
+  assert.deepEqual(declaredSettings(location), [{ name: "model", type: "choice", label: "Model", supplied: true }]);
+  // No providers here: the models list is empty, and the extension's own options come through, checked.
+  assert.deepEqual(await discovery.choices(location, "model"), [{ value: "a/one", label: "One", group: "A" }]);
+  // A setting it fills nothing in for has no options.
+  assert.equal(await discovery.choices(location, "other"), undefined);
 });

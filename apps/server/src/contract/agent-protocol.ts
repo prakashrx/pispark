@@ -74,6 +74,8 @@ export interface ExtensionSetting {
   required?: true;
   /** For `choice`. */
   options?: string[];
+  /** A `choice` the extension fills in when it loads (`pispark.settings.choices`): its options are asked for when shown. */
+  supplied?: true;
 }
 export type ExtensionSettingValue = string | number | boolean;
 /** An extension with settings, as Settings › Extensions lists it: the values every agent starts from. */

@@ -476,6 +476,11 @@ export function extensionCatalog(store: AgentStore): ExtensionCatalogEntry[] {
   });
 }
 
+/** Where an extension Settings › Extensions lists is, by its name: its entry file. */
+export function extensionLocation(store: AgentStore, name: string): string | undefined {
+  return extensionsWithSettings(store).get(name)?.item.location;
+}
+
 /** The icon of an extension Settings › Extensions lists, by its name. */
 export function catalogIcon(store: AgentStore, name: string): Icon | undefined {
   const found = extensionsWithSettings(store).get(name);

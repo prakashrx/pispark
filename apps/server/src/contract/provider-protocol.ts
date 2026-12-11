@@ -1,5 +1,9 @@
 /** Safe browser projections only. Never return SDK provider/model/credential objects. */
 import type { ThinkingLevel } from "./agent-protocol.js";
+import type { ModelKind } from "./extension.js";
+
+/** What a provider's models do: Pi's own kinds, and those PiSpark provides (`ModelKind`). */
+export type Offer = "chat" | "image" | "classifier" | ModelKind;
 export interface ModelChoice {
   provider: string;
   id: string;
@@ -28,6 +32,8 @@ export interface ProviderInfo {
    */
   methods: { type: "api_key" | "oauth"; label: string; interactive: boolean; keyOnly?: true }[];
   models: CatalogModel[];
+  /** What its models do, chat first. */
+  offers: Offer[];
   configured: boolean;
   stored: boolean;
   source: "stored" | "host" | "none" | "secret";

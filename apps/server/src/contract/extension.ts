@@ -177,7 +177,51 @@ export interface Place {
  * there is more for code, the error carries it as `data`: a start refused over its agent has
  * `{ agents }`, the agents there are, each `{ id, name }`.
  */
+/**
+ * Kinds of model PiSpark provides where Pi has none, by Hugging Face's task names
+ * (huggingface.co/tasks). Chat, image and classifier models stay Pi's own (`ctx.modelRegistry`).
+ */
+export const MODEL_KINDS = ["automatic-speech-recognition"] as const;
+export type ModelKind = (typeof MODEL_KINDS)[number];
+
+/** A model of a kind PiSpark provides, from a provider the person is connected to. */
+export interface KindModel {
+  provider: string;
+  providerName: string;
+  id: string;
+  name: string;
+}
+
+/** Recorded sound: its bytes and their type (`audio/wav`, `audio/webm`, `audio/mpeg`, `audio/ogg`, `audio/mp4`). */
+export interface Audio {
+  data: Uint8Array;
+  type: string;
+}
+
+/** One option of a choice setting an extension fills in itself: what is kept, what is shown, and its group. */
+export interface Choice {
+  value: string;
+  label: string;
+  group?: string;
+}
+
 export interface PiSpark {
+  /**
+   * Models of the kinds Pi has none of, shaped like Pi's own `ctx.modelRegistry`: find them by
+   * kind, then use one. Each comes from a provider the person is connected to, with its sign-in.
+   */
+  models: {
+    getAvailableOfType(kind: ModelKind): Promise<KindModel[]>;
+    /** Speech to text (`automatic-speech-recognition`). */
+    transcribe(model: { provider: string; id: string }, audio: Audio, options?: { signal?: AbortSignal }): Promise<{ text: string }>;
+  };
+  /**
+   * The extension's settings. A `choice` declared without `options` in its package.json is filled
+   * in here, when the extension loads: PiSpark asks for the list when the setting is shown.
+   */
+  settings: {
+    choices(setting: string, list: () => Promise<Choice[]> | Choice[]): void;
+  };
   /** Components of the extension's own, in a session's points. */
   ui: {
     place(point: Point, placement: Placement): Placed;

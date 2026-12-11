@@ -1,3 +1,4 @@
+import { ModelKinds } from "./model-kinds.js";
 import { hostname } from "node:os";
 import { DependencyPreparationError } from "./extension-dependencies.js";
 import { mcpCredentials } from "./pi-boundary.js";
@@ -24,7 +25,7 @@ import type { LogEntry } from "../../contract/log.js";
 import { isInside } from "../files.js";
 import { AgentStore } from "../agents/store.js";
 import { foldDrafts, type Fold } from "../agents/fold-drafts.js";
-import { bindingOf, listAgents, resolveSetup, type Setup } from "../agents/resolve.js";
+import { bindingOf, extensionLocation, listAgents, resolveSetup, type Setup } from "../agents/resolve.js";
 import { DEFAULT_AGENT, validAgentId } from "../agents/format.js";
 import type { Json } from "../../contract/stream-ops.js";
 import { Session, validateText, type SessionHost, type RunHandle, type SessionSummary } from "./session.js";
@@ -134,6 +135,8 @@ export class SessionRuntime {
   private readonly keyStore: KeyStore;
   /** Every secret, from every provider; values are read only on the server. */
   readonly secrets: Secrets;
+  /** Models of the kinds Pi has none of, from the providers the person is connected to. */
+  readonly models?: ModelKinds;
   private readonly layered = new Map<string, boolean>();
   /** Delivery of every wake (whatever asks a session to work besides the person), and Pause all. */
   private readonly wakes: Wakes;
@@ -168,7 +171,8 @@ export class SessionRuntime {
     logger: SafeLogger = silentLogger,
   ) {
     const paths = homePaths(configuration.home);
-    this.tools = new ToolDiscovery(configuration.home);
+    this.models = providers ? new ModelKinds(providers) : undefined;
+    this.tools = new ToolDiscovery(configuration.home, this.models);
     this.maxLive = configuration.maxLiveSessions ?? 32;
     this.idleUnload = configuration.idleUnloadMs ?? 15 * 60_000;
     this.settingsPath = paths.settings;
@@ -250,6 +254,7 @@ export class SessionRuntime {
       holds: (session) => this.live.get(session.id) === session,
       setup: (metadata) => resolveSetup(this.agents, this.target(metadata)),
       secret: (name) => this.secrets.field(name),
+      models: this.models,
       mcp: () => this.mcp(),
       keepSecretSetting: (metadata, extension, flag, secret) => this.keepSecretSetting(metadata, extension, flag, secret),
       model: (metadata, setup) => this.model(metadata, setup),
@@ -1463,6 +1468,12 @@ export class SessionRuntime {
    * The tools an agent (or a session's own layer) provides, found by loading its extensions without a
    * session. Nothing when the agent cannot be resolved; its view says why.
    */
+  /** The options an extension gives a choice setting of its own (`pispark.settings.choices`), by its name in Settings. */
+  async choices(extension: string, setting: string) {
+    const location = extensionLocation(this.agents, extension);
+    return location ? this.tools.choices(location, setting) : undefined;
+  }
+
   async discoverTools(target: AgentTarget) {
     let setup: Setup;
     try {

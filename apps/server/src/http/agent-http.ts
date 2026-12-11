@@ -1,3 +1,4 @@
+import type { Choice } from "../contract/extension.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -48,7 +49,8 @@ const OPERATIONS = {
 };
 
 /**
- * GET /api/agents, GET /api/agents/<id>/icon and GET /api/extensions/<name>/icon, then POST /api/agents/{read,create,save,delete,resources,resource/select,
+ * GET /api/agents, GET /api/agents/<id>/icon, GET /api/extensions/<name>/icon and
+ * GET /api/extensions/<name>/choices/<setting> (the options an extension gives a choice of its own), then POST /api/agents/{read,create,save,delete,resources,resource/select,
  * resource/promote,file/read,file/write,file/delete,extensions,extension/setting}. A target is `{ agent: id }` or
  * `{ session: id }` (a session's own layer); file/read and file/write also take
  * `{ library: "shared" | "bundled" }`.
@@ -58,13 +60,28 @@ export class AgentHttp {
     readonly store: AgentStore,
     /** The tools an agent's extensions register, found without a session. */
     private readonly tools?: (target: AgentTarget) => Promise<{ tools: DiscoveredTool[]; incomplete: boolean } | undefined>,
+    /** The options an extension gives one of its choice settings, found without a session. */
+    private readonly choices?: (extension: string, setting: string) => Promise<Choice[] | undefined>,
   ) {}
+  private async sendChoices(response: ServerResponse, extension: string, setting: string) {
+    try {
+      const found = await this.choices?.(extension, setting);
+      if (!found) return sendJson(response, 404, { error: "not-found" });
+      sendJson(response, 200, { choices: found }, MAXIMUM);
+    } catch {
+      sendJson(response, 502, { error: "choices-failed" });
+    }
+  }
+
   async handle(request: IncomingMessage, response: ServerResponse) {
     const pathname = new URL(request.url!, "http://localhost").pathname;
     const agentIcon = request.method === "GET" && /^\/api\/agents\/([a-z0-9-]{1,48})\/icon$/.exec(pathname);
     if (agentIcon) return void this.icon(response, this.store.icon(agentIcon[1]!));
     const extensionIcon = request.method === "GET" && /^\/api\/extensions\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/icon$/.exec(pathname);
     if (extensionIcon) return void this.icon(response, catalogIcon(this.store, extensionIcon[1]!));
+    const choices =
+      request.method === "GET" && /^\/api\/extensions\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/choices\/([a-z][a-z0-9-]{0,63})$/.exec(pathname);
+    if (choices) return void this.sendChoices(response, choices[1]!, choices[2]!);
     if (pathname.startsWith("/api/extensions/")) return sendJson(response, 404, { error: "not-found" });
     const requestId = randomUUID(),
       started = Date.now();

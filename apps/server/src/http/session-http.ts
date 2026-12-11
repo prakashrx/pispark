@@ -125,7 +125,11 @@ export class SessionHttp {
         () => runtime.address,
         () => runtime.serverName(),
       );
-    this.agents = new AgentHttp(runtime.agents, (target) => runtime.discoverTools(target));
+    this.agents = new AgentHttp(
+      runtime.agents,
+      (target) => runtime.discoverTools(target),
+      (extension, setting) => runtime.choices(extension, setting),
+    );
     this.remote =
       remote &&
       new RemoteHttp(
