@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import { createSubscriber } from "svelte/reactivity";
 import type { ThinkingLevel } from "../../../../server/src/contract/agent-protocol";
 import type { Json } from "../../../../server/src/contract/stream-ops";
+import type { Session as ComponentSession } from "../../../../server/src/contract/extension";
 import type {
   CallRequest,
   CallResponse,
@@ -63,7 +64,8 @@ export interface SessionHost {
  * Every view of a session is given this object and nothing else: PiSpark's own conversation, and
  * the views extensions offer. The members up to `open` are what a view may rely on.
  */
-export class Session {
+/** A session as the page holds it; what a component is given of it is `ComponentSession` (`contract/extension.ts`). */
+export class Session implements ComponentSession {
   /** Reading position across workspace screens. Undefined follows the live end. */
   readingTop?: number;
   /** Everything about the session except its history: status, title, model, queue, what extensions show. */

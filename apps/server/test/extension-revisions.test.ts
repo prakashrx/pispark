@@ -9,13 +9,14 @@ import { testHome } from "./fixtures/home.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { sessionText } from "./fixtures/session.js";
 
-const probe = (version: string) => `export default function (pi) {
+const probe = (version: string) => `import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
   pi.registerTool({name:'revision_probe', label:'Probe', description:'Probe', parameters:{type:'object'},
     async execute(){return {content:[{type:'text', text:'probe-${version}'}]}}});
-  pi.on('session_start', () => pi.events.emit('pispark:view', {
-    point:'session.header', key:'revision-probe', title:'Probe', component:new URL('./Probe.svelte',import.meta.url)
+  pi.on('session_start', () => pispark.ui.place('session.header', {
+    key:'revision-probe', title:'Probe', component:new URL('./Probe.svelte',import.meta.url)
   }));
-}`;
+});`;
 
 test("stage, deny, reload, replace, recover and remove without changing a sibling", async () => {
   const h = await testHome();

@@ -2,9 +2,10 @@ import { dirname, join } from "node:path";
 import { Type, type TSchema } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sessionTitle } from "../../contract/session-title.js";
-import { toolOf, verbs, type Verb, type VerbName } from "../../contract/verbs.js";
+import { toolOf, type Verb, type VerbName } from "../../contract/verbs.js";
 import { registerExtensionTool } from "../runtime/extension-tool.js";
 import { registerForwardTool } from "../runtime/forward-tool.js";
+import type { OwnTools } from "../runtime/session-requests.js";
 import { guardUnattendedSwitches } from "../runtime/switch-guard.js";
 import { TITLE_TOOL } from "../runtime/session-title.js";
 
@@ -17,14 +18,18 @@ function localNow(now = new Date()): string {
 }
 
 /**
- * Ordinary native Pi extension, instantiated separately for every hosted session. Its title tool
- * names the session with Pi's own `setSessionName`; the session's name is the session title. Its
- * other tools are the verbs (`contract/verbs.ts`): what a session says about what it started, and
- * how it reaches other sessions.
+ * PiSpark's own extension, made for every hosted session with that session's `tools` (none where
+ * tools are only listed). Its title tool names the session with Pi's own `setSessionName`; the
+ * session's name is the session title. Its other tools are the verbs (`contract/verbs.ts`): what a
+ * session says about what it started, and how it reaches other sessions.
  */
-export default function pispark(pi: ExtensionAPI): void {
-  registerExtensionTool(pi);
-  registerForwardTool(pi);
+export function pispark(tools?: OwnTools) {
+  return (pi: ExtensionAPI): void => own(pi, tools);
+}
+
+function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
+  registerExtensionTool(pi, tools);
+  registerForwardTool(pi, tools);
   // PiSpark's data folder is two above the session's own folder (`<home>/sessions/<id>`).
   guardUnattendedSwitches(pi, (ctx) => dirname(dirname(ctx.sessionManager.getSessionDir())));
   pi.registerTool({
@@ -45,7 +50,8 @@ export default function pispark(pi: ExtensionAPI): void {
     },
   });
   // The verbs (`contract/verbs.ts`): each tool is a schema and one call.
-  const say = verbs(pi.events);
+  const say = (request: Verb, signal?: AbortSignal) =>
+    tools ? tools.say(request, signal) : Promise.resolve({ ok: false, text: "Not available here.", details: undefined });
   const tool = (verb: VerbName, label: string, description: string, properties: Record<string, TSchema>) =>
     pi.registerTool({
       name: toolOf(verb),
@@ -54,7 +60,7 @@ export default function pispark(pi: ExtensionAPI): void {
       parameters: Type.Object(properties, { additionalProperties: false }),
       async execute(_id, parameters, signal) {
         if (signal?.aborted) throw new Error("Cancelled");
-        const answer = await say.say({ verb, ...parameters } as Verb, signal);
+        const answer = await say({ verb, ...parameters } as Verb, signal);
         if (!answer.ok) throw new Error(answer.text);
         return { content: [{ type: "text", text: answer.text }], details: answer.details };
       },
@@ -245,7 +251,7 @@ export default function pispark(pi: ExtensionAPI): void {
   /** What PiSpark knows of this session that its agent is told: who started it, if a session did, and its own agent and model. */
   const self = async (): Promise<{ startedBy?: string; agent?: string; model?: string }> => {
     try {
-      return JSON.parse((await say.self("inspect")).text) as { startedBy?: string; agent?: string; model?: string };
+      return JSON.parse((await say({ verb: "self", action: "inspect" })).text) as { startedBy?: string; agent?: string; model?: string };
     } catch {
       return {};
     }

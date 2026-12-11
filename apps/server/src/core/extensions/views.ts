@@ -1,15 +1,12 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { EventBus } from "@earendil-works/pi-coding-agent";
 import type { ExtensionContribution } from "../../contract/protocol.js";
 import type { Json } from "../../contract/stream-ops.js";
 import { RuntimeError } from "../runtime/errors.js";
 import { isInside } from "../files.js";
 import { compileView } from "./view-compiler.js";
 
-/** The one event an extension uses to show a component: `pi.events.emit(VIEW_EVENT, {...})`. */
-const VIEW_EVENT = "pispark:view";
 /**
  * The items of a session's history, the same for every client: `item.tool:<name>` (a tool's
  * output, like Pi's tool renderers) and `item.custom:<customType>` (custom messages and entries,
@@ -96,10 +93,10 @@ function calls(value: unknown): Record<string, Call> {
 }
 
 /**
- * One session's extension components. An extension shows one with an event on Pi's bus, giving it
- * props, the functions it may call and, if it wants, a folder of files it may read; terminal Pi,
- * with no listener, ignores the event. A component must be a `.svelte` file inside the folder of
- * an extension the session loads, and it can only reach what its own placement gave it.
+ * One session's extension components. An extension shows one with `pispark.ui.place`, giving it
+ * props, the functions it may call and, if it wants, a folder of files it may read. A component
+ * must be a `.svelte` file inside the folder of an extension the session loads, and it can only
+ * reach what its own placement gave it.
  */
 export class ExtensionViews {
   private readonly placed = new Map<string, Placed>();
@@ -144,17 +141,6 @@ export class ExtensionViews {
     if (initial) await Promise.all(initial.compiling);
   }
 
-  /** Listens on the session's bus; called before extensions load, so none of their events are missed. */
-  bind(bus: EventBus): () => void {
-    return bus.on(VIEW_EVENT, (data) => {
-      try {
-        this.place(data);
-      } catch (error) {
-        this.host.failed(`A view was not placed: ${(error as Error).message}`);
-      }
-    });
-  }
-
   /** An absolute path, from a `file:` URL (a `URL` or its string) or a path. */
   private path(value: unknown, what: string): string {
     const text = value instanceof URL ? value.href : value;
@@ -190,7 +176,19 @@ export class ExtensionViews {
     throw new Error(`files must be an existing folder: ${path}`);
   }
 
-  private place(data: unknown) {
+  /**
+   * Places a component (`pispark.ui.place`), changes it, or with no component takes it away. One
+   * that can't be placed (a point this client doesn't draw, a file outside the extension) is a
+   * notice in the session, never a failure of the extension.
+   */
+  place(data: unknown): void {
+    try {
+      this.placeOrThrow(data);
+    } catch (error) {
+      this.host.failed(`A view was not placed: ${(error as Error).message}`);
+    }
+  }
+  private placeOrThrow(data: unknown): void {
     if (this.closed) return;
     if (!data || typeof data !== "object" || Array.isArray(data))
       throw new Error("expected { point, component, props?, calls?, files?, writable?, key?, title?, attention?, badge?, wide? }");

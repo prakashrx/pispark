@@ -6,10 +6,8 @@
  *
  * It is a place and a rule, not a vault: code that runs as the person can read the file.
  *
- * An extension asks on its session's bus with `KeysMessage`s on `KEYS_CHANNEL`, or uses `keys`
- * below, which `pispark:api` hands it as `api.keys`.
+ * An extension uses them as `pispark.keys` (`contract/extension.ts`).
  */
-export const KEYS_CHANNEL = "pispark:keys";
 
 /** A key's name: letters, digits, `.`, `_` and `-`, at most 64. */
 export const KEY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -34,30 +32,3 @@ export interface KeysAnswer {
   /** Why not, in words. */
   text?: string;
 }
-export interface KeysMessage {
-  request: KeysRequest;
-  reply: (answer: KeysAnswer) => void;
-  /** Set by PiSpark while the event is delivered; nobody took it: not hosted by PiSpark. */
-  taken?: boolean;
-}
-
-/** The keys as functions over a session's bus (`pi.events`). Each sends one message; a refusal throws. */
-export function keys(events: { emit(channel: string, data: unknown): void }) {
-  const ask = (request: KeysRequest) =>
-    new Promise<KeysAnswer>((resolve, reject) => {
-      const message: KeysMessage = {
-        request,
-        reply: (answer) => (answer.ok ? resolve(answer) : reject(new Error(answer.text ?? "The keys are not available."))),
-      };
-      events.emit(KEYS_CHANNEL, message);
-      if (!message.taken) reject(new Error("Not available here: this session is not hosted by PiSpark."));
-    });
-  return {
-    /** The value, or undefined when there is none. */
-    get: async (name: string) => (await ask({ action: "get", name })).value,
-    set: async (name: string, value: string) => void (await ask({ action: "set", name, value })),
-    delete: async (name: string) => void (await ask({ action: "delete", name })),
-    names: async () => (await ask({ action: "names" })).names ?? [],
-  };
-}
-export type Keys = ReturnType<typeof keys>;

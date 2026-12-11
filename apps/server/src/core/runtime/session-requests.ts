@@ -1,26 +1,28 @@
 import { join } from "node:path";
 import type { EventBus } from "@earendil-works/pi-coding-agent";
-import { HOLD_CHANNEL, type HoldRequest } from "../../contract/protocol.js";
-import { APP_CHANNEL, app, type AppMessage } from "../../contract/app.js";
-import { KEYS_CHANNEL, keys, type KeysMessage } from "../../contract/keys.js";
-import { LOG_CHANNEL, LOG_LEVELS, log, type LogMessage } from "../../contract/log.js";
 import {
-  API_CHANNEL,
-  RESULT_CHANNEL,
-  VERB_CHANNEL,
-  verbs,
-  type Answer,
-  type Api,
-  type Verb,
-  type VerbMessage,
-} from "../../contract/verbs.js";
+  HANDOVER,
+  type Arrival,
+  type ArrivalAnswer,
+  type HoldState,
+  type PiSpark,
+  type Placement,
+  type SelfInfo,
+  type StartedProcess,
+  type StartedSchedule,
+  type StartedSession,
+  type Waited,
+} from "../../contract/extension.js";
+import { LOG_LEVELS } from "../../contract/log.js";
+import type { Answer, Verb } from "../../contract/verbs.js";
 import { describeSchedule, parseCron } from "../../contract/cron.js";
 import { validItemName } from "../agents/format.js";
 import type { ExtensionUI } from "../extensions/extension-ui.js";
+import type { ExtensionViews } from "../extensions/views.js";
 import { runtimeError } from "./errors.js";
 import { extensionNameValid } from "./extension-revisions.js";
-import { EXTENSION_CHANNEL, type ExtensionMessage } from "./extension-tool.js";
-import { FORWARD_CHANNEL, type ForwardMessage } from "./forward-tool.js";
+import type { ExtensionRequest } from "./extension-tool.js";
+import type { ForwardRequest } from "./forward-tool.js";
 import { CLOSES } from "../remote/remote-access.js";
 import { validResultData, validVerb } from "./verbs.js";
 import { sessionRef } from "./reach.js";
@@ -35,18 +37,29 @@ export interface RequestState {
   closed(): boolean;
   /** The current run was cancelled. */
   cancelled(): boolean;
-  /** The session's state as JSON, for `pispark_self inspect`. */
-  inspect(): string;
+  /** The session as it stands, for `pispark_self inspect` and `pispark.self.info()`. */
+  inspect(): SelfInfo;
+}
+
+/** What PiSpark's own tools ask of their session (`extensions/pispark.ts`): the same as an extension's `pispark`, in the agent's words. */
+export interface OwnTools {
+  say(request: Verb, signal?: AbortSignal): Promise<Answer>;
+  forward(request: ForwardRequest, signal?: AbortSignal): Promise<string>;
+  /** Developing the session's own extensions; only where that is turned on. */
+  extension?(request: ExtensionRequest, signal?: AbortSignal): Promise<string>;
 }
 
 /**
- * What a session's tools and extensions ask of PiSpark on the session's event bus: the verbs
- * about what it started (`contract/verbs.ts`), keeping it loaded, changing its extensions, and
- * setting the data its answer carries.
+ * What a session's tools and extensions ask of PiSpark: the verbs about what it started
+ * (`contract/verbs.ts`), keeping it loaded, its keys and log, changing its extensions, and the data
+ * its answer carries. Extensions get it as `pispark` (`contract/extension.ts`), handed over on the
+ * session's bus when they load; PiSpark's own tools call it directly.
  */
 export class SessionRequests {
   /** A project extension's activation waits for the person's yes. */
   private approving = false;
+  /** Extensions hearing what reaches the session (`pispark.self.onArrival`), in the order they asked. */
+  private readonly arrivals = new Set<(arrival: Arrival) => ArrivalAnswer>();
 
   constructor(
     private readonly session: Session,
@@ -54,40 +67,235 @@ export class SessionRequests {
     private readonly state: RequestState,
   ) {}
 
-  /** Listens on the bus; `development` adds the extension tool's channel. Returns how to stop. */
-  bind(bus: EventBus, development: boolean): () => void {
-    // Aborted when this copy closes, for what an extension started to stop with it.
+  /**
+   * Hands `pispark` to the extensions that load on this bus, with `views` for their components.
+   * Called before any extension loads. Returns how to stop: what an extension started with
+   * `pispark.signal` stops with this copy of the session.
+   */
+  bind(bus: EventBus, views: ExtensionViews): () => void {
     const closing = new AbortController();
-    const off = [
-      bus.on(VERB_CHANNEL, (message) => this.verb(message)),
-      // An extension asks for the verbs and its agent's keys as functions: the same messages, sent for it.
-      bus.on(
-        API_CHANNEL,
-        (take) =>
-          typeof take === "function" &&
-          take({
-            ...verbs(bus),
-            keys: keys(bus),
-            app: app(bus),
-            log: log(bus),
-            signal: closing.signal,
-            place: this.host.place?.() ?? { address: "", home: "" },
-          } satisfies Api),
-      ),
-      bus.on(LOG_CHANNEL, (message) => this.log(message)),
-      bus.on(KEYS_CHANNEL, (message) => this.keys(message)),
-      bus.on(APP_CHANNEL, (message) => this.app(message)),
-      ...(development ? [bus.on(EXTENSION_CHANNEL, (message) => void this.extension(message))] : []),
-      bus.on(HOLD_CHANNEL, (message) => this.hold(message)),
-      bus.on(FORWARD_CHANNEL, (message) => void this.forward(message)),
-      bus.on(RESULT_CHANNEL, (message) => {
-        const data = (message as { data?: unknown } | undefined)?.data;
-        if (validResultData(data)) this.session.resultData = structuredClone(data);
-      }),
-    ];
+    const pispark = this.pispark(views, closing.signal);
+    const off = bus.on(HANDOVER, (take) => typeof take === "function" && take(pispark));
     return () => {
-      off.forEach((each) => each());
+      off();
+      this.arrivals.clear();
       closing.abort();
+    };
+  }
+
+  /** PiSpark's own tools: `extension` only where developing extensions is turned on. */
+  tools(development: boolean): OwnTools {
+    return {
+      say: (request, signal) => this.say(request, signal),
+      forward: (request, signal) => this.forward(request, signal),
+      ...(development ? { extension: (request: ExtensionRequest, signal?: AbortSignal) => this.extension(request, signal) } : {}),
+    };
+  }
+
+  /**
+   * What reaches the session, told to its extensions before its agent hears of it. The first that
+   * answers decides: take it, or give the agent other words; no answer lets it through.
+   */
+  hear(arrival: Arrival): { action: "skip" } | { action: "send"; text: string } | undefined {
+    for (const listener of this.arrivals) {
+      let answer: ArrivalAnswer;
+      try {
+        answer = listener(structuredClone(arrival));
+      } catch {
+        continue;
+      }
+      if (answer && "skip" in answer && answer.skip) return { action: "skip" };
+      if (
+        answer &&
+        "send" in answer &&
+        typeof answer.send === "string" &&
+        answer.send.trim() &&
+        Buffer.byteLength(answer.send, "utf8") <= 64 * 1024
+      )
+        return { action: "send", text: answer.send };
+    }
+    return undefined;
+  }
+
+  /** An extension's `pispark`: each function calls what owns it. Failures throw, with what went wrong in words. */
+  private pispark(views: ExtensionViews, signal: AbortSignal): PiSpark {
+    const answered = async (request: Verb, signal?: AbortSignal) => {
+      const answer = await this.say(request, signal);
+      if (!answer.ok) throw Object.assign(new Error(answer.text), answer.data === undefined ? {} : { data: answer.data });
+      return answer;
+    };
+    const text = async (request: Verb, signal?: AbortSignal) => (await answered(request, signal)).text;
+    const id = (answer: Answer) => {
+      const handle = (answer.data as { id?: unknown } | undefined)?.id;
+      if (typeof handle !== "string") throw new Error(answer.text);
+      return handle;
+    };
+    const waited = (answer: Answer): Waited => ({ answers: {}, raised: [], open: [], ...(answer.data as object), text: answer.text });
+    const wait = (ids: string[], options: { for?: "all" | "any"; seconds?: number; until?: string; signal?: AbortSignal } = {}) =>
+      answered(
+        {
+          verb: "wait",
+          ids,
+          ...(options.for ? { for: options.for } : {}),
+          ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
+          ...(options.until !== undefined ? { until: options.until } : {}),
+        },
+        options.signal,
+      ).then(waited);
+    const started = (id: string) => ({
+      id,
+      look: (find?: string) => text({ verb: "look", id, ...(find ? { find } : {}) }),
+      stop: () => text({ verb: "stop", id }),
+    });
+    const session = (id: string): StartedSession => ({
+      ...started(id),
+      wait: (options) => wait([id], options),
+      send: (said, options = {}) =>
+        text({
+          verb: "send",
+          id,
+          text: said,
+          ...(options.when ? { when: options.when } : {}),
+          ...(options.data !== undefined ? { data: options.data } : {}),
+        }),
+    });
+    const process = (id: string): StartedProcess => ({
+      ...started(id),
+      wait: (options) => wait([id], options),
+      raiseOn: (pattern) => text({ verb: "send", id, raise_on: pattern }),
+    });
+    const schedule = (id: string): StartedSchedule => started(id);
+    const hold = (extension: string, hold: boolean, reason?: string, told?: (state: HoldState, text: string) => void) =>
+      this.hold({ extension, hold, reason, ...(told ? { reply: ({ state, text }) => told(state, text) } : {}) });
+    const keys = (request: Parameters<NonNullable<SessionHost["keys"]>>[1]) => {
+      const answer = this.host.keys?.(this.session, request) ?? { ok: false, text: "The keys are not available here." };
+      if (!answer.ok) throw new Error(answer.text ?? "The keys are not available.");
+      return answer;
+    };
+    return {
+      ui: {
+        place: (point, placement) => {
+          let current: Placement & { point: string } = { ...placement, point };
+          views.place(current);
+          return {
+            update: (changes) => views.place((current = { ...current, ...changes })),
+            ask: () => views.place({ ...current, attention: true }),
+            remove: () => views.place({ point, key: current.key }),
+          };
+        },
+      },
+      sessions: {
+        start: async (start) =>
+          session(
+            id(
+              await answered({
+                verb: "start_session",
+                brief: start.brief,
+                ...(start.title !== undefined ? { title: start.title } : {}),
+                ...(start.agent !== undefined ? { agent: start.agent } : {}),
+                ...(start.folder !== undefined ? { folder: start.folder } : {}),
+                ...(start.model !== undefined ? { model: start.model } : {}),
+                ...(start.keep !== undefined ? { keep: start.keep } : {}),
+                ...(start.data !== undefined ? { data: start.data } : {}),
+                ...(start.tellAgent ? {} : { collect: true }),
+              }),
+            ),
+          ),
+        startForPerson: async (start) =>
+          id(
+            await answered({
+              verb: "start_session",
+              brief: start.brief,
+              ...(start.title !== undefined ? { title: start.title } : {}),
+              ...(start.agent !== undefined ? { agent: start.agent } : {}),
+              ...(start.folder !== undefined ? { folder: start.folder } : {}),
+              ...(start.model !== undefined ? { model: start.model } : {}),
+              standalone: true,
+            }),
+          ),
+        get: session,
+        find: (query, options = {}) => text({ verb: "find", query, ...options }),
+      },
+      processes: {
+        start: async (start) =>
+          process(
+            id(
+              await answered({
+                verb: "start_process",
+                command: start.command,
+                ...(start.title !== undefined ? { title: start.title } : {}),
+                ...(start.folder !== undefined ? { folder: start.folder } : {}),
+                ...(start.stopAfterSeconds !== undefined ? { stop_after_seconds: start.stopAfterSeconds } : {}),
+                ...(start.raiseOn !== undefined ? { raise_on: start.raiseOn } : {}),
+                ...(start.tellAgent ? {} : { collect: true }),
+              }),
+            ),
+          ),
+        get: process,
+      },
+      schedules: {
+        add: async (add) =>
+          schedule(
+            id(
+              await answered({
+                verb: "schedule",
+                prompt: add.prompt,
+                ...(add.cron !== undefined ? { cron: add.cron } : {}),
+                ...(add.inMinutes !== undefined ? { in_minutes: add.inMinutes } : {}),
+                ...(add.at !== undefined ? { at: add.at } : {}),
+                ...(add.run ? { run: add.run } : {}),
+              }),
+            ),
+          ),
+        get: schedule,
+      },
+      wait: (each, options) =>
+        wait(
+          each.map((one) => one.id),
+          options,
+        ),
+      raise: async (said, data) => void (await answered({ verb: "raise", text: said, ...(data !== undefined ? { data } : {}) })),
+      note: async (said, data) => void (await answered({ verb: "note", text: said, ...(data !== undefined ? { data } : {}) })),
+      self: {
+        info: () => this.state.inspect(),
+        started: () => text({ verb: "look" }),
+        reload: () => {
+          const answer = this.self("reload");
+          if (!answer.ok) throw new Error(answer.text);
+          return answer.text;
+        },
+        keepAwake: (extension, reason, told) => hold(extension, true, reason, told),
+        letSleep: (extension) => hold(extension, false),
+        setResult: (data) => {
+          if (!validResultData(data)) throw new Error("A result is JSON of at most 64 KiB.");
+          this.session.resultData = structuredClone(data);
+        },
+        onArrival: (listener) => {
+          this.arrivals.add(listener);
+          return () => void this.arrivals.delete(listener);
+        },
+      },
+      keys: {
+        get: (name) => keys({ action: "get", name }).value,
+        set: (name, value) => void keys({ action: "set", name, value }),
+        delete: (name) => void keys({ action: "delete", name }),
+        names: () => keys({ action: "names" }).names ?? [],
+      },
+      log: (level, said, data) => {
+        if (!LOG_LEVELS.includes(level) || typeof said !== "string") throw new Error("A log line is a level (info, warn, error) and text.");
+        this.host.log?.(this.session, { level, text: said, data, from: "app" });
+      },
+      apps: {
+        status: async (agent) => {
+          if (typeof agent !== "string") throw new Error("Name the app's agent by its id.");
+          if (!this.host.app) return { ok: false, text: "Not available here." };
+          return this.host
+            .app(agent)
+            .catch((error: unknown) => ({ ok: false, text: `That did not work (${runtimeError(error, "execution").code}).` }));
+        },
+      },
+      place: this.host.place?.() ?? { address: "", home: "" },
+      signal,
     };
   }
 
@@ -95,86 +303,43 @@ export class SessionRequests {
    * `pispark_forward`: opens a port to the person's devices, or closes it. The person is asked each
    * time a port isn't open yet; only their yes opens it.
    */
-  private async forward(value: unknown): Promise<void> {
-    const message = value as ForwardMessage | undefined;
-    if (!message || typeof message !== "object" || typeof message.reply !== "function") return;
-    message.taken = true;
-    const { port, stop } = message.request;
+  private async forward({ port, stop }: ForwardRequest, signal?: AbortSignal): Promise<string> {
     const forwarding = this.host.forwarding?.();
-    if (!forwarding) return message.reply("Opening ports is not available here.", true);
-    try {
-      if (stop) return message.reply((await forwarding.close(port)) ? `Port ${port} is closed again.` : `Port ${port} wasn't open.`);
-      if (!forwarding.isOpen(port)) {
-        const ready = await forwarding.ready(port);
-        if (!ready.ok) return message.reply(ready.text, true);
-        const ui = this.state.ui();
-        if (!ui) return message.reply("The person can't be asked here, so the port stays closed.", true);
-        const yes = await ui.context.confirm(
-          `Open port ${port} to your devices?`,
-          `Something on the server listens on port ${port}. Opening it lets your own devices reach it in their browser, until it stops, you close it, or it goes unused for two hours.`,
-          message.signal ? { signal: message.signal } : undefined,
-        );
-        if (!yes) return message.reply(`The person kept port ${port} closed.`, true);
-      }
-      const opened = await forwarding.open(port, this.session.id);
-      if (!opened.ok) return message.reply(opened.text, true);
-      message.reply(
-        `${opened.already ? "Already open" : "Open"}: ${opened.port.address}/ reaches port ${port} from the person's devices. Give them that address (with the path they need); it works in their own browser on their phone or computer. ${CLOSES}`,
+    if (!forwarding) throw new Error("Opening ports is not available here.");
+    if (stop) return (await forwarding.close(port)) ? `Port ${port} is closed again.` : `Port ${port} wasn't open.`;
+    if (!forwarding.isOpen(port)) {
+      const ready = await forwarding.ready(port);
+      if (!ready.ok) throw new Error(ready.text);
+      const ui = this.state.ui();
+      if (!ui) throw new Error("The person can't be asked here, so the port stays closed.");
+      const yes = await ui.context.confirm(
+        `Open port ${port} to your devices?`,
+        `Something on the server listens on port ${port}. Opening it lets your own devices reach it in their browser, until it stops, you close it, or it goes unused for two hours.`,
+        signal ? { signal } : undefined,
       );
-    } catch (error) {
-      message.reply((error as Error).message || "Opening the port failed.", true);
+      if (!yes) throw new Error(`The person kept port ${port} closed.`);
     }
+    const opened = await forwarding.open(port, this.session.id);
+    if (!opened.ok) throw new Error(opened.text);
+    return `${opened.already ? "Already open" : "Open"}: ${opened.port.address}/ reaches port ${port} from the person's devices. Give them that address (with the path they need); it works in their own browser on their phone or computer. ${CLOSES}`;
   }
 
-  /** An extension writes a line to its agent's log (`LOG_CHANNEL`). */
-  private log(value: unknown): void {
-    const message = value as LogMessage | undefined;
-    if (!message || typeof message !== "object" || !LOG_LEVELS.includes(message.level) || typeof message.text !== "string") return;
-    this.host.log?.(this.session, { level: message.level, text: message.text, data: message.data, from: "app" });
-  }
-
-  /** An extension reads or writes its agent's keys (`KEYS_CHANNEL`). */
-  private keys(value: unknown): void {
-    const message = value as KeysMessage | undefined;
-    if (!message || typeof message !== "object" || typeof message.reply !== "function") return;
-    message.taken = true;
-    message.reply(this.host.keys?.(this.session, message.request) ?? { ok: false, text: "The keys are not available here." });
-  }
-
-  /** An extension asks how an app stands (`APP_CHANNEL`). */
-  private app(value: unknown): void {
-    const message = value as AppMessage | undefined;
-    if (!message || typeof message !== "object" || typeof message.reply !== "function") return;
-    message.taken = true;
-    const agent = (message.request as { agent?: unknown } | undefined)?.agent;
-    const asked = typeof agent === "string" ? this.host.app?.(agent) : undefined;
-    void (asked ?? Promise.resolve({ ok: false, text: "Name the app's agent by its id." }))
-      .catch((error: unknown) => ({ ok: false, text: `That did not work (${runtimeError(error, "execution").code}).` }))
-      .then((answer) => message.reply(answer));
-  }
-
-  /** An extension asks to keep this session loaded, or lets go (`HOLD_CHANNEL`). */
-  private hold(value: unknown): void {
-    const message = value as HoldRequest | undefined;
-    const reply = typeof message?.reply === "function" ? message.reply : () => {};
-    if (
-      !message ||
-      typeof message !== "object" ||
-      !validItemName(message.extension) ||
-      typeof message.hold !== "boolean" ||
-      (message.hold && (typeof message.reason !== "string" || !message.reason.trim() || message.reason.length > 200))
-    )
-      return reply({ state: "refused", text: "Give the extension's name, hold, and (to hold) a short reason." });
-    const answer = this.host.hold?.(this.session, {
-      extension: message.extension,
-      hold: message.hold,
-      reason: message.reason?.trim() ?? "",
-      reply,
-    }) ?? {
-      state: "refused" as const,
-      text: "Holding is not available here.",
-    };
-    reply(answer);
+  /** An extension asks to keep this session loaded, or lets go (`pispark.self.keepAwake`). */
+  private hold(request: {
+    extension: string;
+    hold: boolean;
+    reason?: string;
+    reply?: (answer: { state: HoldState; text: string }) => void;
+  }): { state: HoldState; text: string } {
+    const reason = request.reason?.trim() ?? "";
+    if (!validItemName(request.extension) || (request.hold && (!reason || reason.length > 200)))
+      return { state: "refused", text: "Give the extension's name and (to keep it awake) a short reason." };
+    return (
+      this.host.hold?.(this.session, { extension: request.extension, hold: request.hold, reason, reply: request.reply ?? (() => {}) }) ?? {
+        state: "refused",
+        text: "Keeping a session awake is not available here.",
+      }
+    );
   }
 
   /**
@@ -182,19 +347,15 @@ export class SessionRequests {
    * for itself (`self`, at once) and asks the person before a schedule is added; the rest is about
    * what it started.
    */
-  private verb(value: unknown): void {
-    const message = value as VerbMessage | undefined;
-    if (!message || typeof message !== "object" || typeof message.reply !== "function") return;
-    message.taken = true;
-    const { request, signal } = message;
+  private say(request: Verb, signal?: AbortSignal): Promise<Answer> {
     if (!validVerb(request))
-      return message.reply({
+      return Promise.resolve({
         ok: false,
         text: "That request is not well formed. Check its fields: a pattern must be a regular expression, and a schedule takes exactly one of cron, in_minutes or at.",
       });
-    if (request.verb === "self") return message.reply(this.self(request.action));
+    if (request.verb === "self") return Promise.resolve(this.self(request.action));
     const { started } = this.host;
-    void (
+    return (
       request.verb === "schedule"
         ? this.schedule(request)
         : request.verb === "find" || ((request.verb === "look" || request.verb === "send") && request.id && sessionRef(request.id))
@@ -202,9 +363,7 @@ export class SessionRequests {
           : started
             ? started.say(this.session.id, request, signal)
             : Promise.resolve(UNAVAILABLE)
-    )
-      .catch((error: unknown) => ({ ok: false, text: `That did not work (${runtimeError(error, "execution").code}).` }))
-      .then((answer) => message.reply(answer));
+    ).catch((error: unknown) => ({ ok: false, text: `That did not work (${runtimeError(error, "execution").code}).` }));
   }
 
   /**
@@ -230,7 +389,7 @@ export class SessionRequests {
   private self(action: "inspect" | "reload"): Answer {
     if (action === "inspect") {
       try {
-        return { ok: true, text: this.state.inspect() };
+        return { ok: true, text: JSON.stringify(this.state.inspect(), null, 2) };
       } catch {
         return { ok: false, text: "Cannot read this session's extension state." };
       }
@@ -269,19 +428,17 @@ export class SessionRequests {
       return { ok: true, text: "The person declined; nothing was scheduled." };
     const added = schedules.add(id, input, "agent");
     const where = added.run === "new" ? "each run in a new session" : "in this session";
+    const handle = started.handle(id, "schedule", added.id);
     return {
       ok: true,
-      text: `Scheduled (${started.handle(id, "schedule", added.id)}): ${describeSchedule(added)}, ${where}. The person sees it under Details → Started here.`,
+      text: `Scheduled (${handle}): ${describeSchedule(added)}, ${where}. The person sees it under Details → Started here.`,
       details: { schedule: added },
+      data: { id: handle },
     };
   }
 
   /** The extension tool: stage, apply, unload or reload one of the session's own extensions. */
-  private async extension(value: unknown): Promise<void> {
-    const message = value as ExtensionMessage;
-    if (!message?.request || typeof message.reply !== "function") return;
-    message.taken = true;
-    const { request, signal, reply } = message;
+  private async extension(request: ExtensionRequest, signal?: AbortSignal): Promise<string> {
     const session = this.session;
     const revisions = session.extensionRevisions;
     try {
@@ -299,7 +456,7 @@ export class SessionRequests {
         assertQueue();
         if (!extensionNameValid(request.name)) throw new Error("Invalid extension name.");
         const active = revisions.read().active.find((item) => item.name === request.name);
-        if (request.action === "unload" && !active) return reply("That extension is already unloaded.");
+        if (request.action === "unload" && !active) return "That extension is already unloaded.";
         change =
           request.action === "apply"
             ? revisions.stage(draftRoot, request.name, request.name, folder)
@@ -307,7 +464,7 @@ export class SessionRequests {
         if (active && change.snapshot === active.snapshot) {
           const { staged: _staged, ...state } = revisions.read();
           revisions.write(state);
-          return reply(`${change.name} is already active at revision ${active.revision}.`);
+          return `${change.name} is already active at revision ${active.revision}.`;
         }
       } else if (request.action === "stage" || request.action === "remove") {
         if (!extensionNameValid(request.name) || (request.action === "stage" && !request.source))
@@ -319,7 +476,7 @@ export class SessionRequests {
           request.action === "stage" ? request.source : undefined,
           local ? folder : undefined,
         );
-        return reply(`Staged ${change.name} at revision ${change.revision}. Active code has not changed.`);
+        return `Staged ${change.name} at revision ${change.revision}. Active code has not changed.`;
       }
       if (!change || (request.action === "reload" && change.revision !== request.revision))
         throw new Error("Give the exact currently staged revision.");
@@ -337,7 +494,7 @@ export class SessionRequests {
                 "Extension code runs with the host user's permissions.",
               ].join("\n"),
             );
-          if (!yes) return reply("Activation declined. The active revision is unchanged.");
+          if (!yes) return "Activation declined. The active revision is unchanged.";
         } finally {
           this.approving = false;
         }
@@ -351,11 +508,9 @@ export class SessionRequests {
         })
       )
         throw new Error("A reload is already pending.");
-      reply(
-        `Scheduled ${what} when this turn ends. The session then reloads and you get the outcome as a new message; end your turn now rather than checking.`,
-      );
+      return `Scheduled ${what} when this turn ends. The session then reloads and you get the outcome as a new message; end your turn now rather than checking.`;
     } catch (error) {
-      reply((error as Error).message.slice(0, 500), true);
+      throw new Error((error as Error).message.slice(0, 500));
     }
   }
 }

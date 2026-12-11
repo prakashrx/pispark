@@ -8,7 +8,7 @@ import { AgentStore } from "../src/core/agents/store.js";
 import { frontmatter } from "../src/core/agents/format.js";
 import { listAgents, resolveSetup } from "../src/core/agents/resolve.js";
 import { toolOf, VERBS } from "../src/contract/verbs.js";
-import agentBuilder from "../../../plugins/agents/agent-builder/extensions/agent-builder/index.js";
+import { agentBuilder } from "../../../plugins/agents/agent-builder/extensions/agent-builder/index.js";
 
 const PLUGINS = fileURLToPath(new URL("../../../plugins/", import.meta.url));
 const AGENT_BUILDER = join(PLUGINS, "agents", "agent-builder");
@@ -89,7 +89,7 @@ test("Agent Builder asks before writing outside the agent and never changes app 
   await put("agents/shop/agent.json", "{}");
   const shared = await put("resources/skills/review/SKILL.md", "x");
   const handlers = new Map<string, Handler>();
-  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never);
+  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root);
   const asked: string[] = [];
   let answer = false;
   const ctx = {
@@ -146,11 +146,8 @@ test("Agent Builder started in any folder knows where agents are and names them 
   await put("agents/shop/agent.json", "{}");
   const vault = join(root, "vault");
   await mkdir(vault);
-  const before = process.env.PISPARK_HOME;
-  process.env.PISPARK_HOME = root;
-  t.after(() => (before === undefined ? delete process.env.PISPARK_HOME : (process.env.PISPARK_HOME = before)));
   const handlers = new Map<string, Handler>();
-  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never);
+  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root);
   const asked: string[] = [];
   const ctx = { cwd: vault, ui: { confirm: async (_title: string, message: string) => (asked.push(message), true) } };
   const prompt = (await handlers.get("before_agent_start")!({ systemPrompt: "" }, ctx)) as { systemPrompt: string };

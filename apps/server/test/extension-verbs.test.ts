@@ -37,16 +37,16 @@ async function fixture() {
 const LISTENER = `
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-export default function (pi) {
+import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
   let cwd;
   pi.on("session_start", (_event, ctx) => { cwd = ctx.cwd; });
-  pi.events.on("pispark:heard", (heard) => {
-    const { reply, ...kept } = heard;
-    appendFileSync(join(cwd, "heard.jsonl"), JSON.stringify(kept) + "\\n");
-    if (heard.word === "note") reply({ action: "skip" });
-    if (heard.word === "raise") reply({ action: "send", text: "The child asks: " + heard.text });
+  pispark.self.onArrival((arrival) => {
+    appendFileSync(join(cwd, "heard.jsonl"), JSON.stringify(arrival) + "\\n");
+    if (arrival.word === "note") return { skip: true };
+    if (arrival.word === "raise") return { send: "The child asks: " + arrival.text };
   });
-}
+});
 `;
 
 test("an extension hears whatever reaches its session first, and may take it or reword it", async () => {
@@ -100,40 +100,40 @@ test("an extension hears whatever reaches its session first, and may take it or 
 
 /** A reviewer that works in code: it hears its ask with the data its parent attached, answers with data, and spends no model turn. */
 const REVIEWER = `
-export default function (pi) {
-  pi.events.on("pispark:heard", (heard) => {
-    if (heard.word !== "ask") return;
-    const subject = heard.data.subject;
-    pi.events.emit("pispark:result", { data: { reviewed: subject, askedBy: heard.from.title, verdict: Array.isArray(subject) ? "both read" : "fine" } });
-    heard.reply({ action: "skip" });
+import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
+  pispark.self.onArrival((arrival) => {
+    if (arrival.word !== "ask") return;
+    const subject = arrival.data.subject;
+    pispark.self.setResult({ reviewed: subject, askedBy: arrival.from.title, verdict: Array.isArray(subject) ? "both read" : "fine" });
+    return { skip: true };
   });
-}
+});
 `;
 /** A pipeline in code, in one session: two reviewers side by side, then a third with what they found. */
 const PIPELINE = `
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-export default function (pi) {
-  let host;
-  pi.events.emit("pispark:api", (api) => { host = api; });
+import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
   let started = false;
   pi.on("session_start", (event, ctx) => {
-    if (started || event.reason !== "new" || !host) return;
+    if (started || event.reason !== "new") return;
     started = true;
     setTimeout(async () => {
-      const review = (title, subject) => host.startSession({ brief: "Review " + title, title, agent: "reviewer", data: { subject }, collect: true });
+      const review = (title, subject) => pispark.sessions.start({ brief: "Review " + title, title, agent: "reviewer", data: { subject } });
       const a = await review("the parser", "parser");
       const b = await review("the lexer", "lexer");
-      const both = await host.wait({ ids: [a.data.id, b.data.id] });
-      const found = [both.data.answers[a.data.id].data, both.data.answers[b.data.id].data];
+      const both = await pispark.wait([a, b]);
+      const found = [both.answers[a.id].data, both.answers[b.id].data];
       const c = await review("both reviews", found);
-      const last = await host.wait({ ids: [c.data.id] });
-      const noted = await host.note("The pipeline is done");
-      const refused = await host.startSession({ brief: "Review nothing", agent: "nobody", collect: true });
-      writeFileSync(join(ctx.cwd, "pipeline.json"), JSON.stringify({ ids: [a.data.id, b.data.id, c.data.id], found, final: last.data.answers[c.data.id], noted: noted.text, open: last.data.open, refused }));
+      const last = await c.wait();
+      await pispark.note("The pipeline is done");
+      const refused = await pispark.sessions.start({ brief: "Review nothing", agent: "nobody" }).catch((error) => ({ message: error.message, data: error.data }));
+      writeFileSync(join(ctx.cwd, "pipeline.json"), JSON.stringify({ ids: [a.id, b.id, c.id], found, final: last.answers[c.id], open: last.open, refused }));
     }, 50);
   });
-}
+});
 `;
 
 test("an extension runs a two-reviewer pipeline in code: the same verbs, data both ways, and no turn of the parent's agent", async () => {
@@ -154,10 +154,9 @@ test("an extension runs a two-reviewer pipeline in code: the same verbs, data bo
     assert.deepEqual(done.final.data, { reviewed: done.found, askedBy: "a session", verdict: "both read" });
     assert.equal(done.final.how, "finished");
     assert.deepEqual(done.open, []);
-    // A start refused over its agent says which agents there are, as data for code.
-    assert.equal(done.refused.ok, false);
+    // A start refused over its agent throws, and says which agents there are, as data for code.
+    assert.ok(done.refused.message);
     assert.ok(done.refused.data.agents.some((agent: { id: string; name: string }) => agent.id === "reviewer" && agent.name === "Reviewer"));
-    assert.equal(done.noted, "Noted for the person.");
     // PiSpark decided no order and ran no model: the parent's agent took no turn, and neither did a reviewer's.
     assert.equal(f.provider.requests.length, 0);
     assert.equal(
@@ -178,21 +177,19 @@ test("an extension runs a two-reviewer pipeline in code: the same verbs, data bo
 const STARTER = `
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-export default function (pi) {
-  let host;
-  pi.events.emit("pispark:api", (api) => { host = api; });
+import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
   let started = false;
   pi.on("session_start", (event, ctx) => {
-    if (started || event.reason !== "new" || !host) return;
+    if (started || event.reason !== "new") return;
     started = true;
     setTimeout(async () => {
-      const mixed = await host.startSession({ brief: "Ask about the story", standalone: true, keep: true });
-      const own = await host.startSession({ brief: "Ask about the story", title: "About the story", standalone: true });
-      const look = await host.look();
-      writeFileSync(join(ctx.cwd, "started.json"), JSON.stringify({ mixed, own, look: look.text }));
+      const own = await pispark.sessions.startForPerson({ brief: "Ask about the story", title: "About the story" });
+      const look = await pispark.self.started();
+      writeFileSync(join(ctx.cwd, "started.json"), JSON.stringify({ own, look }));
     }, 50);
   });
-}
+});
 `;
 
 test("an extension starts a conversation of the person's own: listed with their sessions, never answering back", async () => {
@@ -203,10 +200,7 @@ test("an extension starts a conversation of the person's own: listed with their 
     const result = join(f.folder, "started.json");
     await eventually(() => existsSync(result), 20_000);
     const done = JSON.parse(readFileSync(result, "utf8"));
-    // Standalone is not also collected or kept: those are for work that answers back.
-    assert.equal(done.mixed.ok, false);
-    assert.equal(done.own.ok, true);
-    const id = done.own.data.id;
+    const id = done.own;
     const row = () => f.runtime.list().find((each) => each.id === id)!;
     // The person's own: no parent, where its starter works, and it says where it came from.
     assert.equal(row().parent, undefined);
@@ -221,10 +215,4 @@ test("an extension starts a conversation of the person's own: listed with their 
   } finally {
     await f.cleanup();
   }
-});
-
-test("outside PiSpark nothing answers: the functions say so, and an extension carries on", async () => {
-  const { verbs } = await import("../src/contract/verbs.js");
-  const api = verbs({ emit: () => {} });
-  assert.deepEqual(await api.look(), { ok: false, text: "Not available here: this session is not hosted by PiSpark." });
 });

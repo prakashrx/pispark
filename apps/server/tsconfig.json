@@ -9,7 +9,8 @@
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "@pispark/extension": ["./src/extension.ts"] }
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

@@ -5,6 +5,7 @@
   import ConversationPart from "./ConversationPart.svelte";
   import { contributionsFor, loadView } from "./extension-views";
   import { useSession, useSessions } from "./session-client.svelte";
+  import type { Host } from "../../../../server/src/contract/extension";
 
   /**
    * One of a session's contribution points: draws what extensions contributed here, in the order
@@ -28,7 +29,7 @@
     contributionsFor(session.doc?.extensions, point).filter((contribution) => only === undefined || contribution.key === only),
   );
   // One host per placement: it can reach only that placement's functions.
-  const hostFor = (key: string) => ({
+  const hostFor = (key: string): Host => ({
     call: (name: string, payload?: unknown) => session.call(point, key, name, payload),
     file: (path: string) => session.fileUrl(point, key, path),
     put: (path: string, data: Blob | BufferSource | string) => session.putFile(point, key, path, data),
@@ -59,7 +60,7 @@
     go({ name: "session", id });
   }
   /** Moves an element of the view into the bar, for as long as both are there. Without a bar it stays where it is. */
-  function intoBar(node: HTMLElement) {
+  function intoBar(node: Element) {
     $effect(() => {
       const target = bar?.();
       if (!target) return;

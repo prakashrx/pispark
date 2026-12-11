@@ -1,8 +1,9 @@
 import { basename, extname } from "node:path";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import type { DiscoveredTool } from "../../contract/agent-protocol.js";
+import { HANDOVER, type PiSpark } from "../../contract/extension.js";
 import type { Setup } from "../agents/resolve.js";
-import { builtInExtension } from "./configuration.js";
+import { pispark } from "../extensions/pispark.js";
 import { loadExplicitExtensions } from "./pi-boundary.js";
 
 /** What loading a setup's extensions found: their tools, and whether any failed to load. */
@@ -16,6 +17,37 @@ const extensionName = (path: string) => {
   const file = basename(path);
   return /^index\.[cm]?[jt]s$/.test(file) ? basename(path.slice(0, -file.length - 1)) : basename(file, extname(file));
 };
+
+const notHere = (): never => {
+  throw new Error("Not in a session: PiSpark is only listing this extension's tools.");
+};
+/** `pispark` while extensions load only to list their tools: what they place goes nowhere, and what needs a session refuses. */
+function listingOnly(): PiSpark {
+  const refused = { state: "refused" as const, text: "Not in a session." };
+  return {
+    ui: { place: () => ({ update() {}, ask() {}, remove() {} }) },
+    sessions: { start: notHere, startForPerson: notHere, get: notHere, find: notHere },
+    processes: { start: notHere, get: notHere },
+    schedules: { add: notHere, get: notHere },
+    wait: notHere,
+    raise: notHere,
+    note: notHere,
+    self: {
+      info: notHere,
+      started: notHere,
+      reload: notHere,
+      keepAwake: () => refused,
+      letSleep: () => refused,
+      setResult() {},
+      onArrival: () => () => {},
+    },
+    keys: { get: () => undefined, set: notHere, delete: notHere, names: () => [] },
+    log() {},
+    apps: { status: notHere },
+    place: { address: "", home: "" },
+    signal: AbortSignal.abort(),
+  };
+}
 
 /**
  * The tools an agent's setup provides, found by running its extensions' factories without starting
@@ -77,18 +109,17 @@ export class ToolDiscovery {
   }
 
   private async load(setup: Setup): Promise<Discovered> {
-    const builtIn = builtInExtension();
-    const loaded = await loadExplicitExtensions([builtIn, ...setup.extensionPaths], setup.folder ?? this.cwd, createEventBus());
+    // Only listed, never run: PiSpark's own tools get nothing to call, and extensions an inert `pispark`.
+    const bus = createEventBus();
+    bus.on(HANDOVER, (take) => typeof take === "function" && take(listingOnly()));
+    const loaded = await loadExplicitExtensions(pispark(), setup.extensionPaths, setup.folder ?? this.cwd, bus);
     try {
       const tools = loaded.extensions.flatMap((extension) =>
         [...extension.tools.values()].map(({ definition }): DiscoveredTool => ({
           name: definition.name,
           ...(definition.label ? { label: definition.label } : {}),
           ...(definition.description ? { description: definition.description } : {}),
-          source:
-            extension.path === builtIn || extension.path.startsWith("builtin:")
-              ? { kind: "core" }
-              : { kind: "extension", name: extensionName(extension.path) },
+          source: extension.path.startsWith("builtin:") ? { kind: "core" } : { kind: "extension", name: extensionName(extension.path) },
         })),
       );
       return { tools, incomplete: loaded.errors.length > 0 };

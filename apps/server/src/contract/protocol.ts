@@ -76,7 +76,7 @@ export interface SessionInfo {
   from?: { id: string; name: string; icon?: string };
   /** The schedule or app routine this session is one run of. */
   schedule?: { id: string; due: string };
-  /** Kept loaded while no one watches, by one of its extensions, and why (see `HoldRequest`). */
+  /** Kept loaded while no one watches, by one of its extensions, and why (`pispark.self.keepAwake`). */
   held?: { extension: string; reason: string };
   /** How many processes it started are running (see `process-protocol.ts`). */
   processes?: number;
@@ -120,25 +120,6 @@ export interface Ask {
   note?: string;
   /** What it raised with its parent, while that waits for an answer. */
   question?: string;
-}
-/**
- * An extension asks on its session's Pi bus (`HOLD_CHANNEL`) to keep the session loaded while no one
- * watches, so its own live work (a bot's connection, a watcher) keeps going and starts again after a
- * restart; or lets go. Granted only if the agent allows it (`hold:<extension>`); otherwise the
- * person is asked in the session. The reply says what happened.
- */
-export const HOLD_CHANNEL = "pispark:hold";
-export interface HoldRequest {
-  /** The asking extension's name, as its file or folder is called in the agent. */
-  extension: string;
-  hold: boolean;
-  /** What it does while held, in a few words: "listening for Telegram messages". */
-  reason?: string;
-  /**
-   * Told how it stands, at once. When the person is asked (`asked`), told again when they answer:
-   * `held` when they allow it, `denied` when they say not now.
-   */
-  reply?: (answer: { state: "held" | "asked" | "released" | "refused" | "denied"; text: string }) => void;
 }
 /**
  * A notice PiSpark showed in an open session (an extension's message or failure, an answered question),

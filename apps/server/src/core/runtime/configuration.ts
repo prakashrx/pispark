@@ -18,6 +18,8 @@ import type { EventBus, InputEvent, PromptTemplate, ResourceLoader } from "@eare
 import type { Api, CredentialStore, Model, Provider } from "@earendil-works/pi-ai";
 import { compactionOverrides } from "./compaction.js";
 import { loadExplicitExtensions } from "./pi-boundary.js";
+import { pispark } from "../extensions/pispark.js";
+import type { OwnTools } from "./session-requests.js";
 import { loadProblem, RuntimeError, unsupported } from "./errors.js";
 import { guardModelDispatch, nativeModelRuntime, requireHealthyModels } from "./native-model-runtime.js";
 import { ProviderError } from "./provider-errors.js";
@@ -62,11 +64,6 @@ export interface RuntimeConfiguration {
   processWaitSeconds?: number;
   /** Tests only: the clock schedules and wakes go by. */
   now?: () => number;
-}
-
-/** PiSpark's own built-in extension (`extensions/pispark.ts`): loaded first in every session. */
-export function builtInExtension(): string {
-  return fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "../extensions/pispark.ts" : "../extensions/pispark.js", import.meta.url));
 }
 
 /** A working folder chosen in Ask: any existing folder on this host. */
@@ -158,10 +155,12 @@ export async function createSessionServices(options: {
   host: {
     /** Pi's native model selection, including switches initiated by an extension. */
     modelSelected?: () => void;
-    /** Extension components placed with `pispark:view` events on the session's bus. */
-    views: { bind: (bus: EventBus) => () => void };
-    /** What the session's tools and extensions ask of PiSpark, on the same bus. */
-    requests?: { bind: (bus: EventBus) => () => void };
+    /**
+     * What the session's tools and extensions ask of PiSpark: `pispark`, handed to extensions on
+     * the session's bus before any loads, and PiSpark's own tools. Without it (tests), the tools say
+     * they are not available here.
+     */
+    requests?: { bind: (bus: EventBus) => () => void; tools: OwnTools };
     /** A secret's value, on the server, for a setting that points to it. */
     secret?: (name: string) => string | undefined;
     /** Where the agent's MCP servers keep their sign-ins; without it, MCP servers don't load. */
@@ -246,10 +245,8 @@ export async function createSessionServices(options: {
   // name clash the agent's own skill wins, as in Pi.
   let skillPaths = [...BUILT_IN_SKILLS, ...setup.skillDirs];
   let loadedSkills = loadSkills({ cwd, agentDir, skillPaths, includeDefaults: false });
-  const builtIn = builtInExtension();
   const eventBus = createEventBus();
-  // Before any extension loads, so none of its placements are missed.
-  const unbindViews = host.views.bind(eventBus);
+  // Before any extension loads, so each gets `pispark` as it loads.
   const unbindRequests = host.requests?.bind(eventBus);
   let loadedExtensions;
   try {
@@ -258,7 +255,7 @@ export async function createSessionServices(options: {
       host.mcp && Object.keys(setup.mcpServers).length
         ? [{ name: "mcp", factory: mcpExtension(setup.mcpServers, (name) => host.secret?.(name), host.mcp) }]
         : [];
-    loadedExtensions = await loadExplicitExtensions([builtIn, ...setup.extensionPaths], cwd, eventBus, mcp);
+    loadedExtensions = await loadExplicitExtensions(pispark(host.requests?.tools), setup.extensionPaths, cwd, eventBus, mcp);
     // PiSpark's own tools are reserved: an agent extension may not shadow them.
     const reserved = [...(loadedExtensions.extensions[0]?.tools.keys() ?? [])];
     if (
@@ -273,7 +270,6 @@ export async function createSessionServices(options: {
       );
     }
   } catch (error) {
-    unbindViews();
     unbindRequests?.();
     throw error;
   }

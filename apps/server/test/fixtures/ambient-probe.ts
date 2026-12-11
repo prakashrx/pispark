@@ -50,7 +50,7 @@ const services = await createSessionServices({
   agentDir: join(root, "agent"),
   fixed: { provider: provider.provider(), id: "deterministic" },
   admission: { valid: () => true, beforeRun: async () => {}, beforeSettle: async () => {}, beforeProviderDispatch: () => {} },
-  host: { views: { bind: () => () => {} } },
+  host: {},
 });
 await assert.rejects(services.modelRuntime.getAuth("anthropic"), /credentials/);
 // Pi's default cache warming, not terminal Pi's setting.

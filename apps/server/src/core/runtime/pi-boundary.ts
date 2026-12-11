@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
 import {
   createCodemodeExtension,
   createToolSearchExtension,
@@ -43,18 +45,43 @@ const PI_BUILT_INS: { name: string; factory: ExtensionFactory }[] = [
   { name: "tool-search", factory: createToolSearchExtension() },
 ];
 
+/** The name extensions import PiSpark by: `import { extension } from "@pispark/extension"`. */
+export const EXTENSION_IMPORT = "@pispark/extension";
+let importMapped = false;
+/**
+ * Maps `@pispark/extension` to the extensions' entry (`src/extension.ts`, built as `extension.js`)
+ * for every extension Pi loads in this process. Pi resolves only its own packages for extensions;
+ * the rest goes through Node, which this hook teaches the one name. Always this PiSpark's own copy,
+ * so an extension never runs against another version's.
+ */
+function mapExtensionImport(): void {
+  if (importMapped) return;
+  importMapped = true;
+  const built = new URL("../../extension.js", import.meta.url);
+  const url = (existsSync(built) ? built : new URL("../../extension.ts", import.meta.url)).href;
+  registerHooks({
+    resolve: (specifier, context, next) => (specifier === EXTENSION_IMPORT ? { url, shortCircuit: true } : next(specifier, context)),
+  });
+}
+
+/** Where PiSpark's own extension is said to come from. */
+export const OWN = "builtin:pispark";
+
 /**
  * Compatibility debt: Pi exports discovery (which would also load a project's own `.pi/extensions`) and its
  * whole resource loader (settings, packages, project trust), but not the explicit loader both use. No
  * discovery fallback.
  */
 export async function loadExplicitExtensions(
+  /** PiSpark's own extension, first: its tools are reserved, and no other extension may name one of them. */
+  own: ExtensionFactory,
   paths: string[],
   cwd: string,
   bus: EventBus,
   /** More of Pi's own extensions for this session (its MCP servers), loaded like the built-ins. */
   more: { name: string; factory: ExtensionFactory }[] = [],
 ): Promise<LoadExtensionsResult> {
+  mapExtensionImport();
   let loader: ExplicitLoader;
   let fromFactory: FactoryLoader;
   try {
@@ -73,6 +100,11 @@ export async function loadExplicitExtensions(
     result = await loader(paths, cwd, bus);
   } catch {
     throw new RuntimeError("resources");
+  }
+  try {
+    result.extensions.unshift(await fromFactory(own, cwd, bus, result.runtime, OWN));
+  } catch (error) {
+    result.errors.unshift({ path: OWN, error: error instanceof Error ? error.message : "failed to load extension" });
   }
   for (const { name, factory } of [...PI_BUILT_INS, ...more]) {
     const path = `builtin:${name}`;

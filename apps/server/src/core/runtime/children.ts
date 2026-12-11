@@ -1,4 +1,5 @@
-import type { Answer, Heard, Verb } from "../../contract/verbs.js";
+import type { Answer, Verb } from "../../contract/verbs.js";
+import type { Arrival } from "../../contract/extension.js";
 import type { StatusDetails, WokenDetails } from "../../contract/wake-protocol.js";
 import { isAbsolute, join } from "node:path";
 import type { Ask, SessionDoc } from "../../contract/protocol.js";
@@ -159,7 +160,7 @@ export class Children implements Kind {
     data: unknown,
     send: (text: string) => void,
   ): void {
-    const from: Heard["from"] = { kind: "parent", title: titleOf(parent) };
+    const from: Arrival["from"] = { kind: "parent", title: titleOf(parent) };
     const heard = child.hear({ word, from, text, ...(data !== undefined ? { data } : {}) });
     if (heard?.action !== "skip") return send(heard?.text ?? text);
     void this.rested(child.id);
@@ -435,7 +436,7 @@ export class Children implements Kind {
   }
 
   /** A child's note reaches its parent: the parent's extensions hear it first, then it is a line, unless they took it. */
-  private async note(parent: SessionMetadata, note: Omit<Heard, "reply">, childId: string): Promise<void> {
+  private async note(parent: SessionMetadata, note: Arrival, childId: string): Promise<void> {
     if (parent.archived) return;
     await this.sessions.ensure(parent.id);
     const heard = this.sessions.get(parent.id).hear(note);

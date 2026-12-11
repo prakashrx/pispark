@@ -17,10 +17,10 @@ const MORNING = { id: "morning", name: "Morning check", cron: "0 7 * * *", promp
  * shows, so a test can see which code runs.
  */
 const trial = (version: number, more = "") => `
+import { extension } from "@pispark/extension";
 ${more}
-export default function (pi) {
-  let host;
-  pi.events.emit("pispark:api", (api) => (host = api));
+export default extension((pi, pispark) => {
+  const host = pispark;
   const said = async (work) => {
     try {
       return await work();
@@ -29,8 +29,7 @@ export default function (pi) {
     }
   };
   pi.on("session_start", () =>
-    pi.events.emit("pispark:view", {
-      point: "session.view",
+    pispark.ui.place("session.view", {
       key: "home",
       title: "Home",
       component: new URL("./Home.svelte", import.meta.url),
@@ -44,7 +43,7 @@ export default function (pi) {
       },
     }),
   );
-}
+});
 `;
 const files = (version: number, more?: string) => ({
   "extensions/trial/index.ts": trial(version, more),

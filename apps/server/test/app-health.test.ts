@@ -14,24 +14,23 @@ import { testHome } from "./fixtures/home.js";
  * handler that fails when its agent takes a turn.
  */
 const TRIAL = `
-export default function (pi) {
-  let host;
-  pi.events.emit("pispark:api", (api) => (host = api));
+import { extension } from "@pispark/extension";
+export default extension((pi, host) => {
   const answers = [];
   pi.on("session_start", () => {
     host.log("info", "Started", { pages: 1 });
     globalThis.trialPlace = host.place;
     host.signal.addEventListener("abort", () => (globalThis.trialClosed = (globalThis.trialClosed ?? 0) + 1));
-    pi.events.emit("pispark:view", {
-      point: "session.view",
+    host.ui.place("session.view", {
       key: "home",
       title: "Home",
       component: new URL("./Home.svelte", import.meta.url),
       calls: {
-        stayAwake: () =>
-          new Promise((resolve) =>
-            pi.events.emit("pispark:hold", { extension: "trial", hold: true, reason: "Listening for messages", reply: (answer) => (answers.push(answer.state), resolve(answer.state)) }),
-          ),
+        stayAwake: () => {
+          const now = host.self.keepAwake("trial", "Listening for messages", (state) => answers.push(state));
+          answers.push(now.state);
+          return now.state;
+        },
         answers: () => answers,
       },
     });
@@ -39,7 +38,7 @@ export default function (pi) {
   pi.on("agent_start", () => {
     throw new Error("a handler broke");
   });
-}
+});
 `;
 const APP: AgentDefinition = { name: "Trial", home: "home", resources: { extensions: ["local:trial"] } };
 
