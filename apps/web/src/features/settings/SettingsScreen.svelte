@@ -3,6 +3,7 @@
    * Settings (set 6): its sections beside the open one where there's room; on a phone, the list
    * of sections, each opening as its own screen. Each section is one column of groups.
    */
+  import { setContext } from "svelte";
   import Icon from "../../lib/ui/Icon.svelte";
   import type { IconName } from "../../lib/ui/icons";
   import Screen from "../../shell/Screen.svelte";
@@ -21,6 +22,12 @@
   let { section }: { section?: SettingsSection } = $props();
   const sessions = useSessions();
   const compact = $derived(layout.size === "compact");
+  // A group's title is a level below the page's: the section's h2 here, the screen's h1 on a phone.
+  setContext("card-heading-level", {
+    get level() {
+      return compact ? 2 : 3;
+    },
+  });
   const shown = $derived(section ?? "appearance");
   const sections = Object.entries(settingsSections) as [SettingsSection, (typeof settingsSections)[SettingsSection]][];
   const icons: Record<SettingsSection, IconName> = {
@@ -33,7 +40,7 @@
     remote: "globe",
     about: "info",
   };
-  /** Each section's colour, for its icon tile: PiSpark's colourful squircles, as apps and extensions have. */
+  /** Each section's colour, for its icon tile: the spark's pink and orange for About, a colour of its own for each other. */
   const tints: Record<SettingsSection, string> = {
     appearance: "linear-gradient(135deg, #ec4899, #d946ef)",
     providers: "linear-gradient(135deg, #6366f1, #8b5cf6)",
@@ -96,7 +103,7 @@
         <header class="page-head">
           <span class="tile big" style:background={tints[shown]}><Icon name={icons[shown]} class="h-6 w-6" /></span>
           <div>
-            <h1>{settingsSections[shown].label}</h1>
+            <h2>{settingsSections[shown].label}</h2>
             <p class="lead">{settingsSections[shown].hint}</p>
           </div>
         </header>
@@ -149,7 +156,7 @@
     align-items: center;
     gap: 0.875rem;
   }
-  .page-head h1 {
+  .page-head h2 {
     font-size: var(--text-xl);
     font-weight: 650;
     letter-spacing: -0.015em;

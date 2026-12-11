@@ -44,7 +44,7 @@ const yours = (page: Page) => page.getByRole("region", { name: "Connected" });
 /** A provider's row in Connected. */
 const summary = (page: Page, name = provider) => yours(page).getByRole("button", { name: new RegExp(`^${name}`) });
 /** The Connect action. */
-const add = (page: Page) => yours(page).getByRole("button", { name: "Connect", exact: true });
+const add = (page: Page) => yours(page).getByRole("button", { name: "Connect a provider" });
 /** Opens a provider: its own dialog once set up, otherwise chosen in Connect a provider. */
 async function expand(page: Page, name = provider) {
   if (await summary(page, name).count()) {

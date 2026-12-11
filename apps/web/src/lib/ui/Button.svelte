@@ -14,7 +14,8 @@
   }: HTMLButtonAttributes & {
     children?: Snippet;
     unavailable?: string;
-    variant?: "primary" | "secondary" | "ghost" | "destructive";
+    /** `link`: a quiet action in words, in the accent ("Add", "Connect"), as at the end of a settings group. */
+    variant?: "primary" | "secondary" | "ghost" | "destructive" | "link";
     size?: "compact" | "normal" | "icon";
     loading?: boolean;
   } = $props();
@@ -80,6 +81,16 @@
   :global(.ui-button:where([data-variant="ghost"]:hover:not(:disabled):not([aria-disabled="true"]))) {
     background: var(--accent);
     border-color: transparent;
+  }
+  :global(.ui-button:where([data-variant="link"])) {
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--interactive-text);
+  }
+  :global(.ui-button:where([data-variant="link"]:hover:not(:disabled):not([aria-disabled="true"]))) {
+    background: transparent;
+    text-decoration: underline;
   }
   :global(.ui-button:where([data-variant="destructive"])) {
     color: var(--danger-foreground);

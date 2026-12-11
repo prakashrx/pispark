@@ -4,7 +4,9 @@
   import { LOGOS } from "./logos";
 
   let { id, name, size = "sm" }: { id: string; name: string; size?: "sm" | "lg" } = $props();
-  const logo = $derived(LOGOS[id]);
+  // A logo's gradients are named inside it: each mark gets its own names, so two of one logo don't share them.
+  const own = $props.id();
+  const logo = $derived(LOGOS[id]?.replaceAll(/lobe-icons-[\w-]+/g, (name) => `${name}-${own}`));
 </script>
 
 {#if logo}

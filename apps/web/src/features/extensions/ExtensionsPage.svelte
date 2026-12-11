@@ -8,6 +8,7 @@
    * registry, and Browse all the whole registry (`RegistryBrowser`).
    */
   import { onMount } from "svelte";
+  import Button from "../../lib/ui/Button.svelte";
   import Card from "../../lib/ui/Card.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
@@ -160,7 +161,7 @@
   </Card>
 
   <Card title="Add more" note="Picked servers from the MCP Registry">
-    {#snippet action()}<button type="button" class="link" onclick={() => (browsing = { query: "" })}>Browse all</button>{/snippet}
+    {#snippet action()}<Button variant="link" onclick={() => (browsing = { query: "" })}>Browse all</Button>{/snippet}
     {#if offered.length}
       <RegistryTiles servers={offered} onopen={(server) => (browsing = { query: "", server })} />
     {:else if picksError}
@@ -179,11 +180,9 @@
 {/if}
 
 <style>
+  /* Its parts are the settings column's own: the column spaces them. */
   .extensions {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-direction: column;
-    gap: 2.25rem;
+    display: contents;
   }
   .hint {
     padding: 0.375rem 0.125rem 0;
@@ -191,11 +190,9 @@
     color: var(--muted-foreground);
   }
   .empty {
+    padding: 0.5rem 0.125rem;
     font-size: var(--text-xs);
     color: var(--subtle-foreground);
-  }
-  .empty {
-    padding: 0.5rem 0.125rem;
   }
   .error {
     font-size: var(--text-sm);
@@ -214,7 +211,7 @@
     margin: 0 -0.5rem;
   }
   .rows > :global(* + *) {
-    border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    border-top: 1px solid var(--card-rule);
   }
   .rows :global(.row) {
     border-radius: var(--radius-md);

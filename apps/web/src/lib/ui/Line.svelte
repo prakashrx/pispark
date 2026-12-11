@@ -91,6 +91,8 @@
   /* Where the hover colour differs (the sidebar), the place sets --line-hover. */
   .line {
     position: relative;
+    /* A place may let lines reach past its edge (--line-bleed), so their hover fills the row. */
+    margin-inline: calc(-1 * var(--line-bleed, 0px));
     display: flex;
     align-items: center;
     gap: 0.5rem;

@@ -77,6 +77,7 @@
             <SuppliedChoice
               {extension}
               setting={s.name}
+              agent={here === "settings" ? undefined : here}
               label={labelOf(s)}
               value={String(s.value ?? "")}
               {disabled}

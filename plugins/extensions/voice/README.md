@@ -6,7 +6,7 @@ Speak instead of typing. A mic sits beside Send; what you say goes into the repl
 
 In PiSpark, open an agent's **Extensions** and add **voice** from Bundled. It is off for every agent until you add it.
 
-It uses a speech-to-text model of a provider you're connected to in Settings › Providers & models: OpenRouter, OpenAI or Groq, connected with an API key. Choose the model under the agent's Extensions › voice settings, or once for every agent in Settings › Extensions & MCP; the list holds every speech-to-text model those providers have. MAI-Transcribe 2.5 on OpenRouter is the default.
+It uses a speech-to-text model of a provider you're connected to in Settings › Providers & models: OpenRouter, OpenAI or Groq, connected with an API key. Choose the model under the agent's Extensions › voice settings, or once for every agent in Settings › Extensions & MCP; the list holds every speech-to-text model those providers have. Until you choose, or when the chosen one isn't there (its provider signed out), Voice uses MAI-Transcribe 2.5 on OpenRouter, or else the first model there is.
 
 - Tap the mic and talk; it turns red with a timer. Tap it again and the words appear about a second later. Escape while it listens throws the recording away.
 - A recording stops on its own after five minutes.

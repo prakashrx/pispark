@@ -228,11 +228,9 @@
 {/if}
 
 <style>
+  /* Its parts are the settings column's own: the column spaces them. */
   .secrets {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-direction: column;
-    gap: 2.25rem;
+    display: contents;
   }
   .add {
     display: flex;
@@ -253,7 +251,7 @@
     font-size: var(--text-sm);
   }
   .line + .line {
-    border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+    border-top: 1px solid var(--card-rule);
   }
   .mark {
     flex-shrink: 0;

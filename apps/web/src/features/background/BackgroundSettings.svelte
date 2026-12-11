@@ -66,13 +66,9 @@
 </div>
 
 <style>
-  /* A list, not cards: it takes the whole width of Settings' grid. */
+  /* Its parts are the settings column's own: the column spaces them. */
   .background {
-    grid-column: 1 / -1;
-    max-width: 44rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
+    display: contents;
   }
   .paused {
     display: flex;

@@ -4,7 +4,7 @@
    * an action at its end (a switch, Add); its rows together on a soft surface, and a quiet note
    * under it. No border and no title bar: the look of every settings page.
    */
-  import type { Snippet } from "svelte";
+  import { getContext, type Snippet } from "svelte";
   let {
     title,
     count,
@@ -24,11 +24,14 @@
     children: Snippet;
   } = $props();
   const id = $props.id();
+  /** A level below the page's own heading: the place says which (`card-heading-level`), h2 otherwise. */
+  const place = getContext<{ level: number } | undefined>("card-heading-level");
+  const level = $derived(place?.level ?? 2);
 </script>
 
 <section class="card" aria-labelledby={id}>
   <header class="head">
-    <h2 {id} class="title">{title}</h2>
+    <svelte:element this={`h${level}`} {id} class="title">{title}</svelte:element>
     {#if count}<span class="quiet">{count}</span>{/if}
     {#if note}<span class="quiet note">{note}</span>{/if}
     <span class="grow"></span>
@@ -71,21 +74,19 @@
       flex-basis: 100%;
     }
   }
-  /* The rows sit together on a soft surface: no border, no bar, a hairline between them. */
+  /* The rows sit together on a soft surface: no border, no bar, a hairline between them. Lines
+     reach half the inset past it, so their hover fills the row; nested lists draw their rules with
+     --card-rule. */
   .body {
+    --card-rule: color-mix(in srgb, var(--border) 75%, transparent);
+    --line-hover: var(--accent);
+    --line-bleed: 0.5rem;
     padding: 0.125rem 1rem;
     border-radius: var(--radius-xl, 1rem);
     background: color-mix(in srgb, var(--muted) 60%, transparent);
   }
-  /* A line that opens something reaches toward the edge, so its hover fills the row. */
-  .body {
-    --line-hover: var(--accent);
-  }
-  .body > :global(.line) {
-    margin-inline: -0.5rem;
-  }
   .body > :global(* + *) {
-    border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    border-top: 1px solid var(--card-rule);
   }
   .footer {
     padding: 0.5rem 0.25rem 0;

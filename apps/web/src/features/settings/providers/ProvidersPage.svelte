@@ -102,7 +102,7 @@
 
 <Card title="Chat models" count={client.yours.length ? String(client.yours.length) : undefined}>
   {#snippet action()}
-    {#if yours.length}<button type="button" class="add" onclick={() => (choosing = true)}>Add</button>{/if}
+    {#if yours.length}<Button variant="link" aria-label="Add chat models" onclick={() => (choosing = true)}>Add</Button>{/if}
   {/snippet}
   {#each client.yours as model (modelKey(model))}
     <div class="row">
@@ -114,28 +114,30 @@
           </span>
         {:else if !model.available}<span class="expired small">! Not available</span>{/if}
       </span>
-      {#if model.levels.some((l) => l !== "off")}<Selector
-          label={`${model.name} starts thinking at`}
-          class="level"
-          options={model.levels.map((l) => ({ value: l, label: l === "off" ? "Thinking off" : `${THINKING_WORDS[l] ?? l} thinking` }))}
-          bind:value={
-            () => model.thinking ?? (model.levels.includes("off") ? "off" : model.levels[0]!),
-            (level) => void setThinking(model, level as ThinkingLevel)
-          }
+      <span class="controls">
+        {#if model.levels.some((l) => l !== "off")}<Selector
+            label={`${model.name} starts thinking at`}
+            class="level"
+            options={model.levels.map((l) => ({ value: l, label: l === "off" ? "Thinking off" : `${THINKING_WORDS[l] ?? l} thinking` }))}
+            bind:value={
+              () => model.thinking ?? (model.levels.includes("off") ? "off" : model.levels[0]!),
+              (level) => void setThinking(model, level as ThinkingLevel)
+            }
+            disabled={client.busy}
+          />{/if}
+        {#if sameModel(client.catalog.defaultModel, model)}<span class="default">Default</span>
+        {:else}<button type="button" class="make" disabled={client.busy} onclick={() => void setDefault(model)}>Make default</button>{/if}
+        <button
+          type="button"
+          class="icon"
+          aria-label={`Remove ${model.name} from your models`}
+          title="Remove from your models"
           disabled={client.busy}
-        />{/if}
-      {#if sameModel(client.catalog.defaultModel, model)}<span class="default">Default</span>
-      {:else}<button type="button" class="make" disabled={client.busy} onclick={() => void setDefault(model)}>Make default</button>{/if}
-      <button
-        type="button"
-        class="icon"
-        aria-label={`Remove ${model.name} from your models`}
-        title="Remove from your models"
-        disabled={client.busy}
-        onclick={() => void client.setModels(client.catalog.models.filter((m) => !sameModel(m, model)))}
-      >
-        <Icon name="close" class="h-3.5 w-3.5" />
-      </button>
+          onclick={() => void client.setModels(client.catalog.models.filter((m) => !sameModel(m, model)))}
+        >
+          <Icon name="close" class="h-3.5 w-3.5" />
+        </button>
+      </span>
     </div>
   {:else}
     <p class="fine">{yours.length ? "None yet. Add the models you’ll use." : "Connect a provider first, then add its models."}</p>
@@ -145,7 +147,7 @@
 
 <Card title="Connected" count={yours.length ? String(yours.length) : undefined}>
   {#snippet action()}
-    <button type="button" class="add" onclick={() => (adding = true)}>Connect</button>
+    <Button variant="link" aria-label="Connect a provider" onclick={() => (adding = true)}>Connect</Button>
   {/snippet}
   {#each yours as provider (provider.id)}
     <Line title={provider.name} popup onopen={() => (open = provider.id)}>
@@ -231,23 +233,13 @@
     font-size: var(--text-xs);
     color: var(--subtle-foreground);
   }
-  .add {
-    font-size: var(--text-sm);
-    font-weight: 500;
-    color: var(--interactive-text);
-  }
-  .add:hover {
-    text-decoration: underline;
-  }
-  /* One row for a model and for a provider: its logo, its name, then what it says. */
+  /* A chat model: its provider's logo, its name, its thinking, and Default. */
   .row {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    width: 100%;
     min-height: 3.25rem;
     padding: 0.375rem 0;
-    text-align: left;
     font-size: var(--text-sm);
   }
   .text {
@@ -261,6 +253,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
   }
   .row :global(.level) {
     --selector-weight: 400;
@@ -309,6 +306,18 @@
     display: flex;
     align-items: flex-end;
     gap: 0.5rem;
+  }
+  /* On a phone the name has its own line; the thinking level, Default and remove go under it. */
+  @media (max-width: 599.98px) {
+    .row {
+      flex-wrap: wrap;
+      row-gap: 0;
+      padding-block: 0.5rem;
+    }
+    .controls {
+      flex-basis: 100%;
+      padding-left: 2.125rem;
+    }
   }
   /* "Make default" and remove wait for the pointer, so the list reads as models, not actions. */
   @media (hover: hover) {

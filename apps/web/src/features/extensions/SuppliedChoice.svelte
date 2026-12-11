@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * A choice whose options the extension gives (`pispark.settings.choices`): asked for when shown,
-   * then searchable and grouped as the extension groups them. Until they arrive, the value reads as
-   * it is kept.
+   * A choice whose options the extension gives (`pispark.settings.choices`): asked for when shown
+   * (from the agent's own extension on its page), then searchable and grouped as the extension
+   * groups them. A kept value the list no longer has reads as unavailable (Selector says so).
    */
   import Selector from "../../lib/ui/Selector.svelte";
   import { requestJson } from "../workspace/transport";
@@ -11,6 +11,7 @@
   let {
     extension,
     setting,
+    agent,
     label,
     value,
     disabled = false,
@@ -18,6 +19,8 @@
   }: {
     extension: string;
     setting: string;
+    /** The agent whose page this is; Settings' own list otherwise. */
+    agent?: string;
     label: string;
     value: string;
     disabled?: boolean;
@@ -26,28 +29,46 @@
 
   let choices = $state<Choice[]>();
   let failed = $state(false);
+  /** Asking again (Try again) asks afresh. */
+  let asked = $state(0);
   $effect(() => {
-    const path = `/api/extensions/${encodeURIComponent(extension)}/choices/${encodeURIComponent(setting)}`;
+    void asked;
+    const path = `/api/extensions/${encodeURIComponent(extension)}/choices/${encodeURIComponent(setting)}${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`;
+    const stop = new AbortController();
     choices = undefined;
     failed = false;
-    requestJson<{ choices: Choice[] }>(path, {}, { timeout: 20_000 })
-      .then((answer) => (choices = answer.choices))
-      .catch(() => (failed = true));
+    requestJson<{ choices: Choice[] }>(path, { signal: stop.signal }, { timeout: 20_000 }).then(
+      (answer) => (choices = answer.choices),
+      () => !stop.signal.aborted && (failed = true),
+    );
+    // A newer question (or leaving) makes an older answer moot.
+    return () => stop.abort();
   });
-  const options = $derived([
-    ...(choices ?? []).map((c) => ({ value: c.value, label: c.label, ...(c.group ? { group: c.group } : {}) })),
-    // The kept value stays shown even when the list no longer has it (a provider signed out).
-    ...(value && choices && !choices.some((c) => c.value === value) ? [{ value, label: value, detail: "not available" }] : []),
-  ]);
 </script>
 
 <Selector
   {label}
-  options={choices ? options : value ? [{ value, label: value }] : []}
+  options={choices ?? (value ? [{ value, label: value }] : [])}
   bind:value={() => value, (next) => next && next !== value && onchoose(next)}
   searchable={(choices?.length ?? 0) > 8}
   loading={!choices && !failed}
-  placeholder={failed ? "Couldn't load the choices" : "Choose"}
+  placeholder="Choose"
   emptyText="Nothing to choose from yet"
   {disabled}
 />
+{#if failed}<p class="failed" role="alert">
+    Couldn't load the choices. <button type="button" onclick={() => asked++}>Try again</button>
+  </p>{/if}
+
+<style>
+  .failed {
+    font-size: var(--text-xs);
+    color: var(--danger-foreground);
+  }
+  .failed button {
+    color: var(--interactive-text);
+  }
+  .failed button:hover {
+    text-decoration: underline;
+  }
+</style>
