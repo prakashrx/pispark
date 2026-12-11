@@ -243,6 +243,11 @@ for (const width of [1920, 3840, 390])
     await page.keyboard.press("Escape");
     await expect(add(page)).toBeFocused();
     await add(page).click();
+    if (width === 390) {
+      // On a phone the dialog is the whole screen, and the list of providers reaches its bottom.
+      const list = await page.getByRole("list", { name: "Providers" }).boundingBox();
+      expect(list!.y + list!.height).toBeGreaterThan(844 - 48);
+    }
     await page.getByRole("textbox", { name: "Search providers" }).fill("no-such-provider");
     await expect(page.getByText(/No matching providers/)).toBeVisible();
     await page.keyboard.press("Escape");

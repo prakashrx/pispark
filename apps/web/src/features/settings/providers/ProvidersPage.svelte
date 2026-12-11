@@ -295,6 +295,14 @@
     overflow-y: auto;
     padding: 0 0.5rem;
   }
+  /* On a phone the dialog is the whole screen: the list takes all the height under the search. */
+  @media (max-width: 599.98px) {
+    .choices {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+    }
+  }
   .back {
     display: inline-flex;
     align-items: center;

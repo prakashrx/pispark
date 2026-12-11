@@ -144,11 +144,22 @@
       max-height: none;
       border-radius: 0;
     }
-    /* A form on a phone: Cancel · title · action in the bar; what else it offers at the bottom. */
+    /* A whole-screen dialog: its bar on top, its body filling the rest and scrolling in it, so a list
+       inside can take the height that is left. */
+    dialog[data-size="wide"][open],
     dialog[data-form][open] {
       display: flex;
       flex-direction: column;
     }
+    dialog[data-size="wide"] .body,
+    dialog[data-form] .body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    /* A form on a phone: Cancel · title · action in the bar; what else it offers at the bottom. */
     dialog[data-form] header {
       padding: 0.5rem 0.75rem;
     }
@@ -161,10 +172,6 @@
     }
     dialog[data-form] .dialog-only {
       display: none;
-    }
-    dialog[data-form] .body {
-      flex: 1;
-      overflow-y: auto;
     }
     dialog[data-form] footer {
       border-top: 0;
