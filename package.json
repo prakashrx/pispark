@@ -1,6 +1,6 @@
 {
   "name": "pispark",
-  "version": "0.20.4",
+  "version": "0.20.5",
   "private": true,
   "description": "An open-source, self-hosted web workspace for Pi agents.",
   "license": "MIT",
