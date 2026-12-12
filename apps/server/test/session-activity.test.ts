@@ -66,6 +66,9 @@ test("a session's history is found once it has one, a transcript changed on disk
     sessions as unknown as { storage: { read(id: string): never; transcript(id: string): string; validateHistory(m: never): string } }
   ).storage;
   assert.equal(metadata.validateHistory(metadata.read(id)), metadata.transcript(id));
+  // A large entry, spanning the pieces it is read in, is still whole (a screenshot is megabytes).
+  await writeFile(metadata.transcript(id), JSON.stringify({ type: "custom", data: "é".repeat(3_000_000) }) + "\n", { flag: "a" });
+  assert.equal(metadata.validateHistory(metadata.read(id)), metadata.transcript(id));
   await writeFile(metadata.transcript(id), "not a transcript\n", { flag: "a" });
   assert.throws(() => metadata.validateHistory(metadata.read(id)), { code: "storage" });
 
