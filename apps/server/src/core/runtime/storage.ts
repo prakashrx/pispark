@@ -2,7 +2,7 @@ import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { THINKING_LEVELS, type ThinkingLevel } from "../../contract/agent-protocol.js";
 import { UUID } from "../../contract/ids.js";
 import type { Ask } from "../../contract/protocol.js";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { RuntimeError } from "./errors.js";
 import { writeAtomic } from "../files.js";
@@ -10,6 +10,34 @@ import { validChoice } from "./provider-storage.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { validSessionTitle } from "../../contract/session-title.js";
 import { validAgentId } from "../agents/format.js";
+
+/**
+ * Calls `each` with every non-blank line of a file, read a piece at a time: a transcript of any size
+ * is checked without holding it whole. A newline byte never occurs inside a UTF-8 character.
+ */
+function forEachLine(path: string, each: (line: string) => void): void {
+  const fd = openSync(path, "r");
+  try {
+    const chunk = Buffer.alloc(1024 * 1024);
+    let pending: Buffer[] = [];
+    const flush = (end: Buffer) => {
+      const line = Buffer.concat([...pending, end]).toString("utf8");
+      pending = [];
+      if (line.trim()) each(line);
+    };
+    for (let read; (read = readSync(fd, chunk, 0, chunk.length, null)) > 0;) {
+      let start = 0;
+      for (let at = chunk.indexOf(10, 0); at !== -1 && at < read; at = chunk.indexOf(10, start)) {
+        flush(chunk.subarray(start, at));
+        start = at + 1;
+      }
+      if (start < read) pending.push(Buffer.from(chunk.subarray(start, read)));
+    }
+    flush(Buffer.alloc(0));
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** `session.json`: what PiSpark knows about a session. Pi's JSONL beside it is the transcript. */
 export interface SessionMetadata {
@@ -288,12 +316,14 @@ export class SessionStorage {
     if (!path) return undefined;
     try {
       const stats = statSync(path);
-      if (lstatSync(path).isSymbolicLink() || stats.size > 64 * 1024 * 1024) throw new Error();
+      if (lstatSync(path).isSymbolicLink()) throw new Error();
       const seen = `${stats.size}:${stats.mtimeMs}`;
       if (this.validated.get(path) === seen) return path;
-      const lines = readFileSync(path, "utf8").trim().split("\n");
-      const entries = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
-      const header = entries[0];
+      let header: Record<string, unknown> | undefined;
+      forEachLine(path, (line) => {
+        const entry = JSON.parse(line) as Record<string, unknown>;
+        header ??= entry;
+      });
       if (header?.type !== "session" || header.id !== metadata.id || header.version !== 3) throw new Error();
       this.validated.set(path, seen);
       return path;
