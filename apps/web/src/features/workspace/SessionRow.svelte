@@ -15,7 +15,7 @@
   import type { SessionInfo } from "../../../../server/src/contract/protocol";
   import { href } from "../../routes";
   /**
-   * A session in the sidebar, on one line: its agent's mark when it isn't Default, its name, how
+   * A session in the sidebar, on one line: its agent's mark, its name, how
    * many of the sessions and processes it started are still going, a clock when it owns a schedule
    * that is on (a mark instead when that schedule's last run failed), and its state, which speaks for
    * the sessions it started too (they have no rows of their own). A note it left since the person
@@ -56,9 +56,11 @@
         client.sessions.filter((each) => each.parent === session.id && each.ask),
       ),
   );
-  // A session of an app's agent is listed in the app's App info, where its mark would only repeat it.
-  // A conversation an app started for the person carries the app's mark: it says where it came from.
-  const marked = $derived(session.agent && session.agent.id !== DEFAULT_AGENT && !session.agent.home ? session.agent : session.from);
+  // Every session carries its agent's mark, Default's too, except where something else says more. A
+  // session of an app's agent is listed in the app's App info, where its mark would only repeat it. A
+  // Default conversation an app or agent started for the person carries its starter's mark: where it
+  // came from. Default goes without saying to a screen reader.
+  const marked = $derived(session.agent.home || (session.from && session.agent.id === DEFAULT_AGENT) ? session.from : session.agent);
   const agent = $derived(marked?.name);
   let row = $state<HTMLElement>();
   /** The row's actions, opened by a long press or a right-click. */
@@ -128,7 +130,9 @@
       }}
     >
       {#if agent}<span class="inline-flex" title={agent}>
-          <IdentityMark name={agent} src={marked && agentIcon(marked)} fill /><span class="sr-only">{agent}:</span>
+          <IdentityMark name={agent} src={marked && agentIcon(marked)} fill />{#if marked?.id !== DEFAULT_AGENT}<span class="sr-only">
+              {agent}:
+            </span>{/if}
         </span>{/if}
       <span class="min-w-0 flex-1">
         <span class="block truncate" class:text-muted-foreground={muted} class:unread={session.unread}>{name}</span>

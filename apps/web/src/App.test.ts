@@ -11,7 +11,7 @@ beforeEach(() => {
         new Response(
           JSON.stringify(
             url === "/api/catalog"
-              ? { home: "/home/me", recentFolders: [] }
+              ? { home: "/home/me", recentFolders: [], folder: "/home/me" }
               : url.startsWith("/api/agents")
                 ? { agents: [] }
                 : url === "/api/providers"

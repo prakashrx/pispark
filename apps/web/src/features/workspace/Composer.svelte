@@ -98,7 +98,7 @@
     }
   });
   $effect(() => {
-    if (!sessions.askFolder) sessions.askFolder = sessions.catalog.recentFolders[0] ?? sessions.catalog.home;
+    if (!sessions.askFolder) sessions.askFolder = sessions.catalog.folder;
   });
   const unavailable = $derived(
     mode === "reply" && session?.doc?.compacting

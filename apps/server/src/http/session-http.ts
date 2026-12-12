@@ -282,7 +282,12 @@ export class SessionHttp {
     const appLog = /^\/api\/apps\/([a-z0-9-]+)\/log$/.exec(path);
     if (appLog && method === "GET" && plain) return sendJson(response, 200, this.runtime.appLog(appLog[1]!));
     if (method === "GET" && path === "/api/catalog" && plain)
-      return sendJson(response, 200, { home: homedir(), recentFolders: this.runtime.recentFolders(), separator: sep } satisfies Catalog);
+      return sendJson(response, 200, {
+        home: homedir(),
+        recentFolders: this.runtime.recentFolders(),
+        folder: this.runtime.defaultFolder(),
+        separator: sep,
+      } satisfies Catalog);
     // What one folder on the host holds, by name, for completing a path as it is typed (`&files`: its files too).
     if (method === "GET" && path === "/api/folders") {
       const asked = url.searchParams.get("path");

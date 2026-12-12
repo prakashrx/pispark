@@ -1,14 +1,15 @@
 import type { AgentDefinition } from "./agent-protocol.js";
 
 /**
- * What a session says to PiSpark: eleven verbs (docs/session-runtime.md#the-verbs). Most are about
+ * What a session says to PiSpark: twelve verbs (docs/session-runtime.md#the-verbs). Most are about
  * the things it started: a child is anything the session started, of any kind, and every verb but a
- * start works on any child. `find`, and `look` or `send` given a session's link, reach sessions it
+ * start works on any child. `new_session` starts no child: a conversation of the person's own. `find`, and `look` or `send` given a session's link, reach sessions it
  * did not start, within the limits in `core/runtime/reach.ts`. The agent says them with PiSpark's
  * tools (`toolOf`); an extension with `pispark` (`contract/extension.ts`).
  */
 export const VERBS = [
   "start_session",
+  "new_session",
   "start_process",
   "schedule",
   "send",
@@ -43,9 +44,7 @@ export type Verb =
    * the caller's when left out. `model`: `provider/id`; the agent's own when left out.
    * `collect`: for code that takes the answer itself, see `Collect`. `keep`: it stays when it has
    * answered, to be told more later; left out, it is put away once it is done (it leaves the
-   * lists and can no longer be told anything; the person can bring it back). `standalone`: a
-   * conversation of the person's own instead, as New session starts one: listed with their
-   * sessions, it never answers back, and says only where it came from (not with `collect` or `keep`).
+   * lists and can no longer be told anything; the person can bring it back).
    */
   | ({
       verb: "start_session";
@@ -55,9 +54,16 @@ export type Verb =
       folder?: string;
       model?: string;
       keep?: boolean;
-      standalone?: boolean;
       data?: unknown;
     } & Collect)
+  /**
+   * A conversation of the person's own, as New session starts one: listed with their sessions, it
+   * runs `brief` as its first message and never answers back; it says only where it came from.
+   * `agent`: an agent's id (Default when left out). `folder`: where it works, else where New
+   * session would start. `model`: `provider/id`. An agent's ask needs the person's yes; an
+   * extension's code is not asked.
+   */
+  | { verb: "new_session"; brief: string; title?: string; agent?: string; folder?: string; model?: string }
   /** Ask: run a command in the background. `raise_on`: a regular expression; a matching line of output is raised. */
   | ({ verb: "start_process"; command: string; title?: string; folder?: string; stop_after_seconds?: number; raise_on?: string } & Collect)
   /** Ask, with a time: send `prompt` later, once (`in_minutes` or `at`) or repeating (`cron`). The person is asked first. */

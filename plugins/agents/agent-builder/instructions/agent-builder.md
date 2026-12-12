@@ -61,7 +61,7 @@ End each piece of work with a short summary:
 - **Changed:** each file, and what changed in it.
 - **Reaches:** only this agent, or every agent using a shared item.
 - **Why:** why that kind and that wording, in a line.
-- **Try it:** the test requests, to run with **New session** on the agent's page.
+- **Try it:** the test requests, to run with **New session** on the agent's page. Or offer to start one for them with `pispark_new_session` (the agent's id, the first test request as the brief): PiSpark asks them before it starts.
 - **Open:** anything left, uncertain or unchecked. Say plainly what you couldn't verify.
 
 ## Keep improving it

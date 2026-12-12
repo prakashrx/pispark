@@ -3,12 +3,13 @@ import type { Arrival } from "../../contract/extension.js";
 import type { StatusDetails, WokenDetails } from "../../contract/wake-protocol.js";
 import { isAbsolute, join } from "node:path";
 import type { Ask, SessionDoc } from "../../contract/protocol.js";
-import { AgentError } from "../agents/format.js";
+import { AgentError, DEFAULT_AGENT } from "../agents/format.js";
 import type { AgentStore } from "../agents/store.js";
 import { validateText, type RunResult, type Session } from "./session.js";
 import { toolSessionTitle } from "./session-title.js";
-import { runtimeError } from "./errors.js";
+import { RuntimeError, runtimeError } from "./errors.js";
 import type { Handles } from "./handles.js";
+import type { AskPerson } from "./reach.js";
 import type { Kind, Listed, Taken } from "./started.js";
 import type { SessionMetadata } from "./storage.js";
 import { titleOf, type SessionAccess } from "./session-access.js";
@@ -23,6 +24,21 @@ function dataText(data: unknown, room: number): string {
 /** What a child said, short enough for its parent's agent. */
 const cut = (text: string) => (text.length > 8192 ? `${text.slice(0, 8192)}…\n(cut; pispark_look shows what it last said)` : text);
 const short = (text: string) => (text.length > 160 ? `${text.slice(0, 159)}…` : text);
+/** A title a session gave, made fit; none when it isn't one (the session is then named from its first message). */
+function titled(title: string | undefined): string | undefined {
+  try {
+    return title ? toolSessionTitle(title) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** A folder a session names, absolute or relative to where it works. */
+const within = (session: SessionMetadata, folder: string) => (isAbsolute(folder) ? folder : join(session.cwd, folder));
+/** A model as a session names one (`provider/id`), as a new session takes it. */
+const modelOf = (model: string | undefined) => {
+  const slash = model?.indexOf("/") ?? -1;
+  return model ? { model: { provider: model.slice(0, slash), id: model.slice(slash + 1) } } : {};
+};
 
 /** Why a session could not be started, for whoever asked for it. A wrong agent is answered with the ones there are. */
 function notStarted(error: unknown, agents: AgentStore): Answer {
@@ -90,46 +106,27 @@ export class Children implements Kind {
     const parent = this.sessions.storage.read(owner);
     if (parent.parent) return { ok: false, text: "A session started by another session cannot start sessions." };
     validateText(request.brief);
-    let title: string | undefined;
-    try {
-      title = request.title ? toolSessionTitle(request.title) : undefined;
-    } catch {
-      /* Named from its first message instead. */
-    }
-    const { agent, folder, model, standalone } = request;
-    const slash = model?.indexOf("/") ?? -1;
+    const title = titled(request.title);
+    const { agent, folder, model } = request;
     let doc: SessionDoc;
     try {
       doc = await this.sessions.create(
         {
-          // A conversation of the person's own has no parent to inherit a folder from: it starts where its starter works.
-          ...(folder ? { folder: isAbsolute(folder) ? folder : join(parent.cwd, folder) } : standalone ? { folder: parent.cwd } : {}),
+          ...(folder ? { folder: within(parent, folder) } : {}),
           ...(typeof agent === "string" ? { agent } : agent ? { layer: agent } : {}),
-          ...(model ? { model: { provider: model.slice(0, slash), id: model.slice(slash + 1) } } : {}),
+          ...modelOf(model),
         },
-        standalone
-          ? { from: parent.agent, ...(title ? { title } : {}) }
-          : {
-              parent: parent.id,
-              ...(title ? { title } : {}),
-              ...(request.collect ? { collect: true as const } : {}),
-              ...(request.keep ? { keep: true as const } : {}),
-            },
+        {
+          parent: parent.id,
+          ...(title ? { title } : {}),
+          ...(request.collect ? { collect: true as const } : {}),
+          ...(request.keep ? { keep: true as const } : {}),
+        },
       );
     } catch (error) {
       return notStarted(error, this.sessions.agents);
     }
     const session = this.sessions.get(doc.id);
-    if (standalone) {
-      // The person's own from its first message: nothing comes back to the session that started it.
-      void session.start(request.brief, this.from(parent)).completion.catch(() => {});
-      return {
-        ok: true,
-        text: `Started "${titleOf(session.metadata)}", a conversation of the person's own: it is listed with their sessions and does not answer here.`,
-        details: { id: doc.id },
-        data: { id: doc.id },
-      };
-    }
     this.down(
       session,
       parent,
@@ -144,6 +141,53 @@ export class Children implements Kind {
       text: `Started "${titleOf(session.metadata)}" (${handle}). It works on its own; its answer arrives here as a message when it is done.${request.keep ? " It is kept after that: pispark_send tells it more, and pispark_stop puts it away." : ""}`,
       details: { id: doc.id },
       data: { id: handle },
+    };
+  }
+
+  /**
+   * A conversation of the person's own, started by a session, as New session starts one: no parent,
+   * listed with their sessions, and nothing comes back. It records only where it came from (the
+   * starter's agent). With `ask` (an agent's request) the person says yes first, seeing the agent,
+   * folder, model and first message; an extension's code is not asked. Not from a session another
+   * one started: a worker hands its work back, not to the person.
+   */
+  async forPerson(owner: string, request: Omit<Extract<Verb, { verb: "new_session" }>, "verb">, ask?: AskPerson): Promise<Answer> {
+    const parent = this.sessions.storage.read(owner);
+    if (parent.parent) return { ok: false, text: "A session started by another session cannot start sessions." };
+    validateText(request.brief);
+    const title = titled(request.title);
+    const agent = request.agent ?? DEFAULT_AGENT;
+    const folder = request.folder ? within(parent, request.folder) : undefined;
+    // A title it is given stays: the agent in it doesn't rename it.
+    const origin = { from: parent.agent, ...(title ? { title, renamed: true as const } : {}) };
+    if (ask) {
+      let where: string | undefined;
+      try {
+        where = this.sessions.folderFor(agent, folder, origin);
+      } catch (error) {
+        return notStarted(error, this.sessions.agents);
+      }
+      if (!where) return notStarted(new RuntimeError("invalid-input"), this.sessions.agents);
+      const name = this.sessions.agents.list().find((each) => each.id === agent)?.name ?? agent;
+      const on = request.model ? `, on ${request.model}` : "";
+      const brief = request.brief.length > 600 ? `${request.brief.slice(0, 599)}…` : request.brief;
+      const question = `Start a conversation for you${title ? `: "${title}"` : ""}?`;
+      const yes = await ask(question, `${name}, in ${where}${on}. It starts at once with:\n\n${brief}`);
+      if (!yes) return { ok: true, text: "The person declined; no conversation was started." };
+    }
+    let doc: SessionDoc;
+    try {
+      doc = await this.sessions.create({ ...(folder ? { folder } : {}), agent, ...modelOf(request.model) }, origin);
+    } catch (error) {
+      return notStarted(error, this.sessions.agents);
+    }
+    const session = this.sessions.get(doc.id);
+    void session.start(request.brief, this.from(parent)).completion.catch(() => {});
+    return {
+      ok: true,
+      text: `Started "${titleOf(session.metadata)}", a conversation of the person's own: it is listed with their sessions and does not answer here.`,
+      details: { id: doc.id },
+      data: { id: doc.id },
     };
   }
 

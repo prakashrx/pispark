@@ -48,8 +48,6 @@ export default extension((pi, pispark) => {
   let quiet: ReturnType<typeof setTimeout> | undefined;
   /** Whether the agent is at rest, so a message to it starts a turn now. */
   let idle = () => true;
-  /** The app's files changed while the agent worked: when it is done, Undo is offered and the Preview comes forward. */
-  let touched = false;
   /** The session closed: nothing is shown or kept after that. */
   let closed = false;
   /** Switches the person has answered (`routine:<id>`, `hold:<extension>`), either way: never asked again. */
@@ -75,8 +73,8 @@ export default extension((pi, pispark) => {
     const seen = on ? look(at) : undefined;
     start(seen && { component: new URL("./Start.svelte", import.meta.url), props: { name: seen.name, made: seen.home } });
   };
-  const changed = () => {
-    touched = true;
+  /** The app's files changed: the Preview shows them once they settle. */
+  const refresh = () => {
     clearTimeout(quiet);
     quiet = setTimeout(show, QUIET_MS);
   };
@@ -85,7 +83,7 @@ export default extension((pi, pispark) => {
     watching = [];
     if (!at) return;
     try {
-      watching.push(watch(at.folder, { recursive: true }, changed).on("error", () => {}));
+      watching.push(watch(at.folder, { recursive: true }, refresh).on("error", () => {}));
     } catch {
       /* Not watched: the view still reads the folder whenever it is asked to do something. */
     }
@@ -225,7 +223,6 @@ export default extension((pi, pispark) => {
   });
   // A turn starts with the app copied aside: what Undo goes back to, if the turn changes it.
   pi.on("agent_start", () => {
-    touched = false;
     offerUndo(false);
     offerAsk(undefined, true);
     if (!at) return;
@@ -238,17 +235,16 @@ export default extension((pi, pispark) => {
   // A turn that changed the app ends with Undo offered, and brings the Preview to the front, even where the agent
   // looked at the app in the Browser view meanwhile: what the person wants to see when it is done is the app.
   pi.on("agent_end", () => {
-    const attention = touched;
-    touched = false;
     clearTimeout(quiet);
     if (!at) return;
+    let changed = false;
     try {
-      settle(at, attention);
+      changed = settle(at);
     } catch {
       /* Left as it was: the last change stays undoable. */
     }
     offerUndo(true);
-    void load(attention);
+    void load(changed);
   });
   pi.on("session_shutdown", () => {
     closed = true;

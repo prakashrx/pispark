@@ -1,6 +1,6 @@
 import { ExtensionChoices } from "./extension-choices.js";
 import { ModelKinds } from "./model-kinds.js";
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { DependencyPreparationError } from "./extension-dependencies.js";
 import { mcpCredentials } from "./pi-boundary.js";
 import type { McpHome } from "./mcp.js";
@@ -226,6 +226,7 @@ export class SessionRuntime {
       cancel: (id) => this.get(id).cancel("parent-request"),
       archive: (id) => this.archive(id),
       create: (request, origin) => this.createSession(request, origin),
+      folderFor: (agent, folder, origin) => this.folderFor(agent, folder, origin),
       deliver: (id, wake) => this.wakes.deliver(id, wake),
       take: (id, which) => this.wakes.take(id, which),
       waiting: (id, sourceId) => this.wakes.waiting(id, sourceId),
@@ -277,7 +278,7 @@ export class SessionRuntime {
       toolsSeen: (fingerprint, paths, tools) => this.tools.remember(fingerprint, paths, tools),
       reach: this.reach,
       started: {
-        say: (sessionId, verb, signal) => this.started.say(sessionId, verb, signal),
+        say: (sessionId, verb, signal, ask) => this.started.say(sessionId, verb, signal, ask),
         handle: (sessionId, kind, id) => this.handles.of(sessionId, kind, id),
       },
       // A waiting wake goes as soon as its session is free; the minute check catches anything missed.
@@ -763,13 +764,50 @@ export class SessionRuntime {
   /** Why a session did not load the last time that was tried, where the reason can be said (`SessionInfo.problem`). */
   private readonly problems = new Map<string, string>();
   /**
-   * A new session in the folder given, or in its agent's own place: a project agent's folder,
-   * or an app agent's folder under the data root.
+   * A new session the person starts (New session), where `folderOf` says. A folder they chose is
+   * offered first next time; nothing else is remembered as their choice.
    */
   async create(request: NewSession): Promise<SessionDoc> {
     if (!request || Object.keys(request).some((key) => !["folder", "model", "thinking", "agent"].includes(key)))
       throw new RuntimeError("invalid-input");
-    return this.createSession(request);
+    const doc = await this.createSession(request);
+    if (request.folder !== undefined) this.notePicked(doc.folder);
+    return doc;
+  }
+  /** Where a new session of the person's own starts when they don't choose: the newest folder they chose, else their home folder. */
+  defaultFolder(): string {
+    return this.recentFolders(1)[0] ?? homedir();
+  }
+  /**
+   * Where a new session works, in this order: a project agent's own folder (nobody else may choose
+   * one); the folder given; for a session another one started, where that one works; an app's own
+   * place; and for the person's own conversations (not a schedule's runs, which have nobody to
+   * choose for them) where New session would start. Undefined when none applies.
+   */
+  private folderOf(
+    bound: { folder?: string; home?: string },
+    agent: string,
+    folder: string | undefined,
+    origin: Origin,
+  ): string | undefined {
+    if (bound.folder) return folder === undefined ? bound.folder : undefined;
+    return (
+      folder ??
+      (origin.parent ? this.storage.read(origin.parent).cwd : undefined) ??
+      (bound.home ? this.appFolder(agent) : undefined) ??
+      (origin.schedule ? undefined : this.defaultFolder())
+    );
+  }
+  /** Where a new session of an agent would work, for asking the person before it starts (`folderOf`). */
+  private folderFor(agent: string, folder: string | undefined, origin: Origin): string | undefined {
+    if (!validAgentId(agent) || !this.agents.exists({ agent })) throw new RuntimeError("agent");
+    let bound: ReturnType<typeof bindingOf>;
+    try {
+      bound = bindingOf(this.agents, { agent });
+    } catch {
+      throw new RuntimeError("agent");
+    }
+    return this.folderOf(bound, agent, folder, origin);
   }
   /** `create`, after its input is checked; a child session also names its parent. */
   private async createSession(request: NewSession, child: Origin & Pick<SessionMetadata, "thinking"> = {}): Promise<SessionDoc> {
@@ -795,12 +833,8 @@ export class SessionRuntime {
       } catch {
         throw new RuntimeError("agent");
       }
-      // A project agent decides the folder; nobody else may. A session another one started works
-      // where that one does, unless it is given a folder. An app without one has its own place.
-      const inherited = child.parent ? this.storage.read(child.parent).cwd : undefined;
-      const folder = bound.folder ?? request.folder ?? inherited ?? (bound.home ? this.appFolder(agent) : undefined);
-      if ((bound.folder && request.folder !== undefined) || typeof folder !== "string" || !isAbsolute(folder) || folder.length > 4096)
-        throw new RuntimeError("invalid-input");
+      const folder = this.folderOf(bound, agent, request.folder, child);
+      if (typeof folder !== "string" || !isAbsolute(folder) || folder.length > 4096) throw new RuntimeError("invalid-input");
       // The folder is checked and made canonical during setup, after the session is reserved.
       const createdAt = new Date().toISOString();
       const doc = await this.load(
@@ -823,8 +857,6 @@ export class SessionRuntime {
         },
         false,
       );
-      // A folder the person chose is offered first next time; one a session inherits or an agent sets is not a choice.
-      if (request.folder !== undefined && !child.parent && !bound.folder) this.notePicked(doc.folder);
       return doc;
     } catch (error) {
       // Nothing is kept of a session that did not start, the layer made for it included.

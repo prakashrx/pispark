@@ -29,6 +29,8 @@ PiSpark builds on Pi's Agent SDK and existing extension APIs.
 
 It must not unnecessarily reproduce capabilities that Pi already provides or introduce competing abstractions.
 
+When Pi lacks a capability, PiSpark may provide it, kept small and shaped like Pi's own.
+
 PiSpark should remain compatible with Pi's evolution, keeping its own integration surface small and explicit.
 
 ### PiSpark is the workspace

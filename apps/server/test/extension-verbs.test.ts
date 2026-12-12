@@ -202,7 +202,7 @@ test("an extension starts a conversation of the person's own: listed with their 
     const done = JSON.parse(readFileSync(result, "utf8"));
     const id = done.own;
     const row = () => f.runtime.list().find((each) => each.id === id)!;
-    // The person's own: no parent, where its starter works, and it says where it came from.
+    // The person's own: no parent, where New session would start (here the newest folder they chose), and it says where it came from.
     assert.equal(row().parent, undefined);
     assert.deepEqual(row().from, { id: "starter", name: "Starter" });
     assert.equal(row().title, "About the story");

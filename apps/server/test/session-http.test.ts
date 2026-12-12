@@ -523,8 +523,10 @@ test("SessionHttp: a create command for a project agent carries no folder", asyn
   assert.equal(f.runtime.session(made.sessionId!).folder, await realpath(f.folders.a));
   const named = await f.settle(await f.post({ type: "create", agent: "project", folder: f.folders.b }));
   assert.equal(named.error, "invalid-input");
+  // Any other agent given none starts where New session would.
   const none = await f.settle(await f.post({ type: "create" }));
-  assert.equal(none.error, "invalid-input");
+  assert.equal(none.outcome, "completed");
+  assert.equal(f.runtime.session(none.sessionId!).folder, f.runtime.defaultFolder());
 });
 
 test("SessionHttp: archive, restore and delete are commands; the list says how many are archived", async (t) => {
