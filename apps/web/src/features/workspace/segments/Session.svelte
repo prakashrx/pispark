@@ -3,7 +3,8 @@
    * One row per ask, at the place it was asked. It changes in place: how the ask stands, how long
    * it has worked, the child's last note or its question, and its answer folded inside. The name
    * opens the child. A child that was not kept is put away once it is done: its row then says how
-   * the ask ended, and opening it brings the child back.
+   * the ask ended, and opening it brings the child back. A conversation started for the person has
+   * no ask: its row only opens it.
    */
   import Icon from "../../../lib/ui/Icon.svelte";
   import AskMark from "../../started/AskMark.svelte";
@@ -43,6 +44,13 @@
         <AskMark state={ask.state} />
         <span class="title"><span class="sr-only">Open </span>{sessionName(child)}</span>
         <span class="state">{askLine(child, clock.now)}</span>
+      </button>
+    {:else if child}
+      <!-- A conversation started for the person: theirs, with no ask to follow. -->
+      <button type="button" class="go" onclick={() => client.open(child.id)}>
+        <Icon name="sessionOut" class="h-3.5 w-3.5 shrink-0" />
+        <span class="title"><span class="sr-only">Open </span>{sessionName(child)}</span>
+        <span class="state">for you</span>
       </button>
     {:else if looked}
       <button type="button" class="go" onclick={bringBack}>

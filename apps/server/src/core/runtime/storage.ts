@@ -20,7 +20,7 @@ export interface SessionMetadata {
   model?: ModelChoice;
   createdAt: string;
   title?: string;
-  /** A person named the session: the agent's title tool no longer changes it. */
+  /** A person named the session, or what started it for them gave it a title: the agent's title tool no longer changes it. */
   renamed?: true;
   /** The thinking level chosen for this session, over its agent's. */
   thinking?: ThinkingLevel;

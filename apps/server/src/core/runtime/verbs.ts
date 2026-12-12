@@ -35,9 +35,16 @@ export function validVerb(value: unknown): value is Verb {
         (r.model === undefined || (typeof r.model === "string" && MODEL.test(r.model))) &&
         data(r.data) &&
         flag(r.collect) &&
-        flag(r.keep) &&
-        flag(r.standalone) &&
-        !(r.standalone && (r.collect || r.keep))
+        flag(r.keep)
+      );
+    case "new_session":
+      // An agent by its id only: the person's own conversation goes on with an agent they know.
+      return (
+        text(r.brief, 64 * 1024) &&
+        optional(r.title, 4096) &&
+        optional(r.agent, 64) &&
+        optional(r.folder, 4096) &&
+        (r.model === undefined || (typeof r.model === "string" && MODEL.test(r.model)))
       );
     case "start_process":
       return (

@@ -194,7 +194,7 @@ Every app has one: it is how the person finds the app on Apps, in the phone app 
 ## What an app says outside its pages
 
 - **Something new:** `await pispark.note("3 new stories · 7:02")`. It is the line under its name and a line in Now, and its icon counts the notes the person hasn't seen yet. It notifies the person when they want an app's news (they can mute your app), so note when there is news, not on every refresh.
-- **A conversation for the person:** `const id = await pispark.sessions.startForPerson({ brief, title })` starts one of their own, as New session does ("Ask about this story"): listed with their sessions under the app's mark, and it never answers the app. In a page, `host.openSession(id)` takes them there.
+- **A conversation for the person:** `const id = await pispark.sessions.startForPerson({ brief, title })` starts one of their own, as New session does ("Ask about this story"): listed with their sessions under the app's mark, in the person's newest folder (not the app's data) unless you give `folder`, and it never answers the app. In a page, `host.openSession(id)` takes them there.
 - **It needs the person:** `await pispark.raise("The sign-in expired. Open the app to sign in again.")`. Use it sparingly.
 - **A question:** `ctx.ui.confirm`, `select` or `input` inside a call. PiSpark shows it over the app's foot, in its own look, while it is open.
 

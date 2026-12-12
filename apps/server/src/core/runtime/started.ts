@@ -3,6 +3,7 @@ import type { Schedule } from "../../contract/schedule-protocol.js";
 import { describeSchedule } from "../../contract/cron.js";
 import type { Children } from "./children.js";
 import type { Handles } from "./handles.js";
+import type { AskPerson } from "./reach.js";
 import type { SessionAccess } from "./session-access.js";
 import type { SessionProcesses } from "./session-processes.js";
 import type { Wake } from "./wakes.js";
@@ -74,11 +75,13 @@ export class Started {
     this.kinds = [children, processes, schedules];
   }
 
-  /** One verb, from a session's agent or an extension in it. */
-  say(owner: string, verb: Exclude<Verb, { verb: "self" | "schedule" | "find" }>, signal?: AbortSignal): Promise<Answer> {
+  /** One verb, from a session's agent or an extension in it. `ask` asks the person, where the verb needs their yes. */
+  say(owner: string, verb: Exclude<Verb, { verb: "self" | "schedule" | "find" }>, signal?: AbortSignal, ask?: AskPerson): Promise<Answer> {
     switch (verb.verb) {
       case "start_session":
         return this.children.start(owner, verb);
+      case "new_session":
+        return this.children.forPerson(owner, verb, ask);
       case "start_process":
         return this.processes.start(owner, verb, signal);
       case "raise":

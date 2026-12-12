@@ -495,8 +495,7 @@ test("a project agent works in its own folder and reads its AGENTS.md; other age
     assert.match(systemText(f.provider.requests.at(-1)!), /PROJECT-RULES/);
     // The folder is the agent's to decide: naming one, even its own, is refused.
     await assert.rejects(f.runtime.create({ agent: "project", folder: project }), invalid);
-    // Any other agent is given a folder, and reads nothing from it.
-    await assert.rejects(f.runtime.create({}), invalid);
+    // Any other agent works in the folder it is given, and reads nothing from it.
     const plain = await f.runtime.create({ folder: project });
     await f.runtime.start(plain.id, "hello").completion;
     assert.doesNotMatch(systemText(f.provider.requests.at(-1)!), /PROJECT-RULES/);

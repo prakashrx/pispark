@@ -48,7 +48,7 @@ import { SessionChanges } from "./observation.js";
 import type { SessionChange } from "./observation.js";
 import type { ProviderSettings } from "./provider-settings.js";
 import type { RunSlots } from "./run-slots.js";
-import type { Reach } from "./reach.js";
+import type { AskPerson, Reach } from "./reach.js";
 import { looked, type SessionMetadata, type SessionStorage } from "./storage.js";
 import { STATUS_ENTRY, WOKEN_ENTRY, type StatusDetails, type WokenDetails } from "../../contract/wake-protocol.js";
 import type { Schedule, ScheduleInput } from "../../contract/schedule-protocol.js";
@@ -61,7 +61,7 @@ import type { Arrival, Place, SelfInfo } from "../../contract/extension.js";
  * named by its parent or from its brief, so it does not name itself, and it opens no ports (the person
  * would be asked in a session they don't see; the parent opens one if they need it).
  */
-const NOT_FOR_CHILDREN = [TITLE_TOOL, FORWARD_TOOL, ...(["start_session", "schedule", "send", "self"] as const).map(toolOf)];
+const NOT_FOR_CHILDREN = [TITLE_TOOL, FORWARD_TOOL, ...(["start_session", "new_session", "schedule", "send", "self"] as const).map(toolOf)];
 
 export type SessionStatus =
   | "starting"
@@ -189,7 +189,12 @@ export interface SessionHost {
   readonly reach?: Reach;
   /** The verbs a session says about what it started (`contract/verbs.ts`), and the handle of something it started. */
   readonly started?: {
-    say(sessionId: string, verb: Exclude<Verb, { verb: "self" | "schedule" | "find" }>, signal?: AbortSignal): Promise<Answer>;
+    say(
+      sessionId: string,
+      verb: Exclude<Verb, { verb: "self" | "schedule" | "find" }>,
+      signal?: AbortSignal,
+      ask?: AskPerson,
+    ): Promise<Answer>;
     handle(sessionId: string, kind: string, id: string): string;
   };
   /** The tools a running session of a setup has (`fingerprint`), from Pi's `getAllTools`. */

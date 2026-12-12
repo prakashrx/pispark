@@ -115,8 +115,18 @@ export interface SessionStart {
   /** Its answer goes to this session's agent, as if the agent had started it; otherwise the code takes it (`wait`). */
   tellAgent?: boolean;
 }
-/** A conversation of the person's own, as New session starts one: listed with their sessions, it never answers back. */
-export type PersonStart = Omit<SessionStart, "keep" | "data" | "tellAgent">;
+/**
+ * A conversation of the person's own, as New session starts one: listed with their sessions, it
+ * never answers back. `agent`: an agent's id (Default when left out). `folder`: where New session
+ * would start when left out.
+ */
+export interface PersonStart {
+  brief: string;
+  title?: string;
+  agent?: string;
+  folder?: string;
+  model?: string;
+}
 export interface ProcessStart {
   command: string;
   title?: string;

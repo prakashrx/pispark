@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { definition, withSwitches, writeJson, type Places } from "./app.js";
 
@@ -32,18 +32,42 @@ function mirror(from: string, to: string): void {
   }
 }
 
+/** Whether two folders hold the same files, leaving out each side's `.git` and installed packages. */
+function same(a: string, b: string): boolean {
+  const names = (folder: string) =>
+    readdirSync(folder)
+      .filter((name) => !LEFT_ALONE.has(name))
+      .sort();
+  const here = names(a);
+  if (here.join("\0") !== names(b).join("\0")) return false;
+  return here.every((name) => {
+    const [one, other] = [statSync(join(a, name)), statSync(join(b, name))];
+    if (one.isDirectory() !== other.isDirectory()) return false;
+    if (one.isDirectory()) return same(join(a, name), join(b, name));
+    return one.size === other.size && readFileSync(join(a, name)).equals(readFileSync(join(b, name)));
+  });
+}
+
 /** The app's files as they are now, copied aside: called when a turn starts. */
 export function remember(at: Places): void {
   rmSync(next(at), { recursive: true, force: true });
   mirror(at.folder, next(at));
 }
 
-/** A turn is over: when it changed the app, what was copied before it becomes what Undo goes back to. */
-export function settle(at: Places, changed: boolean): void {
-  if (!existsSync(next(at))) return;
-  if (!changed) return void rmSync(next(at), { recursive: true, force: true });
+/**
+ * A turn is over: when it changed the app, what was copied before it becomes what Undo goes back to.
+ * Whether it did is read from the files themselves, not from watching them: a change written just
+ * before the turn ends may be heard only after it. Says whether it did.
+ */
+export function settle(at: Places): boolean {
+  if (!existsSync(next(at))) return false;
+  if (same(next(at), at.folder)) {
+    rmSync(next(at), { recursive: true, force: true });
+    return false;
+  }
   rmSync(before(at), { recursive: true, force: true });
   renameSync(next(at), before(at));
+  return true;
 }
 
 /** Whether there is a change to undo. */

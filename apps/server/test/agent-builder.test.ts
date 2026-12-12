@@ -71,8 +71,10 @@ test("Agent Builder ships with its skills and extension, and without shell or se
   assert.deepEqual(setup.extensionPaths.map((path) => path.split(/[\\/]/).at(-2)).sort(), ["agent-builder", "memory"]);
   const skills = await readdir(join(AGENT_BUILDER, "skills"));
   assert.deepEqual(setup.skillDirs.map((dir) => dir.split(/[\\/]/).at(-1)).sort(), skills.sort());
-  // No shell, and none of the verbs about what a session starts.
-  for (const tool of ["bash", "pispark_extension", ...VERBS.map(toolOf)]) assert.ok(setup.toolsOff.includes(tool), tool);
+  // No shell, and none of the verbs but handing the person a conversation of their own (asked first).
+  for (const tool of ["bash", "pispark_extension", ...VERBS.filter((verb) => verb !== "new_session").map(toolOf)])
+    assert.ok(setup.toolsOff.includes(tool), tool);
+  assert.ok(!setup.toolsOff.includes(toolOf("new_session")));
   for (const tool of ["read", "edit", "write", "grep", "find", "ls"]) assert.ok(setup.toolsOn.includes(tool), tool);
   for (const name of skills) {
     const { data } = frontmatter(await readFile(join(AGENT_BUILDER, "skills", name, "SKILL.md"), "utf8"));

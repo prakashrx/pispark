@@ -237,7 +237,7 @@ test("Home follows an agent that became an app elsewhere: the agent list is read
       return new Response(
         JSON.stringify(
           url === "/api/catalog"
-            ? { home: "/home", recentFolders: [] }
+            ? { home: "/home", recentFolders: [], folder: "/home" }
             : url === "/api/providers"
               ? { providers: [], defaultModel: null, networkBlocked: false }
               : url === "/api/sessions"
@@ -291,7 +291,7 @@ test("an app opens on its own session: the one in the list, or the one the serve
       }
       if (url === "/api/agents") return new Response(JSON.stringify({ agents: [] }));
       if (url === "/api/sessions") return new Response(JSON.stringify({ sessions: listed, truncated: false }));
-      if (url === "/api/catalog") return new Response(JSON.stringify({ home: "/home", recentFolders: [] }));
+      if (url === "/api/catalog") return new Response(JSON.stringify({ home: "/home", recentFolders: [], folder: "/home" }));
       if (url === "/api/providers") return new Response(JSON.stringify({ providers: [], defaultModel: null, networkBlocked: false }));
       return new Response(JSON.stringify({}));
     }),
@@ -330,7 +330,7 @@ test("an app that cannot be opened says why, and no session is on screen", async
       }
       if (url === "/api/sessions") return new Response(JSON.stringify({ sessions: [], truncated: false }));
       if (url === "/api/agents") return new Response(JSON.stringify({ agents: [] }));
-      if (url === "/api/catalog") return new Response(JSON.stringify({ home: "/home", recentFolders: [] }));
+      if (url === "/api/catalog") return new Response(JSON.stringify({ home: "/home", recentFolders: [], folder: "/home" }));
       if (url === "/api/providers") return new Response(JSON.stringify({ providers: [], defaultModel: null, networkBlocked: false }));
       return new Response(JSON.stringify({}));
     }),

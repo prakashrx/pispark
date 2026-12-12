@@ -117,7 +117,7 @@ test("a turn's change can be undone once; the person's switches, the data and th
   remember(at);
   await put("agents/list/code.ts", "2");
   await put("agents/list/new.ts", "2");
-  settle(at, true);
+  assert.equal(settle(at), true, "the change is read from the files");
   assert.equal(undoable(at), true);
   assert.equal(existsSync(join(home, "app-builder", "list", "before", ".git")), false, "the app's own history is not copied");
 
@@ -142,10 +142,11 @@ test("a turn that changes nothing leaves the last change undoable", async (t) =>
   const at = places(join(home, "agents", "list"))!;
   remember(at);
   await put("agents/list/code.ts", "2");
-  settle(at, true);
-  // A turn that only talks.
+  assert.equal(settle(at), true);
+  // A turn that only talks, or writes what was there already.
   remember(at);
-  settle(at, false);
+  await put("agents/list/code.ts", "2");
+  assert.equal(settle(at), false);
   assert.equal(existsSync(join(home, "app-builder", "list", "next")), false);
   undo(at);
   assert.equal(await read("agents/list/code.ts"), "1");

@@ -33,7 +33,7 @@ export class SessionClient {
   /** Secrets by name, read when something shows them. */
   readonly secrets = new SecretsClient();
   readonly agents = new AgentClient();
-  catalog = $state<Catalog>({ home: "", recentFolders: [], separator: "/" });
+  catalog = $state<Catalog>({ home: "", recentFolders: [], folder: "", separator: "/" });
   /** PiSpark's own settings; undefined until loaded. */
   settings = $state<HostSettings>();
   catalogLoading = $state(true);

@@ -106,6 +106,24 @@ function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
     },
   );
   tool(
+    "new_session",
+    "Start a conversation for the person",
+    "Start a conversation of the person's own: a new session listed with theirs, which runs brief as its first message at once and then carries on with them, not with you. It never answers here. PiSpark asks the person first, showing the agent, folder and first message. Use it to hand them a ready-made chat (an agent to try, a fix to talk through); for work whose result you need back, use pispark_start_session.",
+    {
+      brief: Type.String({ maxLength: 65536, description: "Its first message, written as the person's request and complete on its own." }),
+      title: Type.Optional(Type.String({ maxLength: 200, description: "A short title for it; named from the brief when left out." })),
+      agent: Type.Optional(Type.String({ maxLength: 64, description: "An agent id; the Default agent when left out." })),
+      folder: Type.Optional(
+        Type.String({
+          maxLength: 4096,
+          description:
+            "Where it works, absolute or relative to this session's folder. Left out, it starts where New session would (the person's newest folder); give one when the work belongs somewhere.",
+        }),
+      ),
+      model: Type.Optional(Type.String({ maxLength: 400, description: "As provider/id; its agent's own model when left out." })),
+    },
+  );
+  tool(
     "start_process",
     "Run in the background",
     "Run a command in the background on this host (a dev server, a build, a test suite). PiSpark owns it, so it keeps running while this session is idle. Returns at once with its id and first output. When it ends this session is told once, with its exit code and last output.",

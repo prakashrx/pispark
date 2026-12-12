@@ -377,6 +377,8 @@ export interface Catalog {
   home: string;
   /** The folders the person chose for new sessions, newest first. */
   recentFolders: string[];
+  /** Where a new session starts when nobody chooses: the newest of those, else `home`. */
+  folder: string;
   /** The host's path separator: `\` on Windows, `/` elsewhere. */
   separator: string;
 }

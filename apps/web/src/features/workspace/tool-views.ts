@@ -166,6 +166,26 @@ verb(
   sessionRow,
 );
 verb(
+  "new_session",
+  (call) => {
+    const title = arg(call, "title");
+    return {
+      doing: "Starting a conversation for you",
+      done:
+        call.status === "done" && !made(call)
+          ? "Started no conversation"
+          : title
+            ? `Started ${short(title)} for you`
+            : "Started a conversation for you",
+    };
+  },
+  (calls) => {
+    const started = calls.filter((call) => made(call)).length;
+    return started ? `started ${noun(started, "conversation")} for you` : "started no conversation";
+  },
+  sessionRow,
+);
+verb(
   "start_process",
   words("Starting", "Started", (call) => {
     const name = arg(call, "title") ?? arg(call, "command");

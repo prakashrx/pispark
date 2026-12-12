@@ -25,7 +25,7 @@ import type { ExtensionRequest } from "./extension-tool.js";
 import type { ForwardRequest } from "./forward-tool.js";
 import { CLOSES } from "../remote/remote-access.js";
 import { validResultData, validVerb } from "./verbs.js";
-import { sessionRef } from "./reach.js";
+import { sessionRef, type AskPerson } from "./reach.js";
 import { modelsOf } from "./model-kinds.js";
 import type { Session, SessionHost } from "./session.js";
 
@@ -87,7 +87,8 @@ export class SessionRequests {
   /** PiSpark's own tools: `extension` only where developing extensions is turned on. */
   tools(development: boolean): OwnTools {
     return {
-      say: (request, signal) => this.say(request, signal),
+      // The agent's asks that need the person's yes are put to them here; an extension's code is not asked.
+      say: (request, signal) => this.say(request, signal, this.asker()),
       forward: (request, signal) => this.forward(request, signal),
       ...(development ? { extension: (request: ExtensionRequest, signal?: AbortSignal) => this.extension(request, signal) } : {}),
     };
@@ -208,13 +209,12 @@ export class SessionRequests {
         startForPerson: async (start) =>
           id(
             await answered({
-              verb: "start_session",
+              verb: "new_session",
               brief: start.brief,
               ...(start.title !== undefined ? { title: start.title } : {}),
               ...(start.agent !== undefined ? { agent: start.agent } : {}),
               ...(start.folder !== undefined ? { folder: start.folder } : {}),
               ...(start.model !== undefined ? { model: start.model } : {}),
-              standalone: true,
             }),
           ),
         get: session,
@@ -346,12 +346,20 @@ export class SessionRequests {
     );
   }
 
+  /** Asks the person in this session; false when they say no or can't be asked. */
+  private asker(): AskPerson {
+    return async (title, text) => {
+      const ui = this.state.ui();
+      return !!ui && !!(await ui.context.confirm(title, text));
+    };
+  }
+
   /**
    * One of the verbs, from a built-in tool or an extension in this session. The session answers
    * for itself (`self`, at once) and asks the person before a schedule is added; the rest is about
-   * what it started.
+   * what it started, or (`new_session`) a conversation for the person, which `ask` puts to them first.
    */
-  private say(request: Verb, signal?: AbortSignal): Promise<Answer> {
+  private say(request: Verb, signal?: AbortSignal, ask?: AskPerson): Promise<Answer> {
     if (!validVerb(request))
       return Promise.resolve({
         ok: false,
@@ -365,7 +373,7 @@ export class SessionRequests {
         : request.verb === "find" || ((request.verb === "look" || request.verb === "send") && request.id && sessionRef(request.id))
           ? this.reach(request)
           : started
-            ? started.say(this.session.id, request, signal)
+            ? started.say(this.session.id, request, signal, ask)
             : Promise.resolve(UNAVAILABLE)
     ).catch((error: unknown) => ({ ok: false, text: `That did not work (${runtimeError(error, "execution").code}).` }));
   }
@@ -377,10 +385,7 @@ export class SessionRequests {
   private reach(request: Extract<Verb, { verb: "find" | "look" | "send" }>): Promise<Answer> {
     const { reach } = this.host;
     if (!reach) return Promise.resolve(UNAVAILABLE);
-    const ask = async (title: string, text: string) => {
-      const ui = this.state.ui();
-      return !!ui && !!(await ui.context.confirm(title, text));
-    };
+    const ask = this.asker();
     const owner = this.session.id;
     if (request.verb === "find") return reach.find(owner, request, ask);
     const target = sessionRef(request.id!)!;
