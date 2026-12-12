@@ -9,6 +9,9 @@ import { testHome, writeAgent } from "./fixtures/home.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { say } from "./fixtures/verbs.js";
 
+/** A folder as sessions record it: its long, canonical name (Windows temp folders have a short one too). */
+const canonical = (folder: string) => realpathSync.native(folder);
+
 async function fixture() {
   const h = await testHome("pispark-person-sessions-");
   h.provider.automatic = true;
@@ -51,8 +54,8 @@ test("a new session nobody places starts where New session would: the newest fol
   const f = await fixture();
   try {
     assert.equal(f.runtime.defaultFolder(), homedir());
-    const work = realpathSync(await f.folder("work"));
-    const other = realpathSync(await f.folder("other"));
+    const work = canonical(await f.folder("work"));
+    const other = canonical(await f.folder("other"));
     await f.runtime.create({ folder: work });
     await f.runtime.create({ folder: other });
     assert.equal(f.runtime.defaultFolder(), other);
@@ -67,8 +70,8 @@ test("a new session nobody places starts where New session would: the newest fol
 test("an agent starts a conversation for the person only with their yes; it starts where New session would, and isn't taken for their choice", async () => {
   const f = await fixture();
   try {
-    const work = realpathSync(await f.folder("work"));
-    const other = realpathSync(await f.folder("other"));
+    const work = canonical(await f.folder("work"));
+    const other = canonical(await f.folder("other"));
     const starter = await f.runtime.create({ folder: work });
     await f.runtime.create({ folder: other });
     const sessions = () => f.runtime.list().length;
@@ -78,7 +81,7 @@ test("an agent starts a conversation for the person only with their yes; it star
     const no = await f.call(starter.id, say("new_session", { brief: "Let's talk the fix through", title: "The fix" }), [false]);
     assert.equal(no.said, "The person declined; no conversation was started.");
     assert.equal(no.asked[0]!.title, 'Start a conversation for you: "The fix"?');
-    assert.match(no.asked[0]!.message, new RegExp(`^Default, in ${other}\\. It starts at once with:\\n\\nLet's talk the fix through$`));
+    assert.equal(no.asked[0]!.message, `Default, in ${other}. It starts at once with:\n\nLet's talk the fix through`);
     assert.equal(sessions(), before);
 
     // Yes: the person's own, in their newest folder, with no parent; it ran its first message and says nothing back.
@@ -95,7 +98,7 @@ test("an agent starts a conversation for the person only with their yes; it star
     assert.match((await f.call(starter.id, say("look"))).said, /has not started anything/);
 
     // A folder the agent names is relative to where it works, and is not remembered as the person's choice.
-    const sub = realpathSync(await f.folder("work/sub"));
+    const sub = canonical(await f.folder("work/sub"));
     await f.call(starter.id, say("new_session", { brief: "Over here", title: "Here", folder: "sub" }), [true]);
     assert.equal(f.runtime.list().find((each) => each.title === "Here")!.folder, sub);
     assert.deepEqual(f.runtime.recentFolders(), [other, work]);
@@ -107,11 +110,11 @@ test("an agent starts a conversation for the person only with their yes; it star
 test("a conversation for the person with a project agent works in the agent's own folder", async () => {
   const f = await fixture();
   try {
-    const project = realpathSync(await f.folder("project"));
+    const project = canonical(await f.folder("project"));
     await writeAgent(f.home, "builder", { name: "Builder", folder: project });
-    const starter = await f.runtime.create({ folder: realpathSync(await f.folder("work")) });
+    const starter = await f.runtime.create({ folder: canonical(await f.folder("work")) });
     const { asked } = await f.call(starter.id, say("new_session", { brief: "Build it", title: "Build", agent: "builder" }), [true]);
-    assert.match(asked[0]!.message, new RegExp(`^Builder, in ${project}\\.`));
+    assert.ok(asked[0]!.message.startsWith(`Builder, in ${project}.`), asked[0]!.message);
     assert.equal(f.runtime.list().find((each) => each.title === "Build")!.folder, project);
     // Given another folder, it is refused before the person is asked.
     const refused = await f.call(starter.id, say("new_session", { brief: "Elsewhere", agent: "builder", folder: join(project, "..") }));
