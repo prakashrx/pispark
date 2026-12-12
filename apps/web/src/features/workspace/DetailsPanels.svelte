@@ -220,8 +220,9 @@
                   {#if fileKind(file.name) === "image"}<img src={fileUrl(session.id, file.name)} alt="" loading="lazy" />
                   {:else}<span class="ext" aria-hidden="true">{file.name.split(".").pop()?.slice(0, 5) || "file"}</span>{/if}
                 </span>
-                <span class="tile-name">{file.name}</span>
-                {#if file.by}<span class="sub">{file.by === "you" ? "uploaded" : "made"}</span>{/if}
+                <span class="tile-name">{file.name.split("/").at(-1)}</span>
+                {#if file.name.includes("/")}<span class="sub">in {file.name.split("/").slice(0, -1).join("/")}</span>
+                {:else if file.by}<span class="sub">{file.by === "you" ? "uploaded" : "made"}</span>{/if}
               </button>
             </li>{/each}
         </ul>

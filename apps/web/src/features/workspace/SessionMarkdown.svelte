@@ -2,14 +2,16 @@
   import { getAllContexts, mount, unmount, untrack } from "svelte";
   import { Markdown, type FenceRenderer, type MarkdownOptions } from "../../lib/markdown";
   import { attention } from "../../shell/attention.svelte";
-  import { sessionImageUrl } from "../files/file-kinds";
+  import { sessionFile } from "../files/file-kinds";
+  import { details } from "./details.svelte";
   import ContributionPoint from "./ContributionPoint.svelte";
   import { contributionsFor } from "./extension-views";
   import { useSession } from "./session-client.svelte";
 
   /**
-   * Markdown in a session: its own files show as images, and a fenced block whose language an
-   * extension of the session draws (`markdown.fence:<language>`) is drawn by that extension.
+   * Markdown in a session: its own files show in place (a picture, a player) and open in its Details,
+   * and a fenced block whose language an extension of the session draws (`markdown.fence:<language>`)
+   * is drawn by that extension.
    */
   let { text, streaming = false, flavor }: { text: string; streaming?: boolean; flavor?: MarkdownOptions["flavor"] } = $props();
   const session = useSession();
@@ -28,7 +30,8 @@
   const options: MarkdownOptions = {
     flavor: untrack(() => flavor),
     fences,
-    images: session ? (href) => sessionImageUrl(session.id, href) : undefined,
+    files: session ? (href) => sessionFile(session.id, href) : undefined,
+    openFile: session ? (path) => details.show(session.id, "file", path) : undefined,
     onCopy: (copied) => attention.say(copied ? "Code copied" : "Couldn’t copy the code"),
   };
 </script>

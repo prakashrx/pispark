@@ -5,6 +5,7 @@
   import { useSession, useSessions } from "./session-client.svelte";
   import { go } from "../../routes";
   import { namedFiles } from "./attachments.svelte";
+  import { details } from "./details.svelte";
   import SessionMarkdown from "./SessionMarkdown.svelte";
   /**
    * Your message, or (`woken`) one something else sent, labelled as such. One another session sent
@@ -20,6 +21,12 @@
   }: { text: string; woken?: string; from?: Turn["from"]; together?: Turn["together"]; item?: Item } = $props();
   const client = useSessions();
   const session = useSession();
+  // A file the message named opens in Details, as Artifacts open it; a modified click still opens a tab.
+  function openFile(event: MouseEvent, path: string) {
+    if (!session || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    details.show(session.id, "file", path);
+  }
   const sender = (from: From) => (from.kind === "session" ? client.sessions.find((each) => each.id === from.id) : undefined);
   const known = (from: From) => !!sender(from);
   // An app's own session goes by the app's name, and is opened as the app.
@@ -101,9 +108,22 @@
         {#each namedFiles(text, session?.id) as piece}{#if typeof piece === "string"}<SessionMarkdown
               text={piece}
               flavor="typed"
-            />{:else if piece.image && piece.url}<a class="named-image" href={piece.url} target="_blank" rel="noopener" title={piece.name}>
-              <img src={piece.url} alt={piece.name} loading="lazy" />
-            </a>{:else if piece.url}<a class="named-file" href={piece.url} target="_blank" rel="noopener" title={piece.name}>
+            />{:else if piece.file?.kind === "image"}<a
+              class="named-image"
+              href={piece.file.url}
+              target="_blank"
+              rel="noopener"
+              title={piece.name}
+            >
+              <img src={piece.file.url} alt={piece.name} loading="lazy" />
+            </a>{:else if piece.file}{@const path = piece.file.path}<a
+              class="named-file"
+              href={piece.file.url}
+              target="_blank"
+              rel="noopener"
+              title={piece.name}
+              onclick={(event) => openFile(event, path)}
+            >
               <Icon name="file" class="h-3.5 w-3.5" /><span>{piece.name}</span>
             </a>{:else}<span class="named-file" title={piece.name}>
               <Icon name="file" class="h-3.5 w-3.5" /><span>{piece.name}</span>

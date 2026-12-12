@@ -9,6 +9,7 @@ import {
   statSync,
   writeFileSync,
   readdirSync,
+  type Stats,
 } from "node:fs";
 import { basename, dirname, extname, join, relative, isAbsolute, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
@@ -132,15 +133,64 @@ function freeName(folder: string, name: string): string {
   throw new RuntimeError("busy");
 }
 
-/** The path of a stored attachment, or undefined when there is none by that name. */
+/** The deepest a file may sit in the files folder: `a/b/c/…/name`. */
+const FOLDER_DEPTH = 8;
+
+/**
+ * A file's place in the files folder: a plain name (`notes.txt`), or one in folders the agent made
+ * there (`takes/voice-1.mp3`), with each part a plain name and nothing that could reach elsewhere.
+ */
+export function validFilePath(path: unknown): path is string {
+  if (typeof path !== "string" || path.length > 1024) return false;
+  const parts = path.split("/");
+  return parts.length <= FOLDER_DEPTH && parts.every(validAttachmentName);
+}
+
+/** The path of a file in the session's files folder, or undefined when there is none there. */
 export function attachmentPath(sessionFolder: string, name: string): string | undefined {
-  if (!validAttachmentName(name)) return undefined;
+  if (!validFilePath(name)) return undefined;
   const path = join(filesFolder(sessionFolder), name);
   try {
     return statSync(path).isFile() ? path : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The most entries a listing reads, so a folder that grew huge can't stall it. */
+const LISTED_ENTRIES = 5000;
+
+/**
+ * Every file in the files folder, in its folders too, as its path there (`takes/voice-1.mp3`) and its
+ * stats. Hidden entries (`.name`, a partial upload) and anything deeper than `FOLDER_DEPTH` are left out.
+ */
+export function filesIn(sessionFolder: string): { path: string; stats: Stats }[] {
+  const root = filesFolder(sessionFolder);
+  const found: { path: string; stats: Stats }[] = [];
+  let read = 0;
+  const walk = (folder: string, depth: number) => {
+    let names: string[];
+    try {
+      names = readdirSync(join(root, folder));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (++read > LISTED_ENTRIES) return;
+      const path = folder ? `${folder}/${name}` : name;
+      if (!validAttachmentName(name)) continue;
+      let stats: Stats;
+      try {
+        stats = statSync(join(root, path));
+      } catch {
+        continue;
+      }
+      if (stats.isFile()) found.push({ path, stats });
+      else if (stats.isDirectory() && depth < FOLDER_DEPTH) walk(path, depth + 1);
+    }
+  };
+  walk("", 1);
+  return found;
 }
 
 const tag = (path: string) => `<file name="${path}"></file>`;

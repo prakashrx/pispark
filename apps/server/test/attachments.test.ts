@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { SessionHttp } from "../src/http/session-http.js";
 import { createAppServer } from "../src/http/server.js";
-import { attachedImages, namingFiles, placeAttachments, validAttachmentName } from "../src/core/runtime/attachments.js";
+import { attachedImages, namingFiles, placeAttachments, validAttachmentName, validFilePath } from "../src/core/runtime/attachments.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { testHome } from "./fixtures/home.js";
 import type { ItemsPage, Receipt } from "../src/contract/protocol.js";
@@ -75,6 +75,12 @@ test("attachment names: one plain file name, nothing that could reach elsewhere"
     assert.ok(validAttachmentName(good), good);
   for (const bad of ["", ".env", "../x", "a/b", "a\\b", "c:x", "con.txt", "NUL", "x.", "x ", "a\u0000b", "x".repeat(201)])
     assert.ok(!validAttachmentName(bad), JSON.stringify(bad));
+});
+
+test("file paths: plain names in folders, nothing that could reach elsewhere", () => {
+  for (const good of ["notes.txt", "takes/voice 1.mp3", "a/b/c/d/e/f/g/h.txt"]) assert.ok(validFilePath(good), good);
+  for (const bad of ["", "/abs.txt", "a//b.txt", "a/../b.txt", "./a.txt", "a/.git/x", "a\\b.txt", "a/b/c/d/e/f/g/h/i.txt", "a/"])
+    assert.ok(!validFilePath(bad), JSON.stringify(bad));
 });
 
 test("uploads land in the session's files folder under a free name; refusals; served as inert data", async (t) => {
@@ -191,6 +197,35 @@ test("a session's files list what the person attached and what the agent made th
   const report = await fetch(`${f.base}/api/sessions/${f.id}/attachments/report.md`);
   assert.equal(await report.text(), "# Report");
   assert.equal((await fetch(`${f.base}/api/sessions/${randomUUID()}/attachments`)).status, 404);
+});
+
+test("files the agent keeps in folders are listed and served by their path there", async (t) => {
+  const f = await fixture(t);
+  const folder = join(f.sessions, f.id, "files");
+  mkdirSync(join(folder, "takes", "old"), { recursive: true });
+  mkdirSync(join(folder, ".cache"));
+  writeFileSync(join(folder, "takes", "voice 1.mp3"), "mp3");
+  writeFileSync(join(folder, "takes", "old", "first.wav"), "wav!");
+  writeFileSync(join(folder, ".cache", "x.bin"), "x");
+  const listed = (await (await fetch(`${f.base}/api/sessions/${f.id}/attachments`)).json()) as { files: { name: string; size: number }[] };
+  assert.deepEqual(
+    listed.files.map(({ name, size }) => ({ name, size })).sort((a, b) => a.name.localeCompare(b.name)),
+    [
+      { name: "takes/old/first.wav", size: 4 },
+      { name: "takes/voice 1.mp3", size: 3 },
+    ],
+  );
+  const served = await fetch(`${f.base}/api/sessions/${f.id}/attachments/takes/${encodeURIComponent("voice 1.mp3")}`);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "audio/mpeg");
+  assert.equal(await served.text(), "mp3");
+  for (const refused of ["takes", ".cache/x.bin", "takes/%2E%2E/%2E%2E/session.json", "takes//voice.mp3"])
+    assert.ok([400, 404].includes((await fetch(`${f.base}/api/sessions/${f.id}/attachments/${refused}`)).status), refused);
+  // A fork keeps them where they were.
+  f.provider.automatic = true;
+  await f.settle((await f.post({ type: "start", sessionId: f.id, text: "hi" })).receipt);
+  const fork = (await f.settle((await f.post({ type: "fork", sessionId: f.id })).receipt)).sessionId!;
+  assert.equal(await (await fetch(`${f.base}/api/sessions/${fork}/attachments/takes/old/first.wav`)).text(), "wav!");
 });
 
 test("an uploaded image enters Artifacts only when recorded in a user message", async (t) => {

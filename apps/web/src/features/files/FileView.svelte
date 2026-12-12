@@ -4,15 +4,16 @@
    * shown and opens in the image viewer, a PDF in the browser's own viewer, Markdown rendered, code
    * coloured as in a reply, other text as it is, audio and video in the browser's own player; anything
    * else can be downloaded. Read-only: the file as it is now. It knows only the file's name and
-   * address, so any list of files can open one.
+   * address, so any list of files can open one; a Markdown file shows and opens the files it names
+   * through what its host gives it.
    */
   import Icon from "../../lib/ui/Icon.svelte";
-  import { Markdown, codeBlock, type ImageSource } from "../../lib/markdown";
+  import { Markdown, codeBlock, type FileSource } from "../../lib/markdown";
   import ImageViewer from "./ImageViewer.svelte";
-  import { besideFile, codeLanguage, fileKind } from "./file-kinds";
+  import { codeLanguage, fileKind } from "./file-kinds";
 
-  /** `images`: where else a Markdown file's images may be read from; ones named beside the file always load. */
-  let { name, url, images }: { name: string; url: string; images?: ImageSource } = $props();
+  /** `files` and `openFile`: the files a Markdown file names, and where one opens. */
+  let { name, url, files, openFile }: { name: string; url: string; files?: FileSource; openFile?: (path: string) => void } = $props();
   const kind = $derived(fileKind(name));
   const language = $derived(codeLanguage(name));
   let picture = $state<HTMLImageElement>();
@@ -42,7 +43,9 @@
 <div class="file">
   <div class="bar">
     <span class="name">{name}</span>
-    <a class="download" href={url} download={name} title="Download"><Icon name="file" class="h-4 w-4" /><span>Download</span></a>
+    <a class="download" href={url} download={name.split("/").at(-1)} title="Download">
+      <Icon name="file" class="h-4 w-4" /><span>Download</span>
+    </a>
   </div>
   {#if kind === "image"}<button type="button" class="open" aria-label={`View ${name}`} onclick={() => (viewing = true)}>
       <img src={url} alt={name} class="picture" bind:this={picture} />
@@ -53,10 +56,7 @@
   {:else if kind === "markdown" || kind === "text"}
     {#if error}<p role="alert" class="note danger">{error}</p>
     {:else if text === undefined}<p class="note">Reading…</p>
-    {:else if kind === "markdown"}{#key name}<Markdown
-          {text}
-          options={{ images: (href) => images?.(href) ?? besideFile(url, href) }}
-        />{/key}
+    {:else if kind === "markdown"}{#key name}<Markdown {text} options={{ files, openFile }} />{/key}
     {:else if language}{#key name}<Markdown text={codeBlock(text, language)} />{/key}
     {:else}<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <pre class="text" tabindex="0" aria-label={`Contents of ${name}`}>{text}</pre>{/if}

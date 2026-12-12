@@ -1,5 +1,7 @@
 import { formatBytes } from "../../lib/bytes";
 import type { RichPiece, RichToken } from "../../lib/ui/RichInput.svelte";
+import type { HostFile } from "../../lib/markdown";
+import { sessionFile } from "../files/file-kinds";
 
 /** The most one attachment may weigh, and how many one message may carry (the server's limits). */
 export const ATTACHMENT_MAX_BYTES = 100 * 1024 * 1024;
@@ -192,34 +194,23 @@ export class Attachments {
   }
 }
 
-/** A file a sent message names: shown as a chip, or a thumbnail for an image; `url` when it is this session's. */
+/** A file a sent message names: shown as a chip, or a thumbnail for an image; `file` when it is this session's. */
 export interface NamedFile {
   name: string;
-  image: boolean;
-  url?: string;
+  file?: HostFile;
 }
 /**
  * A sent message's text with its `<file>` tags as files, in place. A tag pointing into this session's own
- * `files/` folder links to the attachment; any other tag shows only its file name.
+ * `files/` folder is that file; any other tag shows only its file name.
  */
 export function namedFiles(text: string, sessionId: string | undefined): (string | NamedFile)[] {
   const out: (string | NamedFile)[] = [];
   let at = 0;
   for (const match of text.matchAll(TAG)) {
     const path = match[1]!;
-    const parts = path.split(/[\\/]/);
-    const name = parts[parts.length - 1] || path;
-    const own =
-      sessionId !== undefined &&
-      parts.length >= 4 &&
-      parts[parts.length - 2] === "files" &&
-      parts[parts.length - 3] === sessionId &&
-      parts[parts.length - 4] === "sessions";
-    out.push(text.slice(at, match.index), {
-      name,
-      image: /\.(png|jpe?g|gif|webp)$/i.test(name),
-      ...(own ? { url: `/api/sessions/${sessionId}/attachments/${encodeURIComponent(name)}` } : {}),
-    });
+    const name = path.split(/[\\/]/).at(-1) || path;
+    const file = sessionId !== undefined && /^(?:[A-Za-z]:)?[\\/]/.test(path) ? sessionFile(sessionId, path) : undefined;
+    out.push(text.slice(at, match.index), { name, ...(file ? { file } : {}) });
     at = match.index! + match[0].length;
   }
   out.push(text.slice(at));

@@ -231,7 +231,7 @@ Extensions get Pi's `rpc` mode with a real UI context; see [extensions](extensio
 **What every session is told.** Whatever its agent, the built-in extension adds a short paragraph to the system prompt (`pisparkContext` in `core/extensions/pispark.ts`):
 
 - it runs in PiSpark, a web workspace that the person often reads on a phone;
-- files made for the person go in the session's `files/` folder, with the path given, and project changes stay in the project;
+- files made for the person go in the session's `files/` folder (folders inside are fine), with the path given and how to name one in a reply (`files/<path>`), and project changes stay in the project;
 - the data folder's path;
 - which built-in skills say more.
 

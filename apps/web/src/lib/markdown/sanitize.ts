@@ -1,7 +1,16 @@
 import DOMPurify, { type Config } from "dompurify";
 
-/** Where an image in the text comes from: a known address for a path the host serves, or nothing. */
-export type ImageSource = (href: string) => string | undefined;
+/**
+ * A file the host serves for a path the text names: its address, its path as the host knows it, and
+ * how it shows where the text embeds it (`![…](path)`): a picture, a player, or a link to it.
+ */
+export interface HostFile {
+  url: string;
+  path: string;
+  kind: "image" | "audio" | "video" | "other";
+}
+/** The file the host serves for a path the text names, or nothing. */
+export type FileSource = (href: string) => HostFile | undefined;
 
 /**
  * What Markdown may produce: GitHub Markdown's elements, with nothing active. No scripts, styles,
@@ -85,12 +94,52 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 });
 
 const WEB_IMAGE = /^(?:https?:\/\/|data:image\/(?:png|jpe?g|gif|webp|avif);)/i;
+/** Links that lead somewhere as they are: the web, mail, and the app's own pages (`/#/s/…`). */
+const OUTWARD = /^(?:https?:|mailto:|tel:|\/#\/)/i;
 
-/** Images show from the web, as data, or from the host; each is a link to itself (`md-image`), which a host may open in its own viewer. */
-function placeImages(fragment: DocumentFragment, source?: ImageSource): void {
+/** A link that opens outside the app, in a new tab. */
+function outward(link: HTMLAnchorElement, href: string): void {
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+}
+
+/**
+ * A link to one of the host's files (`md-file`) goes to its address, and the host may open it in its
+ * own view (`data-path`); a link to anywhere else that isn't the web or the app leads nowhere, so it
+ * is only its text.
+ */
+function placeLinks(fragment: DocumentFragment, source?: FileSource): void {
+  for (const link of fragment.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    const href = link.getAttribute("href")!;
+    if (href.startsWith("#") || OUTWARD.test(href)) continue;
+    const file = source?.(href);
+    if (file) fileLink(link, file);
+    else link.replaceWith(...link.childNodes);
+  }
+}
+
+function fileLink(link: HTMLAnchorElement, file: HostFile): void {
+  outward(link, file.url);
+  link.className = "md-file";
+  link.dataset.path = file.path;
+}
+
+/**
+ * What the text embeds (`![…](…)`) shows in place: a picture from the web, as data or from the host,
+ * as a link to itself (`md-image`) that a host may open in its own viewer; one of the host's sound or
+ * video files as a player, named by its text; any other host file as a link to it. Anything else is
+ * only its text.
+ */
+function placeEmbeds(fragment: DocumentFragment, source?: FileSource): void {
   for (const img of fragment.querySelectorAll("img")) {
     const given = img.getAttribute("src") ?? "";
-    const src = source?.(given) ?? (WEB_IMAGE.test(given) ? given : undefined);
+    const file = source?.(given);
+    const src = file?.kind === "image" ? file.url : !file && WEB_IMAGE.test(given) ? given : undefined;
+    if (file && file.kind !== "image") {
+      img.replaceWith(file.kind === "other" ? named(file, img.alt) : player(file, img.alt));
+      continue;
+    }
     if (!src) {
       img.replaceWith(img.alt ?? "");
       continue;
@@ -99,13 +148,35 @@ function placeImages(fragment: DocumentFragment, source?: ImageSource): void {
     img.loading = "lazy";
     if (img.closest("a")) continue;
     const link = document.createElement("a");
+    outward(link, src);
     link.className = "md-image";
-    link.href = src;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
     img.replaceWith(link);
     link.append(img);
   }
+}
+
+const nameOf = (file: HostFile) => file.path.split("/").at(-1)!;
+
+function named(file: HostFile, text: string): HTMLAnchorElement {
+  const link = document.createElement("a");
+  fileLink(link, file);
+  link.textContent = text || nameOf(file);
+  return link;
+}
+
+/** A player for a sound or a video, under its name; the name opens the file. */
+function player(file: HostFile, text: string): HTMLElement {
+  const media = document.createElement(file.kind === "video" ? "video" : "audio");
+  media.src = file.url;
+  media.controls = true;
+  media.preload = "metadata";
+  media.setAttribute("aria-label", text || nameOf(file));
+  const shown = document.createElement("span");
+  shown.className = `md-media md-${file.kind}`;
+  const name = named(file, text);
+  name.classList.add("md-media-name");
+  shown.append(name, media);
+  return shown;
 }
 
 /** Footnote ids are made unique to one text, so two texts on a page don't link into each other. */
@@ -116,9 +187,10 @@ function scopeIds(fragment: DocumentFragment, scope: string): void {
 }
 
 /** Rendered Markdown as safe DOM. */
-export function sanitize(html: string, options: { images?: ImageSource; scope: string }): DocumentFragment {
+export function sanitize(html: string, options: { files?: FileSource; scope: string }): DocumentFragment {
   const fragment = DOMPurify.sanitize(html, OPTIONS);
-  placeImages(fragment, options.images);
+  placeLinks(fragment, options.files);
+  placeEmbeds(fragment, options.files);
   scopeIds(fragment, options.scope);
   return fragment;
 }

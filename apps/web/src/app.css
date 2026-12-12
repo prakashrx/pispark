@@ -359,6 +359,38 @@ button[aria-disabled="true"] {
   object-fit: contain;
   border-radius: var(--radius-md);
 }
+/* A sound or a video in the text: its name, which opens the file, over the browser's own player. */
+.prose .md-media {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 28rem;
+  margin: 0.75em 0;
+}
+.prose .md-video {
+  max-width: 40rem;
+}
+.prose a.md-media-name {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prose a.md-media-name:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+.prose .md-media audio {
+  width: 100%;
+}
+.prose .md-media video {
+  width: 100%;
+  max-height: 28rem;
+  border-radius: var(--radius-md);
+  background: black;
+}
 .prose li:has(> input[type="checkbox"]) {
   list-style: none;
   margin-left: -1.25em;
@@ -541,6 +573,14 @@ button[aria-disabled="true"] {
   .markdown p:has(> a.md-image + a.md-image) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+/* A picture in a list sits at the top of its line, so its bullet stays beside it. */
+.markdown li > a.md-image {
+  display: inline-block;
+  vertical-align: top;
+}
+.markdown li > a.md-image > img {
+  margin: 0;
 }
 .markdown a.md-image,
 a.artifact,
