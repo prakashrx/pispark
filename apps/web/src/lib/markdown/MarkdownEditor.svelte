@@ -81,7 +81,7 @@
     let cleanup: (() => void) | undefined;
     const draw = (next: string) => {
       cleanup?.();
-      patch(node, sanitize(next, { images: options.images, scope: `${id}-` }));
+      patch(node, sanitize(next, { files: options.files, scope: `${id}-` }));
       cleanup = enhance(node, options);
     };
     draw(html);

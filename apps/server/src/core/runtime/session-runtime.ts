@@ -9,9 +9,9 @@ import { THINKING_LEVELS, type ThinkingLevel } from "../../contract/agent-protoc
 import { sessionTitle } from "../../contract/session-title.js";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
-import { constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { copyFile, readdir, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Provider } from "@earendil-works/pi-ai";
 import type { AppData, CompactKeep, HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
@@ -47,7 +47,7 @@ import {
   saveAttachment,
   sentAttachmentNames,
   uploadedNames,
-  validAttachmentName,
+  filesIn,
 } from "./attachments.js";
 import { Schedules } from "./schedules.js";
 import { ToolDiscovery } from "./tool-discovery.js";
@@ -1384,6 +1384,7 @@ export class SessionRuntime {
       for (const file of files) {
         const from = this.attachment(sourceId, file.name);
         const to = join(filesFolder(destination), file.name);
+        mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
         await copyFile(from, to, constants.COPYFILE_FICLONE);
         if (file.by === "you") {
           movedUploads.set(from, to);
@@ -1774,13 +1775,11 @@ export class SessionRuntime {
     if (metadata.archived) throw new RuntimeError("busy");
     return saveAttachment(this.storage.directory(id), name, body);
   }
-  /** The path of an attachment of this session, to be served as inert data. */
-  /** The session's files folder: what the person attached and what the agent made there, newest first. */
+  /** The session's files folder, in its folders too: what the person attached and what the agent made there, newest first. */
   files(id: string): SessionFile[] {
     validateId(id);
     const metadata = this.storage.read(id);
     const directory = this.storage.directory(id);
-    const folder = filesFolder(directory);
     const uploads = uploadedNames(directory);
     let sent: Set<string> | undefined;
     if (uploads.size || !metadata.tracksUploads) {
@@ -1796,33 +1795,18 @@ export class SessionRuntime {
         }
       }
     }
-    let names: string[];
-    try {
-      names = readdirSync(folder);
-    } catch {
-      return [];
-    }
-    return names
-      .filter((name) => validAttachmentName(name) && (!uploads.has(name) || sent?.has(name)))
-      .flatMap((name) => {
-        try {
-          const stats = statSync(join(folder, name));
-          if (!stats.isFile()) return [];
-          return [
-            {
-              name,
-              size: stats.size,
-              modified: stats.mtime.toISOString(),
-              by: sent?.has(name) ? ("you" as const) : metadata.tracksUploads ? ("agent" as const) : undefined,
-            },
-          ];
-        } catch {
-          return [];
-        }
-      })
+    return filesIn(directory)
+      .filter(({ path }) => !uploads.has(path) || sent?.has(path))
+      .map(({ path, stats }) => ({
+        name: path,
+        size: stats.size,
+        modified: stats.mtime.toISOString(),
+        by: sent?.has(path) ? ("you" as const) : metadata.tracksUploads ? ("agent" as const) : undefined,
+      }))
       .sort((a, b) => b.modified.localeCompare(a.modified))
       .slice(0, 200);
   }
+  /** The path of a file of this session (`name`, or `folder/…/name`), to be served as inert data. */
   attachment(id: string, name: string): string {
     validateId(id);
     this.storage.read(id);

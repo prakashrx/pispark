@@ -49,9 +49,15 @@ export class SessionFiles {
     return { ...stored, type: typeOf(stored.name) };
   }
 
-  /** An attachment, served as inert data: nothing in it may run or load, whatever it contains. */
+  /**
+   * A file of the session's files folder, by its path there with each part URI-encoded
+   * (`takes/voice%201.mp3`), served as inert data: nothing in it may run or load, whatever it contains.
+   */
   async attachment(id: string, encoded: string, response: ServerResponse) {
-    const found = await this.found(() => this.runtime.attachment(id, decodeURIComponent(encoded)), ["not-found", "invalid-input"]);
+    const found = await this.found(
+      () => this.runtime.attachment(id, encoded.split("/").map(decodeURIComponent).join("/")),
+      ["not-found", "invalid-input"],
+    );
     if (!found) return sendJson(response, 404, { error: "not-found" });
     await streamFile(response, found.file, found.size, {
       "Content-Type": typeOf(found.file),

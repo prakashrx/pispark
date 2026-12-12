@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { formatBytes as fileSize } from "../../lib/bytes";
-import { besideFile, codeLanguage, fileKind } from "./file-kinds";
+import { codeLanguage, fileKind, sessionFile } from "./file-kinds";
 
 test("a file is shown by what its name says it is", () => {
   expect(fileKind("photo.PNG")).toBe("image");
@@ -19,12 +19,35 @@ test("a file is shown by what its name says it is", () => {
   expect(fileSize(3_500_000)).toBe("3.3 MB");
 });
 
-test("a Markdown file's image named beside it is read from beside it, and nothing else is", () => {
-  const file = "/api/sessions/s1/attachments/note.md";
-  expect(besideFile(file, "pic.png")).toBe("/api/sessions/s1/attachments/pic.png");
-  expect(besideFile(file, "./my%20pic.png")).toBe("/api/sessions/s1/attachments/my%20pic.png");
-  expect(besideFile(file, "../other/pic.png")).toBeUndefined();
-  expect(besideFile(file, "/etc/pic.png")).toBeUndefined();
-  expect(besideFile(file, "https://example.com/pic.png")).toBeUndefined();
-  expect(besideFile(file, "notes.txt")).toBeUndefined();
+test("a session's file is found however a text names it, and nothing outside its files folder is", () => {
+  const found = (href: string, beside?: string) => sessionFile("s1", href, beside);
+  expect(found("files/takes/voice 1.mp3")).toEqual({
+    path: "takes/voice 1.mp3",
+    url: "/api/sessions/s1/attachments/takes/voice%201.mp3",
+    kind: "audio",
+  });
+  expect(found("./files/shot.png")?.kind).toBe("image");
+  expect(found("files/clip.webm")?.kind).toBe("video");
+  expect(found("files/report.pdf")?.kind).toBe("other");
+  expect(found("/home/me/.pispark/sessions/s1/files/a%20b.txt")?.path).toBe("a b.txt");
+  expect(found("C:\\Users\\me\\.pispark\\sessions\\s1\\files\\x.png")?.path).toBe("x.png");
+  expect(found("/api/sessions/s1/attachments/takes/one.wav")?.path).toBe("takes/one.wav");
+  expect(found("50% off.txt", "")?.path).toBe("50% off.txt");
+  // Beside a file in a folder: relative to that folder, never above the files folder.
+  expect(found("pic.png", "takes")?.path).toBe("takes/pic.png");
+  expect(found("../pic.png", "takes")?.path).toBe("pic.png");
+  expect(found("../../pic.png", "takes")).toBeUndefined();
+  for (const nowhere of [
+    "pic.png",
+    "docs/notes.md",
+    "files/.env",
+    "files/../session.json",
+    "/home/me/.pispark/sessions/s2/files/x.png",
+    "/etc/passwd",
+    "https://example.com/files/x.png",
+    "//example.com/x.png",
+    "#files/x",
+    "files/a/b/c/d/e/f/g/h/i.txt",
+  ])
+    expect(found(nowhere), nowhere).toBeUndefined();
 });

@@ -327,7 +327,7 @@ export class SessionHttp {
       if (method === "GET") return sendJson(response, 200, { files: this.runtime.files(id) });
       if (method === "POST") return this.upload(response, () => this.files.attach(id, request));
     }
-    const attachment = /^\/attachments\/([^/]+)$/.exec(rest);
+    const attachment = /^\/attachments\/([^/]+(?:\/[^/]+)*)$/.exec(rest);
     if (id && method === "GET" && attachment && plain) return this.files.attachment(id, attachment[1]!, response);
     if (id && method === "POST" && rest === "/calls" && plain) return this.call(id, validCall(await body(request)), response);
     if (id && method === "GET" && rest === "" && plain) return sendJson(response, 200, this.runtime.session(id));

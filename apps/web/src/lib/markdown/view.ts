@@ -1,13 +1,15 @@
 import { enhance, type EnhanceOptions } from "./enhance";
 import { BlockStream, type Block, type Flavor } from "./parse";
 import { patch } from "./patch";
-import { sanitize, type ImageSource } from "./sanitize";
+import { sanitize, type FileSource } from "./sanitize";
 
 export interface MarkdownOptions extends EnhanceOptions {
   /** "typed" keeps single line breaks, for text a person typed; "prose" is Markdown as written. */
   flavor?: Flavor;
-  /** Addresses for images the host serves (for example a session's own files). */
-  images?: ImageSource;
+  /** The files the host serves for paths the text names (for example a session's own files). */
+  files?: FileSource;
+  /** Opens one of those files where the host shows them, in place of a new tab: its `path`. */
+  openFile?: (path: string) => void;
 }
 
 /** One block on the page: our frame, the sanitized content inside it, and what enhanced it. */
@@ -38,7 +40,17 @@ export class MarkdownView {
     private readonly options: MarkdownOptions = {},
   ) {
     this.stream = new BlockStream(options.flavor ?? "prose");
+    if (options.openFile) root.addEventListener("click", this.open);
   }
+
+  /** A plain click on a link to a host file opens it where the host shows files; a modified click still opens a tab. */
+  private readonly open = (event: MouseEvent) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = (event.target as Element).closest?.<HTMLAnchorElement>("a.md-file[data-path]");
+    if (!link || !this.root.contains(link)) return;
+    event.preventDefault();
+    this.options.openFile!(link.dataset.path!);
+  };
 
   /** Shows `text`; the first time at once, then once per animation frame. */
   update(text: string, streaming = false): void {
@@ -53,6 +65,7 @@ export class MarkdownView {
 
   destroy(): void {
     cancelAnimationFrame(this.frame);
+    this.root.removeEventListener("click", this.open);
     for (const shown of this.blocks.values()) shown.cleanup?.();
     this.blocks.clear();
     this.root.replaceChildren();
@@ -90,7 +103,7 @@ export class MarkdownView {
     if (shown.html !== block.html) {
       shown.cleanup?.();
       shown.cleanup = undefined;
-      patch(shown.frame, sanitize(block.html, { images: this.options.images, scope: this.scope }));
+      patch(shown.frame, sanitize(block.html, { files: this.options.files, scope: this.scope }));
       shown.html = block.html;
     }
     shown.open = !!block.open;

@@ -2,6 +2,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { BlockStream, codeBlock, repairOpenBlock } from "./parse";
 import type { FenceRenderer } from "./enhance";
 import { MarkdownView, type MarkdownOptions } from "./view";
+import type { HostFile } from "./sanitize";
 
 // Updates draw at once instead of on the next animation frame.
 beforeEach(() => {
@@ -61,15 +62,54 @@ test("active content stays inert while links open outside the app", () => {
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");
 });
 
+/** The host serves `files/…`: pictures, sounds, videos and anything else, by what the name says. */
+const files = (href: string): HostFile | undefined => {
+  if (!href.startsWith("files/")) return undefined;
+  const path = href.slice(6);
+  const kind = /\.png$/.test(path) ? "image" : /\.mp3$/.test(path) ? "audio" : /\.mp4$/.test(path) ? "video" : "other";
+  return { path, kind, url: `/api/sessions/a/attachments/${path}` };
+};
+
 test("images show from the web and from the host's own files; anything else is just its alt text", () => {
-  const images = (href: string) => (href.startsWith("files/") ? `/api/sessions/a/attachments/${href.slice(6)}` : undefined);
   const root = shown(["![Chart](https://example.org/chart.png)", "![Shot](files/shot.png)", "![Other](ftp://x/y.png)"].join("\n\n"), {
-    images,
+    files,
   });
   const sources = [...root.querySelectorAll("img")].map((img) => img.getAttribute("src"));
   expect(sources).toEqual(["https://example.org/chart.png", "/api/sessions/a/attachments/shot.png"]);
   expect(root.querySelector("img")?.closest("a")?.getAttribute("href")).toBe("https://example.org/chart.png");
   expect(root.textContent).toContain("Other");
+});
+
+test("the host's sounds and videos embed as players under their name; any other file as a link to it", () => {
+  const root = shown(["![Take 1](files/takes/one.mp3)", "![](files/clip.mp4)", "![The report](files/report.pdf)"].join("\n\n"), { files });
+  const audio = root.querySelector("audio")!;
+  expect(audio.getAttribute("src")).toBe("/api/sessions/a/attachments/takes/one.mp3");
+  expect(audio.controls).toBe(true);
+  expect(audio.closest(".md-media")?.querySelector("a.md-media-name")?.textContent).toBe("Take 1");
+  expect(root.querySelector("video")?.getAttribute("aria-label")).toBe("clip.mp4");
+  const names = [...root.querySelectorAll<HTMLAnchorElement>("a.md-file")].map((a) => [a.textContent, a.dataset.path]);
+  expect(names).toEqual([
+    ["Take 1", "takes/one.mp3"],
+    ["clip.mp4", "clip.mp4"],
+    ["The report", "report.pdf"],
+  ]);
+});
+
+test("a link to a host file opens it with the host; one that leads nowhere is only its text", () => {
+  const opened: string[] = [];
+  const root = shown(
+    "[the story](files/story.mp3), [notes](docs/notes.md), [a session](/#/s/abc), [site](https://example.org), [mail](mailto:a@b.c)",
+    { files, openFile: (path) => opened.push(path) },
+  );
+  const links = [...root.querySelectorAll<HTMLAnchorElement>("a[href]")].map((a) => a.getAttribute("href"));
+  expect(links).toEqual(["/api/sessions/a/attachments/story.mp3", "/#/s/abc", "https://example.org", "mailto:a@b.c"]);
+  expect(root.textContent).toContain("notes");
+  const story = root.querySelector<HTMLAnchorElement>("a.md-file")!;
+  story.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+  expect(opened).toEqual(["story.mp3"]);
+  // A modified click is left to the browser: a new tab.
+  story.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+  expect(opened).toEqual(["story.mp3"]);
 });
 
 test("math, code languages and known diagrams are marked for their renderers; prices stay text", () => {

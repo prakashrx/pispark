@@ -25,7 +25,8 @@
   import SessionAgent from "../agent/SessionAgent.svelte";
   import ProcessOutput from "../background/ProcessOutput.svelte";
   import FileView from "../files/FileView.svelte";
-  import { fileUrl, sessionImageUrl } from "../files/file-kinds";
+  import { fileUrl, sessionFile } from "../files/file-kinds";
+  import { details } from "./details.svelte";
   import RoutinesPanel from "../background/RoutinesPanel.svelte";
   import DetailsPanels from "./DetailsPanels.svelte";
   import { useSession, useSessions } from "./session-client.svelte";
@@ -57,11 +58,12 @@
     <p class="help">Changes apply to this session only. Leaving here reloads the session with them; your messages stay.</p>
     <SessionAgent session={session.id} agent={info.agent.name} />
   {:else if view === "file"}
-    {#if focus}<FileView name={focus} url={fileUrl(session.id, focus)} images={(href) => sessionImageUrl(session.id, href)} />{:else}<p
-        class="help"
-      >
-        Choose a file in Details.
-      </p>{/if}
+    {#if focus}<FileView
+        name={focus}
+        url={fileUrl(session.id, focus)}
+        files={(href) => sessionFile(session.id, href, focus.split("/").slice(0, -1).join("/"))}
+        openFile={(path) => details.show(session.id, "file", path)}
+      />{:else}<p class="help">Choose a file in Details.</p>{/if}
   {:else}
     {#key focus}<ProcessOutput sessionId={session.id} {focus} />{/key}
   {/if}

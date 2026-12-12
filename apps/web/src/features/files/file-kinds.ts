@@ -1,3 +1,5 @@
+import type { HostFile } from "../../lib/markdown";
+
 /** How a file in a session's files folder can be shown, from its name. */
 export type FileKind = "image" | "pdf" | "markdown" | "text" | "audio" | "video" | "other";
 
@@ -29,48 +31,50 @@ export function codeLanguage(name: string): string | undefined {
   return LANGUAGES[extension] ?? extension;
 }
 
-/**
- * An image a Markdown file names relative to itself (`pic.png`, `./pic.png`), read from beside it:
- * the same place, same kind of address. Nothing outside that place, and only images.
- */
-export function besideFile(fileUrl: string, href: string): string | undefined {
-  if (/^[a-z][a-z0-9+.-]*:|^\/|^\\/i.test(href)) return undefined;
-  const base = new URL(fileUrl, "http://here");
-  let found: URL;
-  try {
-    found = new URL(href, base);
-  } catch {
-    return undefined;
+/** Where a session's file is read from, by its path in the files folder (`notes.txt`, `takes/voice 1.mp3`); inert data, as the server serves them. */
+export const fileUrl = (sessionId: string, path: string) =>
+  `/api/sessions/${sessionId}/attachments/${path.split("/").map(encodeURIComponent).join("/")}`;
+
+/** The deepest a file may sit in the files folder, as the server allows. */
+const FOLDER_DEPTH = 8;
+/** One part of a file's path, as the server allows it: a plain name, not hidden, nothing that could reach elsewhere. */
+const plainName = (name: string) =>
+  name.length > 0 && name.length <= 200 && !name.startsWith(".") && !/[\\/:*?"<>|\u0000-\u001f\u007f]/.test(name);
+
+/** A path's parts after `.` and `..`, or undefined when it climbs out of where it started. */
+function settled(parts: string[]): string[] | undefined {
+  const out: string[] = [];
+  for (const part of parts) {
+    if (part === "." || part === "") continue;
+    if (part !== "..") out.push(part);
+    else if (!out.pop()) return undefined;
   }
-  const folder = base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1);
-  if (found.origin !== base.origin || !found.pathname.startsWith(folder) || fileKind(decodeURIComponent(found.pathname)) !== "image")
-    return undefined;
-  return found.pathname;
+  return out;
 }
 
-/** Where a session's file is read from (inert data, as the server serves attachments). */
-export const fileUrl = (sessionId: string, name: string) => `/api/sessions/${sessionId}/attachments/${encodeURIComponent(name)}`;
-
-/** Markdown can name an image in the current session by file path or by its attachment URL. */
-export function sessionImageUrl(session: string, href: string): string | undefined {
-  let path: string;
+/**
+ * One of a session's files that a text names, in any of the ways an agent writes one: `files/<path>`,
+ * the file's absolute path on the server, or its address; in one of the session's files, also relative
+ * to the folder that file sits in (`beside`). Undefined for anything else, which PiSpark doesn't serve.
+ */
+export function sessionFile(session: string, href: string, beside?: string): HostFile | undefined {
+  let path = href.replaceAll("\\", "/");
   try {
-    path = decodeURIComponent(href).replaceAll("\\", "/");
+    path = decodeURIComponent(path);
   } catch {
-    return undefined;
+    // A name with a bare `%` in it, written as it is.
   }
-  const route = fileUrl(session, "");
-  const file = path.startsWith(route)
-    ? path.slice(route.length)
-    : /^(?:\.\/)?files\//.test(path)
-      ? path.replace(/^(?:\.\/)?files\//, "")
-      : /^(?:[A-Za-z]:)?\/(?!\/)/.test(path)
-        ? path
-            .split("/sessions/" + session + "/files/")
-            .slice(1)
-            .at(0)
-        : undefined;
-  if (!file || file.length > 200 || file.startsWith(".") || /[/:*?"<>|\u0000-\u001f\u007f]/.test(file) || fileKind(file) !== "image")
-    return undefined;
-  return fileUrl(session, file);
+  const route = `/api/sessions/${session}/attachments/`;
+  const own = `/sessions/${session}/files/`;
+  let parts: string[] | undefined;
+  if (path.startsWith(route)) parts = path.slice(route.length).split("/");
+  else if (/^(?:[A-Za-z]:)?\/(?!\/)/.test(path))
+    parts = path.includes(own) ? path.slice(path.indexOf(own) + own.length).split("/") : undefined;
+  else if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(path) || path.startsWith("#")) parts = undefined;
+  else if (/^(?:\.\/)?files\//.test(path)) parts = path.replace(/^(?:\.\/)?files\//, "").split("/");
+  else if (beside !== undefined) parts = settled([...beside.split("/"), ...path.split("/")]);
+  if (!parts || !parts.length || parts.length > FOLDER_DEPTH || !parts.every(plainName)) return undefined;
+  const file = parts.join("/");
+  const kind = fileKind(file);
+  return { path: file, url: fileUrl(session, file), kind: kind === "image" || kind === "audio" || kind === "video" ? kind : "other" };
 }
