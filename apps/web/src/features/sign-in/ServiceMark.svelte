@@ -1,16 +1,17 @@
 <script lang="ts">
-  /** A service's mark: its logo in the text colour on a quiet tile, or its initial when there is none. */
+  /** A service's mark: its logo, or its initial when there is none. */
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import { LOGOS } from "./logos";
 
   let { id, name, size = "sm" }: { id: string; name: string; size?: "sm" | "lg" } = $props();
-  const logo = $derived(LOGOS[id]);
+  // A logo's gradients are named inside it: each mark gets its own names, so two of one logo don't share them.
+  const own = $props.id();
+  const logo = $derived(LOGOS[id]?.replaceAll(/lobe-icons-[\w-]+/g, (name) => `${name}-${own}`));
 </script>
 
 {#if logo}
-  <span class="mark" data-size={size} aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="currentColor"><path d={logo} /></svg>
-  </span>
+  <!-- Bundled files, not input: safe to place as markup. -->
+  <span class="mark" data-size={size} aria-hidden="true">{@html logo}</span>
 {:else}
   <IdentityMark {name} {size} />
 {/if}
@@ -22,17 +23,18 @@
     flex-shrink: 0;
     width: 1.375rem;
     height: 1.375rem;
-    border-radius: var(--radius-sm);
-    background: var(--muted);
     color: var(--foreground);
   }
-  .mark svg {
-    width: 62%;
-    height: 62%;
+  .mark :global(svg) {
+    width: 100%;
+    height: 100%;
   }
   [data-size="lg"] {
     width: 2.75rem;
     height: 2.75rem;
-    border-radius: var(--radius-md);
+  }
+  [data-size="lg"] :global(svg) {
+    width: 70%;
+    height: 70%;
   }
 </style>

@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
    * Settings (set 6): its sections beside the open one where there's room; on a phone, the list
-   * of sections, each opening as its own screen. Each section is a grid of cards.
+   * of sections, each opening as its own screen. Each section is one column of groups.
    */
+  import { setContext } from "svelte";
   import Icon from "../../lib/ui/Icon.svelte";
   import type { IconName } from "../../lib/ui/icons";
   import Screen from "../../shell/Screen.svelte";
@@ -21,6 +22,12 @@
   let { section }: { section?: SettingsSection } = $props();
   const sessions = useSessions();
   const compact = $derived(layout.size === "compact");
+  // A group's title is a level below the page's: the section's h2 here, the screen's h1 on a phone.
+  setContext("card-heading-level", {
+    get level() {
+      return compact ? 2 : 3;
+    },
+  });
   const shown = $derived(section ?? "appearance");
   const sections = Object.entries(settingsSections) as [SettingsSection, (typeof settingsSections)[SettingsSection]][];
   const icons: Record<SettingsSection, IconName> = {
@@ -32,6 +39,17 @@
     background: "clock",
     remote: "globe",
     about: "info",
+  };
+  /** Each section's colour, for its icon: drawn in it, on a faint wash of it. About has the spark's pink. */
+  const tints: Record<SettingsSection, string> = {
+    appearance: "#d946ef",
+    providers: "#6366f1",
+    secrets: "#f59e0b",
+    extensions: "#10b981",
+    notifications: "#f43f5e",
+    background: "#0ea5e9",
+    remote: "#3b82f6",
+    about: "#ec4899",
   };
 </script>
 
@@ -51,7 +69,7 @@
     <nav aria-label="Settings sections">
       {#each sections as [id, info] (id)}
         <a class="section-row" href={href({ name: "settings", section: id })}>
-          <Icon name={icons[id]} class="h-[18px] w-[18px] shrink-0 text-muted-foreground" />
+          <span class="tile mid" style:--tint={tints[id]}><Icon name={icons[id]} class="h-4 w-4" /></span>
           <span class="min-w-0 flex-1">
             <span class="block font-medium">{info.label}</span>
             <span class="block text-sm text-muted-foreground">{info.hint}</span>
@@ -64,7 +82,10 @@
   </Screen>
 {:else if compact}
   <Screen title={settingsSections[shown].label} back={{ name: "settings" }}>
-    <div class="cards">{@render page(shown)}</div>
+    <div class="cards">
+      <p class="lead">{settingsSections[shown].hint}</p>
+      {@render page(shown)}
+    </div>
   </Screen>
 {:else}
   <Screen title="Settings" wide>
@@ -72,13 +93,22 @@
       <nav aria-label="Settings sections" class="sections">
         {#each sections as [id, info] (id)}
           <a class="nav-item" href={href({ name: "settings", section: id })} aria-current={shown === id ? "page" : undefined}>
-            <Icon name={icons[id]} class="h-4 w-4 text-muted-foreground" /><span class="flex-1">
+            <span class="tile" style:--tint={tints[id]}><Icon name={icons[id]} class="h-3.5 w-3.5" /></span><span class="flex-1">
               {info.label}
             </span>{#if id === "about" && sessions.host.available}<span class="update">Update</span>{/if}
           </a>
         {/each}
       </nav>
-      <div class="cards">{@render page(shown)}</div>
+      <div class="cards">
+        <header class="page-head">
+          <span class="tile big" style:--tint={tints[shown]}><Icon name={icons[shown]} class="h-6 w-6" /></span>
+          <div>
+            <h2>{settingsSections[shown].label}</h2>
+            <p class="lead">{settingsSections[shown].hint}</p>
+          </div>
+        </header>
+        {@render page(shown)}
+      </div>
     </div>
   </Screen>
 {/if}
@@ -91,13 +121,53 @@
     max-width: 62rem;
     margin: 0 auto;
   }
-  /* Each card takes a column where there is room for two. */
+  /* One column of groups, the same on every page. */
   .cards {
     min-width: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-    gap: 0.75rem;
-    align-items: start;
+    max-width: 44rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2.25rem;
+  }
+  /* The section's colour, quietly: the icon in it (drawn toward the text colour, so it reads in light
+     and dark alike), on a faint wash of it. */
+  .tile {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.4375rem;
+    color: color-mix(in srgb, var(--tint) 80%, var(--foreground));
+    background: color-mix(in srgb, var(--tint) 15%, transparent);
+  }
+  .tile.mid {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.5625rem;
+  }
+  .tile.big {
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.875rem;
+  }
+  .page-head {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+  }
+  .page-head h2 {
+    font-size: var(--text-xl);
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+  .lead {
+    margin-top: 0.25rem;
+    font-size: var(--text-sm);
+    color: var(--muted-foreground);
+  }
+  .cards > .lead {
+    margin: 0 0 -1rem;
   }
   .sections {
     position: sticky;
@@ -111,9 +181,6 @@
     .split {
       grid-template-columns: 11rem minmax(0, 1fr);
       gap: 1rem;
-    }
-    .cards {
-      grid-template-columns: minmax(0, 1fr);
     }
   }
   .section-row {

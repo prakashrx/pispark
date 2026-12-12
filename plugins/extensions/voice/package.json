@@ -9,18 +9,10 @@
   },
   "pispark": {
     "settings": {
-      "openrouter-key": {
-        "type": "secret",
-        "label": "OpenRouter key",
-        "help": "What you say is turned into text through OpenRouter.",
-        "required": true
-      },
       "model": {
         "type": "choice",
         "label": "Speech-to-text model",
-        "help": "MAI-Transcribe is fast and cheap; the others are there if it mishears you.",
-        "options": ["microsoft/mai-transcribe-2.5", "assemblyai/universal-3-6-pro", "cohere/transcribe-2", "openai/whisper-1"],
-        "default": "microsoft/mai-transcribe-2.5"
+        "help": "Any speech-to-text model of the providers you're connected to. Until you choose, or when the chosen one isn't there, Voice uses MAI-Transcribe 2.5 or the first one there is."
       }
     }
   },

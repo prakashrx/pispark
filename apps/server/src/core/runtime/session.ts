@@ -1,3 +1,4 @@
+import type { ModelKinds } from "./model-kinds.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { McpHome } from "./mcp.js";
 import type { Forwarding } from "../remote/remote-access.js";
@@ -163,6 +164,8 @@ export interface SessionHost {
   setup(metadata: SessionMetadata): Setup;
   /** A secret's value, for an extension setting that points to it. */
   secret?(name: string): string | undefined;
+  /** Models of the kinds Pi has none of (`pispark.models`). */
+  readonly models?: ModelKinds;
   /** Where MCP servers keep their sign-ins and log, for a session whose agent has servers. */
   mcp?(): Promise<McpHome>;
   /** The person chose a secret for an extension's setting in the conversation: keep it for the agent. */

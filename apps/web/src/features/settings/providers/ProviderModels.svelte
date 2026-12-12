@@ -99,6 +99,19 @@
     max-height: min(26rem, 55dvh);
     overflow-y: auto;
   }
+  /* On a phone the dialog is the whole screen: the list takes the height that is left, or (under a
+     provider's sign-in) grows and the dialog scrolls, never a short box inside it. */
+  @media (max-width: 599.98px) {
+    .pick {
+      flex: 1;
+      min-height: 0;
+    }
+    .list {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+    }
+  }
   .group {
     padding: 0.75rem 0 0.25rem;
     font-size: var(--text-xs);

@@ -26,6 +26,7 @@ import type { ForwardRequest } from "./forward-tool.js";
 import { CLOSES } from "../remote/remote-access.js";
 import { validResultData, validVerb } from "./verbs.js";
 import { sessionRef } from "./reach.js";
+import { modelsOf } from "./model-kinds.js";
 import type { Session, SessionHost } from "./session.js";
 
 const UNAVAILABLE: Answer = { ok: false, text: "Not available here." };
@@ -173,6 +174,9 @@ export class SessionRequests {
       return answer;
     };
     return {
+      models: modelsOf(this.host.models),
+      // A choice's options are asked for where the setting is shown, outside any session.
+      settings: { choices: () => {} },
       ui: {
         place: (point, placement) => {
           let current: Placement & { point: string } = { ...placement, point };

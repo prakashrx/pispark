@@ -253,3 +253,70 @@ test("agent HTTP: library files and Move to Shared library", async (t) => {
     400,
   );
 });
+
+/** An extension that fills in its `model` choice, and declares choices it doesn't (or can't) fill. */
+const TALK = {
+  "extensions/talk/package.json": JSON.stringify({
+    type: "module",
+    pispark: {
+      settings: {
+        model: { type: "choice", label: "Model" },
+        broken: { type: "choice" },
+        fixed: { type: "choice", options: ["a", "b"] },
+        malformed: { type: "choice", options: "a,b" },
+        empty: { type: "choice", options: [] },
+      },
+    },
+  }),
+  "extensions/talk/index.mjs": `import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
+  pispark.settings.choices("model", async ({ signal }) => {
+    const models = await pispark.models.getAvailableOfType("automatic-speech-recognition", { signal });
+    return [{ value: "a/one", label: "One", group: "A" }, { bad: true }, ...models.map((m) => ({ value: m.id, label: m.name }))];
+  });
+  pispark.settings.choices("broken", () => { throw new Error("no list today"); });
+});`,
+};
+
+test("agent HTTP: an extension's own choices, asked for when shown; only for a choice it declares to fill", async (t) => {
+  const f = await fixture(t);
+  const folder = await f.agent("talker", { name: "Talker" }, TALK);
+  const choices = (setting: string, agent?: string) =>
+    fetch(`${f.base}/api/extensions/talk/choices/${setting}${agent ? `?agent=${agent}` : ""}`);
+
+  // Declared without options, a choice is the extension's to fill; a list, or a malformed or empty one, is not.
+  const { declaredSettings } = await import("../src/core/agents/extension-settings.js");
+  assert.deepEqual(
+    declaredSettings(join(folder, "extensions/talk/index.mjs")).map((s) => [s.name, s.supplied ?? false]),
+    [
+      ["model", true],
+      ["broken", true],
+      ["fixed", false],
+    ],
+  );
+
+  // From the agent's own setup, and as Settings lists it; no providers here, so only the extension's own option, checked.
+  for (const agent of ["talker", undefined]) {
+    const response = await choices("model", agent);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { choices: [{ value: "a/one", label: "One", group: "A" }] });
+  }
+  // A setting it doesn't fill in is not found, without running anything; a list that fails says so, and is logged.
+  assert.equal((await choices("fixed")).status, 404);
+  assert.equal((await choices("nothing")).status, 404);
+  assert.equal((await choices("model", "no-such-agent")).status, 404);
+  assert.equal((await choices("model", "Bad_Id")).status, 400);
+  assert.equal((await choices("broken")).status, 502);
+  // An extension that doesn't load says so too, rather than looking as if it fills in nothing.
+  await f.agent(
+    "breaker",
+    { name: "Breaker" },
+    {
+      "extensions/boom/package.json": JSON.stringify({ type: "module", pispark: { settings: { model: { type: "choice" } } } }),
+      "extensions/boom/index.mjs": `throw new Error("will not load");`,
+    },
+  );
+  assert.equal((await fetch(`${f.base}/api/extensions/boom/choices/model?agent=breaker`)).status, 502);
+  for (let i = 0; i < 50 && !f.logs.some((line) => line.includes('"code":"extension"')); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(f.logs.some((line) => line.includes('"code":"extension"')));
+});

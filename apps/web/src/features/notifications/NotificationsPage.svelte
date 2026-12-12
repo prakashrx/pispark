@@ -79,13 +79,9 @@
           </div>
         </CardRow>
       {/each}
-      <CardRow>
-        <p class="muted small">
-          Only when PiSpark isn’t open and in view; otherwise a nudge shows inside the app. Notifications go through your browser’s push
-          service (Apple, Google, Microsoft or Mozilla), which learns only that something happened: this device then reads the session’s
-          name and what happened from PiSpark.
-        </p>
-      </CardRow>
+      {#snippet footer()}Only when PiSpark isn’t open and in view; otherwise a nudge shows inside the app. Notifications go through your
+        browser’s push service (Apple, Google, Microsoft or Mozilla), which learns only that something happened: this device then reads the
+        session’s name and what happened from PiSpark.{/snippet}
     </Card>
   </div>{/if}
 

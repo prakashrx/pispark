@@ -18,7 +18,7 @@
     align-items: center;
     gap: 1rem;
     min-height: 2.75rem;
-    padding: 0.5rem 1rem;
+    padding: 0.375rem 0;
     font-size: var(--text-sm);
   }
   .label {

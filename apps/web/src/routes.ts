@@ -7,7 +7,7 @@ export const settingsSections = {
   providers: { label: "Providers & models", hint: "Sign-ins and the default model" },
   secrets: { label: "Secrets", hint: "Keys, tokens and passwords" },
   extensions: { label: "Extensions & MCP", hint: "What agents can use, set up once" },
-  notifications: { label: "Notifications", hint: "On this device, when a session needs you" },
+  notifications: { label: "Notifications", hint: "On this device, when you're needed" },
   background: { label: "Background", hint: "Pause all, sessions at once" },
   remote: { label: "Remote access", hint: "Your phone and other devices" },
   about: { label: "About", hint: "Version and updates" },

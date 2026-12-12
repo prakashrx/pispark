@@ -8,6 +8,8 @@
    * registry, and Browse all the whole registry (`RegistryBrowser`).
    */
   import { onMount } from "svelte";
+  import Button from "../../lib/ui/Button.svelte";
+  import Card from "../../lib/ui/Card.svelte";
   import Icon from "../../lib/ui/Icon.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Input from "../../lib/ui/Input.svelte";
@@ -98,7 +100,6 @@
 </script>
 
 <div class="extensions">
-  <p class="lead">What your agents can use. Each one is on for every agent; an agent can turn it off for itself.</p>
   <form class="find" onsubmit={submit}>
     <InputFrame>
       {#snippet leading()}<Icon name={pasted ? "plus" : "search"} class="h-4 w-4 text-muted-foreground" />{/snippet}
@@ -116,11 +117,7 @@
   {#if mcpError}<p class="error" role="alert">{mcpError}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  <section class="yours" aria-labelledby="yours-title">
-    <div class="head">
-      <h2 id="yours-title">Yours</h2>
-      {#if yours}<span class="note">{yours}</span>{/if}
-    </div>
+  <Card title="Yours" count={yours ? String(yours) : undefined}>
     <ul class="rows">
       <McpServers bind:this={mcp} bind:servers bind:error={mcpError} query={words} />
       {#each shownExtensions as e (e.name)}
@@ -160,14 +157,11 @@
     {:else if !yours}
       <p class="empty">Nothing yet. Add a server below, or paste one's address above.</p>
     {/if}
-  </section>
+    {#snippet footer()}Each one is on for every agent; an agent can turn it off for itself.{/snippet}
+  </Card>
 
-  <section aria-labelledby="more-title">
-    <div class="head">
-      <h2 id="more-title">Add more</h2>
-      <span class="note">Picked servers from the MCP Registry</span>
-      <button type="button" class="link end" onclick={() => (browsing = { query: "" })}>Browse all</button>
-    </div>
+  <Card title="Add more" note="Picked servers from the MCP Registry">
+    {#snippet action()}<Button variant="link" onclick={() => (browsing = { query: "" })}>Browse all</Button>{/snippet}
     {#if offered.length}
       <RegistryTiles servers={offered} onopen={(server) => (browsing = { query: "", server })} />
     {:else if picksError}
@@ -177,8 +171,8 @@
     {:else}
       <p class="empty">You have every pick. Browse all to find more.</p>
     {/if}
-    <p class="fine">Anyone can publish to the registry; check who made a server before you add it.</p>
-  </section>
+    {#snippet footer()}Anyone can publish to the registry; check who made a server before you add it.{/snippet}
+  </Card>
 </div>
 
 {#if browsing}
@@ -186,50 +180,19 @@
 {/if}
 
 <style>
+  /* Its parts are the settings column's own: the column spaces them. */
   .extensions {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-    max-width: 44rem;
-  }
-  .lead {
-    font-size: var(--text-sm);
-    color: var(--muted-foreground);
+    display: contents;
   }
   .hint {
     padding: 0.375rem 0.125rem 0;
     font-size: var(--text-xs);
     color: var(--muted-foreground);
   }
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding-bottom: 0.375rem;
-  }
-  h2 {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-  }
-  .note,
-  .empty,
-  .fine {
-    font-size: var(--text-xs);
-    color: var(--subtle-foreground);
-  }
   .empty {
     padding: 0.5rem 0.125rem;
-  }
-  .fine {
-    padding-top: 0.75rem;
-  }
-  .end {
-    margin-left: auto;
+    font-size: var(--text-xs);
+    color: var(--subtle-foreground);
   }
   .error {
     font-size: var(--text-sm);
@@ -246,6 +209,9 @@
   /* The lines of Yours, MCP servers' and extensions' alike. */
   .rows {
     margin: 0 -0.5rem;
+  }
+  .rows > :global(* + *) {
+    border-top: 1px solid var(--card-rule);
   }
   .rows :global(.row) {
     border-radius: var(--radius-md);

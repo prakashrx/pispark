@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 import { CredentialSynchronizationError, readStoredCredential, type ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { ModelChoice, ProviderCatalog, ProviderInfo } from "../../contract/provider-protocol.js";
+import type { ModelChoice, Offer, ProviderCatalog, ProviderInfo } from "../../contract/provider-protocol.js";
+import { kindsOf } from "./model-kinds.js";
 import type { RuntimeConfiguration } from "./configuration.js";
 import { getSupportedThinkingLevels, type Provider } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "../../contract/agent-protocol.js";
@@ -12,6 +13,11 @@ import { RuntimeError } from "./errors.js";
 import { homePaths } from "../home.js";
 
 const text = (value: string, max = 256) => value.slice(0, max);
+/** What a provider's models do: Pi's kinds it has models of, then those PiSpark provides for it. */
+function offersOf(runtime: ModelRuntime, provider: string): Offer[] {
+  const pi = new Set(runtime.getAllModels(provider).map((m) => m.type ?? "chat"));
+  return [...(["chat", "image", "classifier"] as const).filter((kind) => pi.has(kind)), ...kindsOf(provider)];
+}
 /** Separate settings ownership. Session instances share only the deliberate native locked credential store. */
 export class ProviderSettings {
   private busy = new Set<string>();
@@ -220,6 +226,7 @@ export class ProviderSettings {
               ]
             : []),
         ],
+        offers: offersOf(this.runtime, p.id),
         configured: stored.has(p.id) || status.configured,
         stored: stored.has(p.id),
         source: stored.has(p.id) ? "stored" : fromSecrets[p.id] ? "secret" : status.configured ? "host" : "none",

@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * Settings → Providers & models (set 6): the model new sessions use, and your providers. A
-   * provider opens in a dialog (sign in again, its models, Disconnect); + adds one (set 7: choose,
-   * then Pi's own sign-in steps).
+   * Settings → Providers & models: your chat models (the default among them) and the providers
+   * you're connected to, as flat rows with each provider's logo. A provider opens in a dialog
+   * (sign in again, its models, Disconnect); Connect adds one (choose, then Pi's own sign-in steps).
    */
   import { onMount } from "svelte";
   import { modelKey, sameModel } from "../provider-client.svelte";
@@ -12,9 +12,9 @@
   import type { YourModel } from "../../../../../server/src/contract/provider-protocol";
   import Button from "../../../lib/ui/Button.svelte";
   import Card from "../../../lib/ui/Card.svelte";
-  import CardRow from "../../../lib/ui/CardRow.svelte";
   import Icon from "../../../lib/ui/Icon.svelte";
   import Input from "../../../lib/ui/Input.svelte";
+  import Line from "../../../lib/ui/Line.svelte";
   import Modal from "../../../lib/ui/Modal.svelte";
   import Selector from "../../../lib/ui/Selector.svelte";
   import ProviderPanel from "./ProviderPanel.svelte";
@@ -22,7 +22,7 @@
   import { offerOf } from "../../sign-in/services";
   import { useSessions } from "../../workspace/session-client.svelte";
   import { providerErrorMessages } from "../../../../../server/src/contract/provider-protocol";
-  import type { ProviderInfo } from "./types";
+  import { offersIn, type ProviderInfo } from "./types";
 
   const client = useSessions().providers;
   // Opening Providers tries each saved sign-in, so one that no longer works says so (set 6/2).
@@ -51,15 +51,9 @@
   const opened = $derived(providers.find((p) => p.id === open));
   const chosen = $derived(typeof adding === "string" ? providers.find((p) => p.id === adding) : undefined);
 
-  const available = (provider: ProviderInfo) => provider.models.filter((m) => m.available).length;
-  const summary = (provider: ProviderInfo) =>
-    provider.source === "secret"
-      ? `Key from Secrets · ${available(provider)} models`
-      : provider.stored
-        ? `${available(provider)} models`
-        : provider.configured
-          ? `Set up on the host · ${available(provider)} models`
-          : "Not set up";
+  /** How a provider is connected, in a few words. */
+  const how = (provider: ProviderInfo) =>
+    provider.source === "secret" ? `Key from ${provider.secret}` : provider.stored ? "Signed in" : `Set up on the host`;
 
   async function setDefault(model: { provider: string; id: string }) {
     if (await client.change("/default", { model: { provider: model.provider, id: model.id } }))
@@ -106,88 +100,72 @@
   </div>
 {/if}
 
-<Card title="Your models" count={String(client.yours.length)} wide>
+<Card title="Chat models" count={client.yours.length ? String(client.yours.length) : undefined}>
   {#snippet action()}
-    {#if yours.length}<button type="button" class="icon" aria-label="Add models" title="Add models" onclick={() => (choosing = true)}>
-        <Icon name="plus" class="h-4 w-4" />
-      </button>{/if}
+    {#if yours.length}<Button variant="link" aria-label="Add chat models" onclick={() => (choosing = true)}>Add</Button>{/if}
   {/snippet}
-  {#each client.yours as model, index (modelKey(model))}
-    {#if model.providerName !== client.yours[index - 1]?.providerName}<p class="group">
-        {model.providerName}{#if providers.find((p) => p.id === model.provider)?.health === "expired"}<span class="expired">
-            · ! Sign in again to use these
-          </span>{/if}
-      </p>{/if}
-    <div class="model">
-      <span class="name model-name" class:muted={!model.available}>{model.name}</span>
-      {#if !model.available}<span class="expired small">! Not available</span>{/if}
-      <span class="grow"></span>
-      {#if model.levels.some((l) => l !== "off")}<Selector
-          label={`${model.name} starts thinking at`}
-          class="level"
-          options={model.levels.map((l) => ({ value: l, label: l === "off" ? "Thinking off" : `${THINKING_WORDS[l] ?? l} thinking` }))}
-          bind:value={
-            () => model.thinking ?? (model.levels.includes("off") ? "off" : model.levels[0]!),
-            (level) => void setThinking(model, level as ThinkingLevel)
-          }
+  {#each client.yours as model (modelKey(model))}
+    <div class="row">
+      <ServiceMark id={model.provider} name={model.providerName} />
+      <span class="text">
+        <span class="name" class:muted={!model.available}>{model.name}</span>
+        {#if providers.find((p) => p.id === model.provider)?.health === "expired"}<span class="expired small">
+            ! Sign in to {model.providerName} again
+          </span>
+        {:else if !model.available}<span class="expired small">! Not available</span>{/if}
+      </span>
+      <span class="controls">
+        {#if model.levels.some((l) => l !== "off")}<Selector
+            label={`${model.name} starts thinking at`}
+            class="level"
+            options={model.levels.map((l) => ({ value: l, label: l === "off" ? "Thinking off" : `${THINKING_WORDS[l] ?? l} thinking` }))}
+            bind:value={
+              () => model.thinking ?? (model.levels.includes("off") ? "off" : model.levels[0]!),
+              (level) => void setThinking(model, level as ThinkingLevel)
+            }
+            disabled={client.busy}
+          />{/if}
+        {#if sameModel(client.catalog.defaultModel, model)}<span class="default">Default</span>
+        {:else}<button type="button" class="make" disabled={client.busy} onclick={() => void setDefault(model)}>Make default</button>{/if}
+        <button
+          type="button"
+          class="icon"
+          aria-label={`Remove ${model.name} from your models`}
+          title="Remove from your models"
           disabled={client.busy}
-        />{/if}
-      {#if sameModel(client.catalog.defaultModel, model)}<span class="default small">Default</span>
-      {:else}<button type="button" class="make small" disabled={client.busy} onclick={() => void setDefault(model)}>
-          Make default
-        </button>{/if}
-      <button
-        type="button"
-        class="icon"
-        aria-label={`Remove ${model.name} from your models`}
-        title="Remove from your models"
-        disabled={client.busy}
-        onclick={() => void client.setModels(client.catalog.models.filter((m) => !sameModel(m, model)))}
-      >
-        <Icon name="close" class="h-3.5 w-3.5" />
-      </button>
+          onclick={() => void client.setModels(client.catalog.models.filter((m) => !sameModel(m, model)))}
+        >
+          <Icon name="close" class="h-3.5 w-3.5" />
+        </button>
+      </span>
     </div>
   {:else}
-    <CardRow>
-      <div>
-        <p class="muted">{yours.length ? "None chosen yet." : "Add a provider first, then choose its models."}</p>
-        {#if yours.length}<Button class="mt-2" size="compact" variant="primary" onclick={() => (choosing = true)}>
-            Choose models
-          </Button>{/if}
-      </div>
-    </CardRow>
+    <p class="fine">{yours.length ? "None yet. Add the models you’ll use." : "Connect a provider first, then add its models."}</p>
   {/each}
-  <CardRow>
-    <p class="muted small">Only these appear when you choose a model. New sessions use the default; existing sessions keep theirs.</p>
-  </CardRow>
+  {#snippet footer()}New sessions start with the default; you can switch to the others in a session.{/snippet}
 </Card>
 
-<Card title="Your providers" count={String(yours.length)}>
+<Card title="Connected" count={yours.length ? String(yours.length) : undefined}>
   {#snippet action()}
-    <button type="button" class="icon" aria-label="Add a provider" title="Add a provider" onclick={() => (adding = true)}>
-      <Icon name="plus" class="h-4 w-4" />
-    </button>
+    <Button variant="link" aria-label="Connect a provider" onclick={() => (adding = true)}>Connect</Button>
   {/snippet}
   {#each yours as provider (provider.id)}
-    <button type="button" class="provider" onclick={() => (open = provider.id)}>
-      <ServiceMark id={provider.id} name={provider.name} />
-      <span class="name">{provider.name}</span>
-      {#if provider.secretMissing}<span class="expired small">! {provider.secret} is missing</span>
-      {:else if provider.health === "expired"}<span class="expired small">! Sign-in expired</span>
-      {:else}<span class="muted small">✓ {summary(provider)}</span>{/if}
-      <span class="grow"></span>
-      <Icon name="chevronRight" class="h-4 w-4 text-muted-foreground" />
-    </button>
+    <Line title={provider.name} popup onopen={() => (open = provider.id)}>
+      {#snippet lead()}<ServiceMark id={provider.id} name={provider.name} />{/snippet}
+      {#snippet state()}
+        {#if provider.secretMissing}<span class="expired small">! {provider.secret} is missing</span>
+        {:else if provider.health === "expired"}<span class="expired small">! Sign-in expired</span>
+        {:else}<span class="muted small">{how(provider)}</span>{/if}
+      {/snippet}
+    </Line>
   {:else}
-    <CardRow>
-      <p class="muted">
-        {client.loading
-          ? "Loading…"
-          : providers.length
-            ? "None yet. Add one to sign in and use its models."
-            : "No provider catalog loaded. Reload status to try again."}
-      </p>
-    </CardRow>
+    <p class="fine">
+      {client.loading
+        ? "Loading…"
+        : providers.length
+          ? "None yet. Connect one to use its models."
+          : "No provider catalog loaded. Reload status to try again."}
+    </p>
   {/each}
 </Card>
 <p class="sr-only" role="status">{client.loading ? "Loading provider catalog…" : `${yours.length} providers set up`}</p>
@@ -205,7 +183,7 @@
 {/if}
 
 {#if adding}
-  <Modal label="Add a provider" title="Add a provider" size="wide" onclose={closeAdding}>
+  <Modal label="Connect a provider" title="Connect a provider" size="wide" onclose={closeAdding}>
     {#if chosen}
       <button type="button" class="back" onclick={() => (adding = true)}><Icon name="back" class="h-4 w-4" />All providers</button>
       {@render panel(chosen)}
@@ -218,14 +196,10 @@
       </div>
       <ul class="choices" aria-label="Providers">
         {#each others as provider (provider.id)}<li>
-            <button type="button" class="provider" onclick={() => (adding = provider.id)}>
-              <ServiceMark id={provider.id} name={provider.name} />
-              <span class="min-w-0 flex-1">
-                <span class="name block">{provider.name}</span>
-                <span class="muted small block truncate">{offerOf(provider.id, provider.methods)}</span>
-              </span>
-              <Icon name="chevronRight" class="h-4 w-4 text-muted-foreground" />
-            </button>
+            <Line title={provider.name} detail={offerOf(provider.id, provider.methods)} onopen={() => (adding = provider.id)}>
+              {#snippet lead()}<ServiceMark id={provider.id} name={provider.name} />{/snippet}
+              {#snippet state()}<span class="muted small">{offersIn(provider.offers)}</span>{/snippet}
+            </Line>
           </li>{:else}<li class="muted p-3">No matching providers.</li>{/each}
       </ul>
     {/if}
@@ -234,7 +208,6 @@
 
 <style>
   .notes {
-    grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -255,30 +228,61 @@
   .small {
     font-size: var(--text-xs);
   }
-  .provider {
+  .fine {
+    padding: 0.25rem 0;
+    font-size: var(--text-xs);
+    color: var(--subtle-foreground);
+  }
+  /* A chat model: its provider's logo, its name, its thinking, and Default. */
+  .row {
     display: flex;
     align-items: center;
-    gap: 0.625rem;
-    width: 100%;
-    min-height: 2.75rem;
-    padding: 0.5rem 0.75rem 0.5rem 1rem;
-    text-align: left;
+    gap: 0.75rem;
+    min-height: 3.25rem;
+    padding: 0.375rem 0;
     font-size: var(--text-sm);
   }
-  .provider:hover {
-    background: var(--accent);
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
   .name {
     font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .grow {
-    flex: 1;
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .row :global(.level) {
+    --selector-weight: 400;
+    color: var(--muted-foreground);
+    font-size: var(--text-xs);
+  }
+  .default {
+    padding: 0.125rem 0.5rem;
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+  }
+  .make {
+    font-size: var(--text-xs);
+    color: var(--interactive-text);
+  }
+  .make:hover {
+    text-decoration: underline;
   }
   .icon {
     display: grid;
     place-items: center;
-    width: 2rem;
-    height: 2rem;
+    width: 1.75rem;
+    height: 1.75rem;
     border-radius: var(--radius-sm);
     color: var(--muted-foreground);
   }
@@ -289,11 +293,15 @@
   .choices {
     max-height: 50dvh;
     overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    padding: 0 0.5rem;
   }
-  .choices li + li {
-    border-top: 1px solid var(--border);
+  /* On a phone the dialog is the whole screen: the list takes all the height under the search. */
+  @media (max-width: 599.98px) {
+    .choices {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+    }
   }
   .back {
     display: inline-flex;
@@ -307,72 +315,28 @@
     align-items: flex-end;
     gap: 0.5rem;
   }
-  .group {
-    padding: 0.625rem 1rem 0.125rem;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: var(--muted-foreground);
-  }
-  .model {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.75rem;
-    padding: 0.25rem 0.5rem 0.25rem 1rem;
-    font-size: var(--text-sm);
-  }
-  .model + .model {
-    border-top: 1px solid var(--border);
-  }
-  .model-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .model :global(.level) {
-    --selector-weight: 400;
-    color: var(--muted-foreground);
-    font-size: var(--text-xs);
-  }
-  .default {
-    min-width: 5.5rem;
-    text-align: right;
-    font-weight: 600;
-  }
-  .make {
-    min-width: 5.5rem;
-    text-align: right;
-    color: var(--interactive-text);
-  }
-  .make:hover {
-    text-decoration: underline;
-  }
-  /* On a phone the name has its own line; the thinking level and the default go under it. */
+  /* On a phone the name has its own line; the thinking level, Default and remove go under it. */
   @media (max-width: 599.98px) {
-    .model {
+    .row {
       flex-wrap: wrap;
       row-gap: 0;
       padding-block: 0.5rem;
     }
-    .model-name {
-      flex-basis: calc(100% - 3rem);
-    }
-    .model .grow {
-      display: none;
-    }
-    .model :global(.level) {
-      margin-left: -0.5rem;
-      margin-right: auto;
+    .controls {
+      flex-basis: 100%;
+      padding-left: 2.125rem;
     }
   }
-  /* "Make default" waits for the pointer, so the list reads as models, not actions. */
+  /* "Make default" and remove wait for the pointer, so the list reads as models, not actions. */
   @media (hover: hover) {
-    .model .make {
+    .row .make,
+    .row .icon {
       opacity: 0;
     }
-    .model:hover .make,
-    .model .make:focus-visible {
+    .row:hover .make,
+    .row:hover .icon,
+    .row .make:focus-visible,
+    .row .icon:focus-visible {
       opacity: 1;
     }
   }

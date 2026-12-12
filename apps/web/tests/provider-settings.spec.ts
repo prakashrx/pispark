@@ -39,13 +39,13 @@ test.afterEach(async ({ request, page }) => {
   }
 });
 type Page = import("@playwright/test").Page;
-/** Your providers: the ones set up, each opening its own dialog. */
-const yours = (page: Page) => page.getByRole("region", { name: "Your providers" });
-/** A provider's row in Your providers. */
+/** Connected: the providers set up, each opening its own dialog. */
+const yours = (page: Page) => page.getByRole("region", { name: "Connected" });
+/** A provider's row in Connected. */
 const summary = (page: Page, name = provider) => yours(page).getByRole("button", { name: new RegExp(`^${name}`) });
-/** The Add a provider button. */
-const add = (page: Page) => yours(page).getByRole("button", { name: "Add a provider" });
-/** Opens a provider: its own dialog once set up, otherwise chosen in Add a provider. */
+/** The Connect action. */
+const add = (page: Page) => yours(page).getByRole("button", { name: "Connect a provider" });
+/** Opens a provider: its own dialog once set up, otherwise chosen in Connect a provider. */
 async function expand(page: Page, name = provider) {
   if (await summary(page, name).count()) {
     await summary(page, name).click();
@@ -53,15 +53,15 @@ async function expand(page: Page, name = provider) {
     return;
   }
   await add(page).click();
-  const dialog = page.getByRole("dialog", { name: "Add a provider" });
+  const dialog = page.getByRole("dialog", { name: "Connect a provider" });
   await dialog.getByRole("textbox", { name: "Search providers" }).fill(name);
   await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
 }
 const signIn = (page: Page, name = provider) => page.getByRole("region", { name: `Sign in to ${name}`, exact: true });
-/** Choose your models: a provider's catalogue with a tick per model (in its dialog, or Add models). */
+/** Choose your models: a provider's catalogue with a tick per model (in its dialog, or Add). */
 const modelsOf = (page: Page) => page.getByRole("dialog").getByRole("region", { name: "Choose your models", exact: true });
-/** Your models in Settings: the person's own, each with its thinking and Make default. */
-const yourModels = (page: Page) => page.getByRole("region", { name: "Your models" });
+/** Chat models in Settings: the person's own, each with its thinking and Make default. */
+const yourModels = (page: Page) => page.getByRole("region", { name: "Chat models" });
 async function openLocal(page: import("@playwright/test").Page, by: "address" | "sidebar" = "address") {
   if (by === "address") await page.goto("/#/settings/providers");
   else {
@@ -144,7 +144,7 @@ test("ProvidersPage: real native key persistence, shared Ask model, durable defa
   await openLocal(page, "sidebar");
   await login(page);
   await expect(add(page)).toBeFocused();
-  await expect(summary(page)).toContainText("models");
+  await expect(summary(page)).toContainText("Key from");
   for (const width of [390, 1920, 3840]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1200 });
     await page.screenshot({
@@ -243,6 +243,11 @@ for (const width of [1920, 3840, 390])
     await page.keyboard.press("Escape");
     await expect(add(page)).toBeFocused();
     await add(page).click();
+    if (width === 390) {
+      // On a phone the dialog is the whole screen, and the list of providers reaches its bottom.
+      const list = await page.getByRole("list", { name: "Providers" }).boundingBox();
+      expect(list!.y + list!.height).toBeGreaterThan(844 - 48);
+    }
     await page.getByRole("textbox", { name: "Search providers" }).fill("no-such-provider");
     await expect(page.getByText(/No matching providers/)).toBeVisible();
     await page.keyboard.press("Escape");

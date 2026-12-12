@@ -1,52 +1,16 @@
-import { basename, extname } from "node:path";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import type { DiscoveredTool } from "../../contract/agent-protocol.js";
-import { HANDOVER, type PiSpark } from "../../contract/extension.js";
-import type { Setup } from "../agents/resolve.js";
+import { HANDOVER } from "../../contract/extension.js";
+import { extensionName, type Setup } from "../agents/resolve.js";
 import { pispark } from "../extensions/pispark.js";
+import type { ModelKinds } from "./model-kinds.js";
 import { loadExplicitExtensions } from "./pi-boundary.js";
+import { withoutSession } from "./without-session.js";
 
 /** What loading a setup's extensions found: their tools, and whether any failed to load. */
 export interface Discovered {
   tools: DiscoveredTool[];
   incomplete: boolean;
-}
-
-/** An extension's name as the agent lists it: its folder, or its file without the extension. */
-const extensionName = (path: string) => {
-  const file = basename(path);
-  return /^index\.[cm]?[jt]s$/.test(file) ? basename(path.slice(0, -file.length - 1)) : basename(file, extname(file));
-};
-
-const notHere = (): never => {
-  throw new Error("Not in a session: PiSpark is only listing this extension's tools.");
-};
-/** `pispark` while extensions load only to list their tools: what they place goes nowhere, and what needs a session refuses. */
-function listingOnly(): PiSpark {
-  const refused = { state: "refused" as const, text: "Not in a session." };
-  return {
-    ui: { place: () => ({ update() {}, ask() {}, remove() {} }) },
-    sessions: { start: notHere, startForPerson: notHere, get: notHere, find: notHere },
-    processes: { start: notHere, get: notHere },
-    schedules: { add: notHere, get: notHere },
-    wait: notHere,
-    raise: notHere,
-    note: notHere,
-    self: {
-      info: notHere,
-      started: notHere,
-      reload: notHere,
-      keepAwake: () => refused,
-      letSleep: () => refused,
-      setResult() {},
-      onArrival: () => () => {},
-    },
-    keys: { get: () => undefined, set: notHere, delete: notHere, names: () => [] },
-    log() {},
-    apps: { status: notHere },
-    place: { address: "", home: "" },
-    signal: AbortSignal.abort(),
-  };
 }
 
 /**
@@ -60,7 +24,10 @@ export class ToolDiscovery {
   /** Tools running sessions of a setup had that loading it without a session did not show, by fingerprint. */
   private readonly seen = new Map<string, Map<string, DiscoveredTool>>();
 
-  constructor(private readonly cwd: string) {}
+  constructor(
+    private readonly cwd: string,
+    private readonly models?: ModelKinds,
+  ) {}
 
   /**
    * A running session of a setup has these tools (Pi's `getAllTools`). Those an extension registered
@@ -111,7 +78,7 @@ export class ToolDiscovery {
   private async load(setup: Setup): Promise<Discovered> {
     // Only listed, never run: PiSpark's own tools get nothing to call, and extensions an inert `pispark`.
     const bus = createEventBus();
-    bus.on(HANDOVER, (take) => typeof take === "function" && take(listingOnly()));
+    bus.on(HANDOVER, (take) => typeof take === "function" && take(withoutSession(this.models)));
     const loaded = await loadExplicitExtensions(pispark(), setup.extensionPaths, setup.folder ?? this.cwd, bus);
     try {
       const tools = loaded.extensions.flatMap((extension) =>

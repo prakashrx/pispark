@@ -81,7 +81,7 @@ hostedTest("keyboard selectors, independent draft composers and sidebar navigati
   await expect(page.getByRole("complementary")).toHaveCount(0);
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Theme", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Theme", level: 3 })).toBeVisible();
   await page.getByRole("link", { name: "Agents", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
   await createAgent(page, "Keyboard writer");

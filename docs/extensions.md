@@ -57,6 +57,9 @@ export default extension((pi, pispark) => {
 
 | Member | What it does |
 | --- | --- |
+| `models.getAvailableOfType(kind, { signal? })` | Models of a kind Pi has none of, from the providers the person is connected to with an API key: `{ provider, providerName, id, name }`. Kinds are Hugging Face's task names; `automatic-speech-recognition` (speech to text) is the one there is so far, from OpenAI, Groq and OpenRouter. Chat, image and classifier models stay Pi's own (`ctx.modelRegistry`). Works while the extension loads, too. See [models of every kind](#models-of-every-kind). |
+| `models.transcribe(model, audio, { signal? })` | Speech to text with one of those models: `audio` is `{ data, type }` (wav, webm, mp3, ogg or m4a, at most 25 MB). Resolves with `{ text }`; a refused key, no credit or a model the provider lacks throws, in words. |
+| `settings.choices(setting, list)` | Fills in a `choice` setting declared without `options` (see [settings](#settings-keys-and-options-an-extension-needs)): called when the extension loads; `list({ signal })` returns `{ value, label, group? }` each time the setting is shown. |
 | `ui.place(point, placement)` | Shows a component at a [point](#svelte-components-an-extensions-own-web-views) and returns it: `update(changes)`, `ask()` (a view asks to be shown) and `remove()`. Placing again at the same point and key changes what is there. A placement PiSpark refuses is a notice in the session, never a failure of the extension. |
 | `sessions.start({ brief, title?, agent?, folder?, model?, keep?, data?, tellAgent? })` | Starts a session and resolves with it: `id`, `look(find?)`, `wait({ seconds?, signal? })`, `send(text, { when?, data? })`, `stop()`. Its answer is the code's to take with `wait`; with `tellAgent: true` it goes to this session's agent instead, as if the agent had started it. |
 | `sessions.startForPerson({ brief, title?, agent?, folder?, model? })` | A conversation of the person's own, as New session starts one ("Ask about this story"): listed with their sessions, it never answers back. Resolves with its id. |
@@ -346,6 +349,17 @@ An extension declares what it needs as ordinary Pi flags (`pi.registerFlag(name,
 - The section is optional. Without it the extension still runs, in PiSpark and in terminal Pi, and its flags keep their defaults. A single-file extension has no `package.json`, so declares none. An entry PiSpark can't read is left out.
 - A secret setting is read again before each of the extension's tools runs, so a secret chosen while a session is open is used at once, without a reload. When a `required` secret setting is empty and the agent is about to use one of the extension's tools, PiSpark asks for it in the conversation: a card above the reply box where the person pastes a key (it goes straight to Secrets) or picks one they have. The session hears only the secret's name, the choice is kept in Settings (or on the agent, if the agent sets that setting itself), and the tool then runs with it. **Not now** lets the tool run without it, and the card isn't shown again in that session.
 - Read the flag when a tool runs, not in the default export: flags are filled in after the extension loads. `web-research` is the example (`plugins/extensions/web-research`).
+- A `choice` declared without `options` is the extension's to fill in: it calls `pispark.settings.choices(name, list)` when it loads. When the setting is shown, PiSpark loads the extension on its own, without a session (the one in the agent's setup on its page, the one Settings lists in Settings), and calls `list({ signal })` (`GET /api/extensions/<name>/choices/<setting>?agent=<id>`). The loaded extension is kept until its files change; `list` runs every time, so what it lists can change on its own. `list` has no session: use only `pispark` in it, not `pi` or a session's `ctx`. Loading and listing together get 15 seconds; a failure is logged and the setting says the options couldn't be loaded. This runs the extension's code on the server whenever its setting is shown, even when no agent uses it: trust it as you would its tools. Long lists are searchable and grouped by `group`. The value kept is the option's `value`, at most 512 characters. Voice is the example: its model setting lists every speech-to-text model of the providers the person is connected to (`plugins/extensions/voice`).
+
+## Models of every kind
+
+Pi runs chat, image and classifier models, and an extension reaches them through Pi (`ctx.modelRegistry`). For kinds Pi has none of, PiSpark gives `pispark.models`, shaped like Pi's registry: find models of a kind, then use one with the call for that kind. Each model belongs to one of Pi's providers the person is connected to, and PiSpark uses the same sign-in: an extension never asks for a key of its own. A provider signed in with an account (OAuth) is for chat and offers none of these.
+
+| Kind | Find | Use | From |
+| --- | --- | --- | --- |
+| `automatic-speech-recognition` | `getAvailableOfType("automatic-speech-recognition")` | `transcribe(model, audio)` → `{ text }` | OpenAI, Groq, OpenRouter (its own list of models) |
+
+More kinds (text to speech, embeddings, realtime) are added the same way when something needs them: a name from Hugging Face's tasks and one call. Providers & models shows what each provider's models do.
 
 ## Sessions and processes from code
 

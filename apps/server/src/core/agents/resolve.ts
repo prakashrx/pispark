@@ -1,6 +1,6 @@
 import { declaredSettings, fits, flagValue } from "./extension-settings.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 import type {
   DiscoveredTool,
   ItemType,
@@ -252,7 +252,7 @@ function treeIdentity(dir: string, main: string): string {
   return digest(readFileSync(main) + "\n" + parts.sort().join("\n"));
 }
 /** An extension folder (`extensions/<name>/index.ts`) is all of its files; a single-file extension is that file. */
-const extensionIdentity = (location: string): string =>
+export const extensionIdentity = (location: string): string =>
   /^index\.(ts|js|mjs)$/.test(basename(location)) ? treeIdentity(dirname(location), location) : digest(readFileSync(location));
 
 /**
@@ -474,6 +474,30 @@ export function extensionCatalog(store: AgentStore): ExtensionCatalogEntry[] {
       }),
     };
   });
+}
+
+/**
+ * The extension whose `setting` is a choice it fills in (`pispark.settings.choices`), by its name:
+ * the one in the agent's setup when an agent is given, otherwise the one Settings › Extensions
+ * lists. Its entry file, or undefined when no such extension declares that setting.
+ */
+export function choiceExtension(store: AgentStore, name: string, setting: string, agent?: string): string | undefined {
+  let location: string | undefined;
+  if (agent) {
+    try {
+      location = resolveSetup(store, { agent }).extensionPaths.find((path) => extensionName(path) === name);
+    } catch {
+      return undefined;
+    }
+  }
+  location ??= extensionsWithSettings(store).get(name)?.item.location;
+  return location && declaredSettings(location).some((s) => s.name === setting && s.supplied) ? location : undefined;
+}
+
+/** An extension's name as an agent lists it: its folder, or its file without the extension. */
+export function extensionName(path: string): string {
+  const file = basename(path);
+  return /^index\.[cm]?[jt]s$/.test(file) ? basename(dirname(path)) : basename(file, extname(file));
 }
 
 /** The icon of an extension Settings › Extensions lists, by its name. */
