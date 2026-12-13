@@ -170,6 +170,8 @@ export interface SessionHost {
   mcp?(): Promise<McpHome>;
   /** The person chose a secret for an extension's setting in the conversation: keep it for the agent. */
   keepSecretSetting?(metadata: SessionMetadata, extension: string, flag: string, secret: string): void;
+  /** Readies the session's model runtime for a switch to a provider: its key from Secrets, a server added since. */
+  readyProvider?(runtime: AgentSession["modelRuntime"], provider: string): Promise<void>;
   /** The model the session runs: a provider's (chosen as Ask, agent and defaults say) or the tests' fixed one. */
   model(metadata: SessionMetadata, setup: Setup): Promise<{ managed?: ModelSelection; fixed?: { provider: Provider; id: string } }>;
   /** The session as the list shows it. */
@@ -1173,6 +1175,7 @@ export class Session {
     const choice = change.model;
     if (choice) {
       // Pick up explicitly refreshed provider catalogs, including in an already-open session.
+      await this.host.readyProvider?.(session.modelRuntime, choice.provider);
       const refreshed = await session.modelRuntime.refresh({ providers: [choice.provider], allowNetwork: false });
       if (refreshed.aborted || refreshed.errors.size) throw new RuntimeError("configuration");
       const model = session.modelRuntime.getModel(choice.provider, choice.id);

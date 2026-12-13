@@ -613,6 +613,18 @@ export const icons = {
       },
     },
   ],
+  /** A model server of your own. */
+  server: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M4 5a1 1 0 011-1h14a1 1 0 011 1v5H4V5zm0 5h16v5H4v-5zm0 5h16v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zM7.5 7h.01M7.5 12.5h.01M7.5 18h.01",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "stroke-width": "1.75",
+      },
+    },
+  ],
   power: [
     {
       tag: "path",

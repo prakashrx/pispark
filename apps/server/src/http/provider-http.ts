@@ -23,6 +23,7 @@ const BODIES = {
     models: Type.Array(exact({ provider, id: short(256), thinking: Type.Optional(Type.Enum([...THINKING_LEVELS])) }), { maxItems: 64 }),
   }),
   provider: taking({ provider }),
+  none: taking({}),
   secret: taking({ provider, secret: Type.Union([Type.Null(), Type.String({ pattern: "^[A-Z][A-Z0-9_]{0,63}$" })]) }),
   start: taking({ provider, method: Type.Enum(["api_key", "oauth"]) }),
   attempt: taking({ id }),
@@ -86,6 +87,11 @@ export class ProviderHttp {
           const { provider, secret } = BODIES.secret(input);
           await deadline(this.settings.setSecretKey(provider, secret), 15_000);
           break;
+        }
+        case "/api/providers/servers/connect": {
+          BODIES.none(input);
+          sendJson(response, 201, await this.auth.startServer(this.where(local)));
+          return;
         }
         case "/api/providers/auth/start": {
           const { provider, method } = BODIES.start(input);

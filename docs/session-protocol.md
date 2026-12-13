@@ -14,7 +14,7 @@ There is no configuration file. Start the server (`npm run dev` or `npm start`) 
 ├── keys/<agent id>.json   what an agent's code keeps private (docs/extensions.md, Keys); never served
 ├── app-builder/<app id>/   App Builder's own: an app as it was before its newest change, for Undo (docs/agents.md)
 ├── sessions/<id>/          session.json, Pi's transcript, files/ (attachments), an optional agent/ layer (deleting a session removes it)
-├── providers/           Pi's auth.json, settings.json and model files
+├── providers/           Pi's auth.json, settings.json and model files; servers.json (your own model servers)
 └── logs/
 ```
 

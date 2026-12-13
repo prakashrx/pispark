@@ -7,6 +7,7 @@ import { providerStores, ModelDefaults, SecretKeys } from "../../src/core/runtim
 import { Secrets } from "../../src/core/secrets/secrets.js";
 import { nativeModelRuntime } from "../../src/core/runtime/native-model-runtime.js";
 import { ProviderSettings } from "../../src/core/runtime/provider-settings.js";
+import { ModelServers, serverProvider } from "../../src/core/runtime/model-servers.js";
 export class AuthProviderControl extends LocalProviderControl {
   syncFails = false;
   refreshes = 0;
@@ -137,9 +138,13 @@ export async function localProviderSettings(
   await keys.load();
   // The same vault a SessionRuntime with home `<root>/pispark` reads.
   const secrets = new Secrets(secretsDir, {});
-  const allowed = (id: string) => id === "pispark-local-test";
+  // The local fixture, and the person's own servers (on this computer in tests).
+  const allowed = (id: string) => id === "pispark-local-test" || id.startsWith("server-");
   const runtime = await nativeModelRuntime({ ...stores, modelsPath });
   runtime.registerNativeProvider(control.native());
+  const servers = new ModelServers(root);
+  await servers.load();
+  for (const s of servers.list) runtime.registerProvider(s.id, serverProvider(s));
   await runtime.refresh({ allowNetwork: false });
   const settings = new ProviderSettings(
     runtime,
@@ -154,6 +159,7 @@ export async function localProviderSettings(
     [control.native],
     keys,
     secrets,
+    servers,
   );
   return {
     settings,

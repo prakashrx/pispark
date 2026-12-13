@@ -5,7 +5,7 @@
    * sign-in screen (a key goes to Secrets; a sign-in on the provider's page follows Pi's steps).
    * Signed in: one quiet line saying how, with the key pill or "Sign in again".
    */
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import Button from "../../../lib/ui/Button.svelte";
   import ProviderModels from "./ProviderModels.svelte";
   import SecretField from "../../secrets/SecretField.svelte";
@@ -22,6 +22,7 @@
     ondisconnect,
     onsecret,
     ondone,
+    justConnected,
   }: {
     provider: ProviderInfo;
     busy: boolean;
@@ -32,19 +33,24 @@
     onsecret: (name: string | undefined) => void;
     /** Closes the dialog (Done, after connecting). */
     ondone?: () => void;
+    /** It was connected a moment ago, so this says so (how) and goes on to choosing its models. */
+    justConnected?: string;
   } = $props();
   const keyMethod = $derived(provider.methods.find((m) => m.type === "api_key"));
   const oauth = $derived(provider.methods.some((m) => m.type === "oauth" && m.interactive));
   // A sign-in on the provider's own page comes first when it has one (a subscription); a key is a link
   // away. A key alone goes to Secrets; a key with more (an account, a region) follows Pi's questions.
   const keyWay = $derived(keyMethod?.keyOnly ? ("key" as const) : keyMethod?.interactive ? ("steps" as const) : undefined);
-  const ways = $derived([...(oauth ? (["browser"] as const) : []), ...(keyWay ? [keyWay] : [])]);
+  // A server of your own has its address and, when it asks for one, a key: no sign-in.
+  const ways = $derived(provider.server ? [] : [...(oauth ? (["browser"] as const) : []), ...(keyWay ? [keyWay] : [])]);
   const keyName = $derived(secretName(`${provider.name} API key`));
   const signedIn = $derived(provider.configured && !provider.secretMissing && provider.health !== "expired");
   let again = $state(false);
   let auth = $state<AuthClient>();
   /** How it was just connected, for the finish: shown once the catalog says it's signed in. */
-  let connected = $state<string>();
+  let connected = $state<string | undefined>(untrack(() => justConnected));
+  /** Just connected: says so, and goes on to choosing its models. */
+  const justDone = $derived(!!connected && signedIn);
   function start(way: "browser" | "steps") {
     auth?.dispose();
     const client = new AuthClient(() => {
@@ -75,7 +81,7 @@
   {#if provider.secretMissing}<p class="inline-note" data-tone="warning" role="status">
       ! {provider.secret} isn't in your Secrets any more. Paste the key again, or choose another.
     </p>{/if}
-  {#if connected && signedIn}
+  {#if justDone}
     <div class="done" role="status">
       <span class="tick" aria-hidden="true">✓</span>
       <p class="done-title">Connected to {provider.name}</p>
@@ -93,6 +99,19 @@
       >
         Done
       </Button>
+    </div>
+  {:else if provider.server}
+    <div class="signed">
+      <span class="text"><span class="label">Address</span><span class="hint mono">{provider.server.address}</span></span>
+    </div>
+    <div class="signed">
+      <span class="text">
+        <span class="label">Key</span>
+        <span class="hint">
+          {provider.secret ? "Used for every session; kept in your Secrets." : "None. Add one if the server asks for it."}
+        </span>
+      </span>
+      <SecretField label={`${provider.name} key`} value={provider.secret} suggested={keyName} disabled={busy} onpick={onsecret} />
     </div>
   {:else if ways.length && (!signedIn || again)}
     <SignIn
@@ -128,11 +147,42 @@
     <p class="inline-note" data-tone="info">Set up this provider on the computer PiSpark runs on. Pi supplies no sign-in for it here.</p>
   {/if}
   <!-- Models matter once it is signed in; until then the sign-in is the whole page. -->
-  {#if (signedIn && !connected) || !ways.length}
+  {#if !connected && (signedIn || !ways.length)}
     <p class="pick-head">Your models from {provider.name}</p>
     <ProviderModels providers={[provider]} onrefresh={onrefreshmodels} />
   {/if}
-  {#if provider.stored}
+  <!-- Removing it waits until it's set up: not on the screen that says it just connected. -->
+  {#if !justDone && provider.server}
+    <div class="danger-zone">
+      {#if confirming}
+        <p class="text-sm" role="alert">
+          Remove {provider.name}? Its models leave your list. The server itself, and any key in your Secrets, stay as they are.
+        </p>
+        <div class="flex gap-2 shrink-0">
+          <Button size="compact" onclick={() => (confirming = false)}>Cancel</Button>
+          <Button
+            size="compact"
+            variant="destructive"
+            loading={busy}
+            aria-label={`Confirm remove ${provider.name}`}
+            onclick={async () => {
+              if (await ondisconnect()) confirming = false;
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      {:else}
+        <div>
+          <p class="text-sm font-medium">Your server</p>
+          <p class="text-[0.8125rem] text-muted-foreground">Stop using {provider.name} in PiSpark.</p>
+        </div>
+        <Button size="compact" variant="destructive" aria-label={`Remove ${provider.name}`} onclick={() => (confirming = true)}>
+          Remove
+        </Button>
+      {/if}
+    </div>
+  {:else if !justDone && provider.stored}
     <div class="danger-zone">
       {#if confirming}
         <p class="text-sm" role="alert">
@@ -240,6 +290,10 @@
   .signed .hint {
     font-size: var(--text-xs);
     color: var(--muted-foreground);
+  }
+  .mono {
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
   }
   .link {
     font-size: var(--text-sm);

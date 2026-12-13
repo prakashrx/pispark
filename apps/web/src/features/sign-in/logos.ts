@@ -3,6 +3,8 @@
  * brand's colours where it has them, otherwise drawn in the text colour. A provider without one
  * shows its initial.
  */
+import type { ServerKind } from "../../../../server/src/contract/provider-protocol";
+
 const files = import.meta.glob<string>("./logos/*.svg", { query: "?raw", import: "default", eager: true });
 const svg = (name: string) => files[`./logos/${name}.svg`]!;
 
@@ -49,4 +51,11 @@ export const LOGOS: Record<string, string> = {
   "xiaomi-token-plan-sgp": svg("xiaomimimo"),
   zai: svg("zai"),
   "zai-coding-cn": svg("zai"),
+};
+
+/** Your own servers' logos, by the software they run (those LobeHub has). */
+export const SERVER_LOGOS: Partial<Record<ServerKind, string>> = {
+  ollama: svg("ollama"),
+  lmstudio: svg("lmstudio"),
+  vllm: svg("vllm-color"),
 };

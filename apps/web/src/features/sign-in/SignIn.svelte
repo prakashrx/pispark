@@ -27,6 +27,8 @@
     ways,
     keyName,
     flow,
+    title,
+    lead: ownLead,
     onkey,
     onstart,
     oncancel,
@@ -40,6 +42,9 @@
     keyName: string;
     /** The running sign-in, once started. */
     flow?: SignInFlow;
+    /** Its own heading and line, when it isn't signing in to a service (connecting a server). */
+    title?: string;
+    lead?: string;
     /** A key was chosen or pasted (saved in Secrets by then). */
     onkey: (secret: string) => void;
     /** Start the service's own sign-in, or its questions. */
@@ -80,19 +85,20 @@
   let pasteInstead = $state(false);
 
   const lead = $derived(
-    way === "key"
-      ? `Paste your ${service} API key.`
-      : way === "steps"
-        ? `${service} asks for a few details. They stay on ${theComputer()}.`
-        : device
-          ? `Enter this code on ${service}'s page. This finishes by itself.`
-          : carryBack && (elsewhere || pasteInstead)
-            ? /code/i.test(carryBack.message) && !/redirect|address|url/i.test(carryBack.message)
-              ? `Sign in on ${service}'s page, then paste the code it shows.`
-              : `Sign in on ${service}'s page. The page it sends you back to won't load here; that's expected: paste its address.`
-            : link
-              ? `Finish signing in on ${service}'s page. This finishes by itself.`
-              : `You'll sign in on ${service}'s own page.`,
+    ownLead ??
+      (way === "key"
+        ? `Paste your ${service} API key.`
+        : way === "steps"
+          ? `${service} asks for a few details. They stay on ${theComputer()}.`
+          : device
+            ? `Enter this code on ${service}'s page. This finishes by itself.`
+            : carryBack && (elsewhere || pasteInstead)
+              ? /code/i.test(carryBack.message) && !/redirect|address|url/i.test(carryBack.message)
+                ? `Sign in on ${service}'s page, then paste the code it shows.`
+                : `Sign in on ${service}'s page. The page it sends you back to won't load here; that's expected: paste its address.`
+              : link
+                ? `Finish signing in on ${service}'s page. This finishes by itself.`
+                : `You'll sign in on ${service}'s own page.`),
   );
   const other = (w: Way) => (w === "browser" ? `Sign in with ${service} instead` : "Use an API key instead");
   function go(w: Way) {
@@ -159,7 +165,7 @@
   }
 </script>
 
-<section class="sign-in" aria-label={`Sign in to ${service}`}>
+<section class="sign-in" aria-label={title ?? `Sign in to ${service}`}>
   <span
     class="mark"
     class:pulse={way !== "key" &&
@@ -168,7 +174,7 @@
   >
     <ServiceMark {id} name={service} size="lg" />
   </span>
-  <h3 class="title">Sign in to {service}</h3>
+  <h3 class="title">{title ?? `Sign in to ${service}`}</h3>
   <p class="lead">{lead}</p>
 
   {#if way === "key"}
@@ -309,10 +315,10 @@
   {/if}
   {#if flow?.error}<p class="meta error" role="alert">{flow.error}</p>{/if}
 
-  {#if ways.length > 1 || elsewhere}
+  {#if ways.length > 1 || (elsewhere && way === "browser")}
     <div class="others">
       {#each ways.filter((w) => w !== way) as w (w)}<button type="button" class="link" onclick={() => go(w)}>{other(w)}</button>{/each}
-      {#if elsewhere && way !== "key"}<span class="where">You're signing in from another device</span>{/if}
+      {#if elsewhere && way === "browser"}<span class="where">You're signing in from another device</span>{/if}
     </div>
   {/if}
 </section>
