@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
 import type { AuthInteraction } from "@earendil-works/pi-ai";
 import { ProviderError } from "./provider-errors.js";
-import { SERVER_PREFIX } from "../../contract/provider-protocol.js";
+import { SERVER_PREFIX, type ServerKind } from "../../contract/provider-protocol.js";
 
 /**
  * The person's own model servers: anything that speaks the OpenAI format at an address (Ollama,
@@ -18,6 +18,8 @@ export interface ModelServer {
   name: string;
   /** Where its OpenAI-format API is, such as `http://localhost:11434/v1`. */
   address: string;
+  /** The software it runs, when PiSpark knows it: its logo. */
+  kind?: ServerKind;
   models: ServerModel[];
 }
 /** A model as the server describes it; what it doesn't say is left out. */
@@ -141,52 +143,93 @@ function modelOf(entry: unknown): ServerModel | undefined {
   };
 }
 
-/**
- * Ollama lists only names in the OpenAI format; its own API says which models chat, which see
- * images and how long a context each was made for. Embedding models are left out.
- */
-async function ollamaDetails(
-  fetcher: Fetch,
-  origin: string,
-  models: ServerModel[],
-  signal: AbortSignal,
-): Promise<ServerModel[] | undefined> {
+/** The server software PiSpark knows, by its id (the one its logo has), with its name. */
+const KINDS: Record<ServerKind, string> = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp" };
+/** Which software a server runs: Ollama by its own API, the others by the owner their model list names. */
+async function kindOf(fetcher: Fetch, origin: string, owner: unknown, signal: AbortSignal): Promise<ServerKind | undefined> {
+  if (owner === "llamacpp") return "llamacpp";
+  if (owner === "vllm") return "vllm";
+  if (owner === "organization_owner") return "lmstudio";
   try {
     const version = (await getJson(fetcher, `${origin}/api/version`, undefined, signal)) as { version?: unknown };
-    if (typeof version?.version !== "string") return undefined;
+    return typeof version?.version === "string" ? "ollama" : undefined;
   } catch {
     return undefined;
   }
-  const detailed = await Promise.all(
-    models.slice(0, 64).map(async (m) => {
-      try {
-        const show = (await getJson(fetcher, `${origin}/api/show`, undefined, signal, { model: m.id })) as {
-          capabilities?: unknown;
-          model_info?: Record<string, unknown>;
-        };
-        const can = Array.isArray(show.capabilities) ? show.capabilities : [];
-        if (can.length && !can.includes("completion")) return undefined;
-        const context = Object.entries(show.model_info ?? {}).find(([k]) => k.endsWith(".context_length"))?.[1];
-        return {
-          ...m,
-          ...(positive(context) ? { contextWindow: positive(context) } : {}),
-          ...(can.includes("vision") ? { images: true as const } : {}),
-        };
-      } catch {
-        return m;
-      }
-    }),
-  );
-  return [...detailed.filter((m): m is ServerModel => !!m), ...models.slice(64)];
 }
+/** A context length to use: the one a model runs with now, else the one it was made for. */
+const contextOf = (running: unknown, made: unknown) => positive(running) ?? positive(made);
+/**
+ * What Ollama and LM Studio say of their models in their own APIs, since their OpenAI-format lists
+ * give only names: which chat (embedding models are left out), which see images, and the context
+ * each runs with. Undefined when the API doesn't answer as expected.
+ */
+const DETAILS: Partial<
+  Record<
+    ServerKind,
+    (
+      fetcher: Fetch,
+      origin: string,
+      models: ServerModel[],
+      key: string | undefined,
+      signal: AbortSignal,
+    ) => Promise<ServerModel[] | undefined>
+  >
+> = {
+  async ollama(fetcher, origin, models, key, signal) {
+    const running = (await getJson(fetcher, `${origin}/api/ps`, key, signal).catch(() => ({}))) as {
+      models?: { name?: unknown; context_length?: unknown }[];
+    };
+    const shown = await Promise.all(
+      models.slice(0, 64).map(async (m) => {
+        try {
+          const show = (await getJson(fetcher, `${origin}/api/show`, key, signal, { model: m.id })) as {
+            capabilities?: unknown;
+            model_info?: Record<string, unknown>;
+          };
+          const can = Array.isArray(show.capabilities) ? show.capabilities : [];
+          if (can.length && !can.includes("completion")) return undefined;
+          const made = Object.entries(show.model_info ?? {}).find(([k]) => k.endsWith(".context_length"))?.[1];
+          const now = running.models?.find((r) => r.name === m.id)?.context_length;
+          const contextWindow = contextOf(now, made);
+          return { ...m, ...(contextWindow ? { contextWindow } : {}), ...(can.includes("vision") ? { images: true as const } : {}) };
+        } catch {
+          return m;
+        }
+      }),
+    );
+    return [...shown.filter((m): m is ServerModel => !!m), ...models.slice(64)];
+  },
+  async lmstudio(fetcher, origin, models, key, signal) {
+    const own = (await getJson(fetcher, `${origin}/api/v1/models`, key, signal)) as {
+      models?: {
+        key?: unknown;
+        type?: unknown;
+        max_context_length?: unknown;
+        loaded_instances?: { config?: { context_length?: unknown } }[];
+        capabilities?: { vision?: unknown };
+      }[];
+    };
+    if (!Array.isArray(own?.models)) return undefined;
+    return models.flatMap((m) => {
+      const found = own.models!.find((o) => o.key === m.id);
+      if (!found) return [m];
+      if (typeof found.type === "string" && found.type.startsWith("embedding")) return [];
+      const contextWindow = contextOf(found.loaded_instances?.[0]?.config?.context_length, found.max_context_length);
+      return [
+        { ...m, ...(contextWindow ? { contextWindow } : {}), ...(found.capabilities?.vision === true ? { images: true as const } : {}) },
+      ];
+    });
+  },
+};
 
-/** What a server says of itself: its OpenAI-format address and its chat models. */
+/** What a server says of itself: its OpenAI-format address, its chat models, and which software it runs. */
 export async function readServer(
   input: string,
   key: string | undefined,
   signal: AbortSignal,
   fetcher: Fetch = fetch,
-): Promise<{ address: string; models: ServerModel[]; kind?: string }> {
+): Promise<{ address: string; models: ServerModel[]; kind?: ServerKind }> {
   let first: ServerError | undefined;
   for (const address of addressesOf(input)) {
     try {
@@ -197,11 +240,10 @@ export async function readServer(
         .slice(0, MAX_MODELS)
         .map(modelOf)
         .filter((m): m is ServerModel => !!m);
-      const owner = (entries[0] as { owned_by?: unknown } | undefined)?.owned_by;
       const origin = new URL(address).origin;
-      const ollama = await ollamaDetails(fetcher, origin, models, signal);
-      const kind = ollama ? "Ollama" : owner === "llamacpp" ? "llama.cpp" : owner === "vllm" ? "vLLM" : undefined;
-      return { address, models: ollama ?? models, ...(kind ? { kind } : {}) };
+      const kind = await kindOf(fetcher, origin, (entries[0] as { owned_by?: unknown } | undefined)?.owned_by, signal);
+      const detailed = kind && (await DETAILS[kind]?.(fetcher, origin, models, key, signal).catch(() => undefined));
+      return { address, models: detailed || models, ...(kind ? { kind } : {}) };
     } catch (error) {
       if (!(error instanceof ServerError)) throw error;
       // A key matters more than a path: the first answer that asks for one is the one to give.
@@ -280,6 +322,7 @@ export class ModelServers {
             id: v.id,
             name: v.name.slice(0, 80),
             address: v.address,
+            ...(typeof v.kind === "string" && v.kind in KINDS ? { kind: v.kind } : {}),
             models: v.models.map(savedModel).filter((m): m is ServerModel => !!m),
           },
         ];
@@ -322,7 +365,7 @@ export class ModelServers {
 export async function askForServer(
   interaction: AuthInteraction & { signal: AbortSignal },
   fetcher: Fetch = fetch,
-): Promise<{ name: string; address: string; models: ServerModel[]; key?: string }> {
+): Promise<{ name: string; address: string; models: ServerModel[]; kind?: ServerKind; key?: string }> {
   for (;;) {
     const typed = (await interaction.prompt({ type: "text", message: "Server address", placeholder: "http://localhost:11434" })).trim();
     let shown = typed;
@@ -341,7 +384,7 @@ export async function askForServer(
           if (!key) throw new ServerError("needs-key");
         }
       }
-      const suggested = found.kind ?? new URL(found.address).host;
+      const suggested = found.kind ? KINDS[found.kind] : new URL(found.address).host;
       const count = found.models.length;
       interaction.notify({
         type: "info",
@@ -350,7 +393,13 @@ export async function askForServer(
       const name = (await interaction.prompt({ type: "text", message: "What should PiSpark call it?", placeholder: suggested }))
         .trim()
         .slice(0, 80);
-      return { name: name || suggested, address: found.address, models: found.models, ...(key ? { key } : {}) };
+      return {
+        name: name || suggested,
+        address: found.address,
+        models: found.models,
+        ...(found.kind ? { kind: found.kind } : {}),
+        ...(key ? { key } : {}),
+      };
     } catch (error) {
       if (interaction.signal.aborted) throw error;
       if (error instanceof ServerError) interaction.notify({ type: "info", message: troubleWords(error, shown) });

@@ -214,6 +214,7 @@ export class ProviderSettings {
     const keyOnly = new Map(await Promise.all(all.map(async (p) => [p.id, await this.keyOnly(p)] as const)));
     const providers: ProviderInfo[] = all.map((p) => {
       const status = this.runtime.getProviderAuthStatus(p.id);
+      const server = this.servers?.get(p.id);
       return {
         id: text(p.id, 128),
         name: text(p.name),
@@ -244,7 +245,7 @@ export class ProviderSettings {
         source: stored.has(p.id) ? "stored" : fromSecrets[p.id] ? "secret" : status.configured ? "host" : "none",
         ...(this.keys?.value[p.id] ? { secret: this.keys.value[p.id] } : {}),
         ...(this.keys?.value[p.id] && !fromSecrets[p.id] ? { secretMissing: true as const } : {}),
-        ...(this.servers?.get(p.id) ? { server: { address: text(this.servers.get(p.id)!.address, 2048) } } : {}),
+        ...(server ? { server: { address: text(server.address, 2048), ...(server.kind ? { kind: server.kind } : {}) } } : {}),
         models: this.runtime
           .getModels(p.id)
           .slice(0, 4096)
@@ -437,7 +438,13 @@ export class ProviderSettings {
         const secret = this.keepKey(found.name, found.key);
         await this.keys.save({ ...this.keys.value, [id]: secret });
       }
-      await this.addServer({ id, name: found.name, address: found.address, models: found.models });
+      await this.addServer({
+        id,
+        name: found.name,
+        address: found.address,
+        ...(found.kind ? { kind: found.kind } : {}),
+        models: found.models,
+      });
       await this.applySecretKeys();
     } finally {
       release();

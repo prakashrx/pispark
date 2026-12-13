@@ -7,6 +7,8 @@ export type Offer = "chat" | "image" | "classifier" | ModelKind;
 /** The person's own model servers are providers whose ids start so: none of Pi's does. */
 export const SERVER_PREFIX = "server-";
 export const isServer = (provider: string) => provider.startsWith(SERVER_PREFIX);
+/** The server software PiSpark knows (by the id its logo has). */
+export type ServerKind = "ollama" | "lmstudio" | "vllm" | "llamacpp";
 export interface ModelChoice {
   provider: string;
   id: string;
@@ -46,8 +48,8 @@ export interface ProviderInfo {
   secretMissing?: true;
   /** A saved sign-in that no longer works (checked when asked: `GET /api/providers?check`). */
   health?: "expired";
-  /** One of the person's own servers (Ollama, LM Studio…): where PiSpark reaches it. */
-  server?: { address: string };
+  /** One of the person's own servers (Ollama, LM Studio…): where PiSpark reaches it, and the software it runs when known. */
+  server?: { address: string; kind?: ServerKind };
 }
 export interface ProviderCatalog {
   providers: ProviderInfo[];

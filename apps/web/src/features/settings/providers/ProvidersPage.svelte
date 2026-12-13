@@ -144,7 +144,7 @@
   {/snippet}
   {#each client.yours as model (modelKey(model))}
     <div class="row">
-      <ServiceMark id={model.provider} name={model.providerName} />
+      <ServiceMark id={model.provider} name={model.providerName} kind={providers.find((p) => p.id === model.provider)?.server?.kind} />
       <span class="text">
         <span class="name" class:muted={!model.available}>{model.name}</span>
         {#if providers.find((p) => p.id === model.provider)?.health === "expired"}<span class="expired small">
@@ -189,7 +189,7 @@
   {/snippet}
   {#each yours as provider (provider.id)}
     <Line title={provider.name} popup onopen={() => (open = provider.id)}>
-      {#snippet lead()}<ServiceMark id={provider.id} name={provider.name} />{/snippet}
+      {#snippet lead()}<ServiceMark id={provider.id} name={provider.name} kind={provider.server?.kind} />{/snippet}
       {#snippet state()}
         {#if provider.secretMissing}<span class="expired small">! {provider.secret} is missing</span>
         {:else if provider.health === "expired"}<span class="expired small">! Sign-in expired</span>

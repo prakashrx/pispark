@@ -17,7 +17,10 @@ import { eventually } from "./fixtures/local-provider.js";
  * A model server that speaks the OpenAI format, as Ollama, LM Studio, vLLM or llama.cpp do: its
  * model list, and a streamed chat reply. `ollama` adds Ollama's own API; `key` makes it ask for one.
  */
-async function modelServer(t: { after: (fn: () => unknown) => void }, options: { ollama?: boolean; key?: string; root?: boolean } = {}) {
+async function modelServer(
+  t: { after: (fn: () => unknown) => void },
+  options: { ollama?: boolean; lmstudio?: boolean; key?: string; root?: boolean } = {},
+) {
   const seen: { path: string; authorization?: string; body?: Record<string, unknown> }[] = [];
   let models: Record<string, unknown>[] = [
     {
@@ -44,6 +47,21 @@ async function modelServer(t: { after: (fn: () => unknown) => void }, options: {
       return json(response, 401, { error: { message: "no key" } });
     if (path === `${prefix}/models`) return json(response, 200, { object: "list", data: models });
     if (options.ollama && path === "/api/version") return json(response, 200, { version: "0.40.0" });
+    if (options.ollama && path === "/api/ps") return json(response, 200, { models: [{ name: "qwen", context_length: 4096 }] });
+    if (options.lmstudio && path === "/api/v1/models")
+      return json(response, 200, {
+        models: [
+          {
+            type: "llm",
+            key: "gemma",
+            max_context_length: 262144,
+            loaded_instances: [{ config: { context_length: 8192 } }],
+            capabilities: { vision: true },
+          },
+          { type: "llm", key: "qwen", max_context_length: 131072, loaded_instances: [], capabilities: { vision: false } },
+          { type: "embedding", key: "nomic-embed" },
+        ],
+      });
     if (options.ollama && path === "/api/show") {
       const model = body?.model;
       if (model === "embedder") return json(response, 200, { capabilities: ["embedding"], model_info: {} });
@@ -90,16 +108,27 @@ test("readServer: the models a server lists, with what it says of each; Ollama's
   const plain = await modelServer(t);
   const read = await readServer(plain.origin, undefined, AbortSignal.timeout(5000));
   assert.equal(read.address, `${plain.origin}/v1`);
-  assert.equal(read.kind, "llama.cpp");
+  assert.equal(read.kind, "llamacpp");
   assert.deepEqual(read.models, [{ id: "small-chat", contextWindow: 8192, images: true }, { id: "plain" }]);
 
+  // Ollama: the context a running model has, else the one it was made for; embedding models left out.
   const ollama = await modelServer(t, { ollama: true });
   ollama.models = [{ id: "qwen" }, { id: "seer" }, { id: "embedder" }].map((m) => ({ ...m, object: "model", owned_by: "library" }));
   const found = await readServer(`${ollama.origin}/v1`, undefined, AbortSignal.timeout(5000));
-  assert.equal(found.kind, "Ollama");
+  assert.equal(found.kind, "ollama");
   assert.deepEqual(found.models, [
-    { id: "qwen", contextWindow: 32768 },
+    { id: "qwen", contextWindow: 4096 },
     { id: "seer", contextWindow: 32768, images: true },
+  ]);
+
+  // LM Studio: the same from its own API.
+  const lmstudio = await modelServer(t, { lmstudio: true });
+  lmstudio.models = ["gemma", "qwen", "nomic-embed"].map((id) => ({ id, object: "model", owned_by: "organization_owner" }));
+  const studio = await readServer(lmstudio.origin, undefined, AbortSignal.timeout(5000));
+  assert.equal(studio.kind, "lmstudio");
+  assert.deepEqual(studio.models, [
+    { id: "gemma", contextWindow: 8192, images: true },
+    { id: "qwen", contextWindow: 131072 },
   ]);
 
   // A server at its root (some gateways) is found when /v1 isn't there.
@@ -194,7 +223,7 @@ test("ProviderSettings: a server is connected in steps, its models join the pick
 
   const info = (await f.settings.catalog()).providers.find((p) => p.id === "server-llama-cpp")!;
   assert.equal(info.name, "llama.cpp");
-  assert.deepEqual(info.server, { address: `${server.origin}/v1` });
+  assert.deepEqual(info.server, { address: `${server.origin}/v1`, kind: "llamacpp" });
   assert.deepEqual(info.offers, ["chat"]);
   assert.deepEqual(
     info.models.map((m) => [m.id, m.available, m.input, m.contextWindow]),
