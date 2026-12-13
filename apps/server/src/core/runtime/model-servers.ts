@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
 import type { AuthInteraction } from "@earendil-works/pi-ai";
 import { ProviderError } from "./provider-errors.js";
+import { SERVER_PREFIX } from "../../contract/provider-protocol.js";
 
 /**
  * The person's own model servers: anything that speaks the OpenAI format at an address (Ollama,
@@ -12,7 +13,7 @@ import { ProviderError } from "./provider-errors.js";
  * The address is reached from the server PiSpark runs on.
  */
 export interface ModelServer {
-  /** The provider's id: `server-` and the name it was added with, so it never takes one of Pi's. */
+  /** The provider's id: `server-` and the name it was added with (`SERVER_PREFIX`), so it never takes one of Pi's. */
   id: string;
   name: string;
   /** Where its OpenAI-format API is, such as `http://localhost:11434/v1`. */
@@ -220,8 +221,8 @@ export function serverId(name: string, taken: (id: string) => boolean): string {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 40) || "server";
-  let id = `server-${slug}`;
-  for (let n = 2; taken(id); n++) id = `server-${slug}-${n}`;
+  let id = `${SERVER_PREFIX}${slug}`;
+  for (let n = 2; taken(id); n++) id = `${SERVER_PREFIX}${slug}-${n}`;
   return id;
 }
 

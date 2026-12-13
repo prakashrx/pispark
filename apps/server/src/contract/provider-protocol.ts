@@ -4,6 +4,9 @@ import type { ModelKind } from "./extension.js";
 
 /** What a provider's models do: Pi's own kinds, and those PiSpark provides (`ModelKind`). */
 export type Offer = "chat" | "image" | "classifier" | ModelKind;
+/** The person's own model servers are providers whose ids start so: none of Pi's does. */
+export const SERVER_PREFIX = "server-";
+export const isServer = (provider: string) => provider.startsWith(SERVER_PREFIX);
 export interface ModelChoice {
   provider: string;
   id: string;

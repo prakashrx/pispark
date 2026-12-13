@@ -21,7 +21,10 @@
   import ServiceMark from "../../sign-in/ServiceMark.svelte";
   import { offerOf } from "../../sign-in/services";
   import { useSessions } from "../../workspace/session-client.svelte";
-  import { providerErrorMessages } from "../../../../../server/src/contract/provider-protocol";
+  import { providerErrorMessages, SERVER_PREFIX } from "../../../../../server/src/contract/provider-protocol";
+  import { AuthClient } from "../provider-client.svelte";
+  import SignIn from "../../sign-in/SignIn.svelte";
+  import { theComputer } from "../../../lib/where";
   import { offersIn, type ProviderInfo } from "./types";
 
   const client = useSessions().providers;
@@ -30,9 +33,29 @@
   let notice = $state("");
   /** The provider open in its dialog. */
   let open = $state<string>();
-  /** Adding a provider: choosing one (true), or signing in to the chosen one. */
+  /** Adding a provider: choosing one (true), or signing in to the chosen one (`SERVER_PREFIX`: a server of your own). */
   let adding = $state<true | string>();
   let query = $state("");
+  /** Words that find "Your own server" in the list. */
+  const SERVER_WORDS = "your own server local self-hosted ollama lm studio vllm llama.cpp litellm gateway openai format sglang";
+  const showServer = $derived(!query.trim() || SERVER_WORDS.includes(query.trim().toLowerCase()));
+  /** Connecting a server of your own, and how the one just connected is reached. */
+  let server = $state<AuthClient>();
+  let justConnected = $state<{ id: string; how: string }>();
+  function connectServer() {
+    server?.dispose();
+    const before = new Set(providers.map((p) => p.id));
+    const flow: AuthClient = new AuthClient(async () => {
+      if (flow.view?.state !== "saved") return;
+      await client.refresh();
+      const added = client.catalog.providers.find((p) => p.server && !before.has(p.id));
+      if (!added) return;
+      justConnected = { id: added.id, how: `At ${added.server!.address}` };
+      adding = added.id;
+    });
+    server = flow;
+    void flow.startServer();
+  }
 
   const providers = $derived(client.catalog.providers);
   const yours = $derived(providers.filter((p) => p.configured || p.secret));
@@ -51,22 +74,36 @@
   const opened = $derived(providers.find((p) => p.id === open));
   const chosen = $derived(typeof adding === "string" ? providers.find((p) => p.id === adding) : undefined);
 
-  /** How a provider is connected, in a few words. */
+  /** How a provider is connected, in a few words: a server of your own by where it is. */
   const how = (provider: ProviderInfo) =>
-    provider.source === "secret" ? `Key from ${provider.secret}` : provider.stored ? "Signed in" : `Set up on the host`;
+    provider.server
+      ? new URL(provider.server.address).host
+      : provider.source === "secret"
+        ? `Key from ${provider.secret}`
+        : provider.stored
+          ? "Signed in"
+          : `Set up on the host`;
 
   async function setDefault(model: { provider: string; id: string }) {
     if (await client.change("/default", { model: { provider: model.provider, id: model.id } }))
       notice = "Default saved. Used for new sessions; existing sessions keep their model.";
   }
-  async function disconnect(provider: string) {
-    const done = await client.change("/logout", { provider });
-    if (done) notice = "Saved sign-in removed.";
+  async function disconnect(provider: ProviderInfo) {
+    const done = await client.change("/logout", { provider: provider.id });
+    if (done) notice = provider.server ? `${provider.name} removed.` : "Saved sign-in removed.";
     return !!done;
+  }
+  function closeServer() {
+    server?.dispose();
+    server = undefined;
+    adding = true;
   }
   function closeAdding() {
     adding = undefined;
     query = "";
+    server?.dispose();
+    server = undefined;
+    justConnected = undefined;
   }
 </script>
 
@@ -76,12 +113,13 @@
     busy={client.busy}
     onrefreshstatus={() => void client.refresh({ check: true })}
     onrefreshmodels={() => void client.change("/refresh", { provider: provider.id })}
-    ondisconnect={() => disconnect(provider.id)}
+    ondisconnect={() => disconnect(provider)}
     onsecret={(secret) => void client.change("/secret", { provider: provider.id, secret: secret ?? null })}
     ondone={() => {
       open = undefined;
       closeAdding();
     }}
+    justConnected={justConnected?.id === provider.id ? justConnected.how : undefined}
   />
 {/snippet}
 
@@ -184,7 +222,21 @@
 
 {#if adding}
   <Modal label="Connect a provider" title="Connect a provider" size="wide" onclose={closeAdding}>
-    {#if chosen}
+    {#if adding === SERVER_PREFIX}
+      <button type="button" class="back" onclick={closeServer}><Icon name="back" class="h-4 w-4" />All providers</button>
+      <SignIn
+        id={SERVER_PREFIX}
+        service="your server"
+        ways={["steps"]}
+        keyName=""
+        flow={server}
+        title="Connect your own server"
+        lead={`Ollama, LM Studio, vLLM, llama.cpp, a LiteLLM gateway: anything that speaks the OpenAI format. PiSpark reaches it from ${theComputer()}.`}
+        onkey={() => {}}
+        onstart={connectServer}
+        oncancel={() => server?.dispose()}
+      />
+    {:else if chosen}
       <button type="button" class="back" onclick={() => (adding = true)}><Icon name="back" class="h-4 w-4" />All providers</button>
       {@render panel(chosen)}
     {:else}
@@ -195,12 +247,22 @@
         </Button>
       </div>
       <ul class="choices" aria-label="Providers">
+        {#if showServer}<li>
+            <Line
+              title="Your own server"
+              detail="Ollama, LM Studio, vLLM, llama.cpp or any OpenAI-format address"
+              onopen={() => (adding = SERVER_PREFIX)}
+            >
+              {#snippet lead()}<ServiceMark id={SERVER_PREFIX} name="Your own server" />{/snippet}
+              {#snippet state()}<span class="muted small">Chat</span>{/snippet}
+            </Line>
+          </li>{/if}
         {#each others as provider (provider.id)}<li>
             <Line title={provider.name} detail={offerOf(provider.id, provider.methods)} onopen={() => (adding = provider.id)}>
               {#snippet lead()}<ServiceMark id={provider.id} name={provider.name} />{/snippet}
               {#snippet state()}<span class="muted small">{offersIn(provider.offers)}</span>{/snippet}
             </Line>
-          </li>{:else}<li class="muted p-3">No matching providers.</li>{/each}
+          </li>{:else}{#if !showServer}<li class="muted p-3">No matching providers.</li>{/if}{/each}
       </ul>
     {/if}
   </Modal>

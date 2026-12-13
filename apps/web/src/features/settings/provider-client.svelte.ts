@@ -165,6 +165,10 @@ export class AuthClient {
   async start(provider: string, method: "api_key" | "oauth") {
     return this.begin(() => providerRequest<{ id: string; token: string }>("/auth/start", { provider, method }));
   }
+  /** Connects one of your own model servers: its steps are a sign-in's. */
+  async startServer() {
+    return this.begin(() => providerRequest<{ id: string; token: string }>("/servers/connect", {}));
+  }
   /**
    * Follows a sign-in another route started (an MCP server's): any sign-in the server runs is
    * observed, answered and cancelled the same way, by its own token.

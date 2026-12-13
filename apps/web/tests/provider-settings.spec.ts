@@ -381,3 +381,55 @@ hostedTest(
     ).toBeVisible();
   },
 );
+
+test("Your own server: connected in steps from Connect, its models chosen like any provider's, then removed", async ({ page, request }) => {
+  // A model server on this computer that speaks the OpenAI format, as Ollama or LM Studio do.
+  const { createServer } = await import("node:http");
+  const server = createServer((req, res) => {
+    res.writeHead(req.url === "/v1/models" ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(req.url === "/v1/models" ? { object: "list", data: [{ id: "small-chat", object: "model" }] } : {}));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = `127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await openLocal(page);
+    await add(page).click();
+    const dialog = page.getByRole("dialog", { name: "Connect a provider" });
+    // Found by what people call it.
+    await dialog.getByRole("textbox", { name: "Search providers" }).fill("ollama");
+    await dialog.getByRole("button", { name: /^Your own server/ }).click();
+    const steps = page.getByRole("region", { name: "Connect your own server" });
+    const where = steps.getByRole("textbox", { name: "Server address" });
+    await expect(where).toBeFocused();
+    // Nothing there: it says why, and asks again.
+    await where.fill("127.0.0.1:1");
+    await where.press("Enter");
+    await expect(steps.getByText(/Nothing answered at http:\/\/127\.0\.0\.1:1\/v1/)).toBeVisible();
+    await steps.getByRole("textbox", { name: "Server address" }).fill(address);
+    await steps.getByRole("textbox", { name: "Server address" }).press("Enter");
+    await expect(steps.getByText(`Found 1 model at http://${address}/v1.`)).toBeVisible();
+    const name = steps.getByRole("textbox", { name: "What should PiSpark call it?" });
+    await name.fill("Test box");
+    await name.press("Enter");
+    // It finishes like any provider: connected, then its models to choose.
+    await expect(page.getByRole("dialog").getByText("Connected to Test box")).toBeVisible();
+    await modelsOf(page)
+      .getByRole("checkbox", { name: /small-chat/ })
+      .check();
+    await expect.poll(async () => (await (await request.get("/api/providers")).json()).defaultModel?.id).toBe("small-chat");
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    await expect(summary(page, "Test box")).toContainText(address);
+
+    // Its own dialog: where it is, its key, and Remove.
+    await expand(page, "Test box");
+    await expect(page.getByRole("dialog", { name: "Test box" }).getByText(`http://${address}/v1`)).toBeVisible();
+    await page.getByRole("button", { name: "Remove Test box" }).click();
+    await page.getByRole("button", { name: "Confirm remove Test box" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(summary(page, "Test box")).toHaveCount(0);
+    expect((await (await request.get("/api/providers")).json()).models).toEqual([]);
+  } finally {
+    await request.post("/api/providers/logout", { data: { provider: "server-test-box" } });
+    server.close();
+  }
+});
