@@ -11,7 +11,7 @@ import { Secrets } from "../secrets/secrets.js";
 import { ProviderError } from "./provider-errors.js";
 import { RuntimeError } from "./errors.js";
 import { homePaths } from "../home.js";
-import { connectServer, ModelServers, readServer, serverId, serverProvider } from "./model-servers.js";
+import { askForServer, ModelServers, readServer, serverId, serverProvider } from "./model-servers.js";
 import type { AuthInteraction } from "@earendil-works/pi-ai";
 
 const text = (value: string, max = 256) => value.slice(0, max);
@@ -424,12 +424,12 @@ export class ProviderSettings {
   }
   /**
    * Connects one of the person's own servers through the steps of a sign-in: the address, a key if
-   * it asks for one (kept in Secrets), a name. Resolves with the new provider's id.
+   * it asks for one (kept in Secrets), a name.
    */
-  async connectServer(interaction: AuthInteraction & { signal: AbortSignal }): Promise<string> {
+  async connectServer(interaction: AuthInteraction & { signal: AbortSignal }): Promise<void> {
     if (!this.servers || !this.keys || !this.secrets) throw new ProviderError("provider-unavailable");
     this.healthy();
-    const found = await connectServer(interaction);
+    const found = await askForServer(interaction);
     const id = serverId(found.name, (taken) => !!this.runtime.getProvider(taken) || !!this.servers!.get(taken));
     const release = this.claim(id);
     try {
@@ -439,7 +439,6 @@ export class ProviderSettings {
       }
       await this.addServer({ id, name: found.name, address: found.address, models: found.models });
       await this.applySecretKeys();
-      return id;
     } finally {
       release();
     }

@@ -45,9 +45,7 @@ export class ProviderAuth {
       service: SERVER,
       method: "api_key",
       where,
-      run: async (interaction) => {
-        await this.settings.connectServer(interaction);
-      },
+      run: (interaction) => this.settings.connectServer(interaction),
     });
   }
   observe(id: string, token: string) {

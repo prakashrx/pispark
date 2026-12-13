@@ -319,7 +319,7 @@ export class ModelServers {
  * Connecting a server, as the steps of a sign-in: its address (asked again until it answers), a
  * key when it asks for one, and a name. Resolves with what to add; nothing is saved here.
  */
-export async function connectServer(
+export async function askForServer(
   interaction: AuthInteraction & { signal: AbortSignal },
   fetcher: Fetch = fetch,
 ): Promise<{ name: string; address: string; models: ServerModel[]; key?: string }> {
