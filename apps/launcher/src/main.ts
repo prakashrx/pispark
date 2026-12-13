@@ -72,17 +72,40 @@ async function status(install: Install) {
   return callControl<ControlStatus>(install.root, { cmd: "status" });
 }
 
-/** Starts the launcher in the background (detached, without a window) and waits until it answers. */
+/** How long to wait for a launcher that does not answer at all, and at most for a server still starting. */
+const LAUNCHER_MS = 40_000;
+const STARTING_MS = 10 * 60_000;
+
+/**
+ * Starts the launcher in the background (detached, without a window) and waits until PiSpark runs.
+ * It waits as long as the server is starting (the first start on a new computer can take minutes)
+ * and stops waiting once it stopped, so only a server that really did not start is a failure.
+ */
 async function startBackground(install: Install, release: Release): Promise<ControlStatus | undefined> {
   if (underSystemdInstalled(install)) systemd(install, "start");
   else spawn(release.windowless, [release.launcher, "run"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-  const until = Date.now() + 40_000;
-  while (Date.now() < until) {
+  const began = Date.now();
+  let told = false;
+  for (;;) {
     const s = await status(install);
-    if (s && s.server === "running") return s;
+    const waited = Date.now() - began;
+    if (s?.server === "running" || (s ? s.server !== "starting" || waited > STARTING_MS : waited > LAUNCHER_MS)) return s;
+    if (s && !told && waited > 15_000) {
+      told = true;
+      console.log("Still starting. The first start on a new computer can take a few minutes.");
+    }
     await new Promise((done) => setTimeout(done, 500));
   }
-  return status(install);
+}
+
+/** Says PiSpark did not start, with the end of its server log, which usually says why. */
+function notStarted(install: Install, s: ControlStatus | undefined): never {
+  const log = join(install.logs, "server.log");
+  console.error(s?.server === "starting" ? `PiSpark has not answered in ${STARTING_MS / 60_000} minutes.` : "PiSpark did not start.");
+  const tail = existsSync(log) ? readFileSync(log, "utf8").trimEnd().split(/\r?\n/).slice(-12).join("\n") : "";
+  if (tail) console.error(tail);
+  console.error(`See ${log}`);
+  process.exit(1);
 }
 
 /** Linux with the systemd service set up: systemd starts and stops PiSpark. */
@@ -146,10 +169,7 @@ async function setup(args: string[]) {
   console.log(`  the ${identity(name).command} command: ${bin}`);
   if (flag(args, "no-start")) return;
   const s = await startBackground(install, release);
-  if (s?.server !== "running") {
-    console.error(`PiSpark did not start. See ${join(install.logs, "server.log")}`);
-    process.exit(1);
-  }
+  if (s?.server !== "running") notStarted(install, s);
   if (flag(args, "no-open")) return void console.log(`PiSpark is running at ${s.address}`);
   if (openWindow(s.address)) return void console.log(`PiSpark is running at ${s.address}`);
   // No desktop: a server. Reach it from the person's own devices instead.
