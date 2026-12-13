@@ -3,22 +3,20 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { OwnTools } from "./session-requests.js";
 
 export const EXTENSION_TOOL = "pispark_extension";
-const name = Type.String({ maxLength: 64 });
-const parameters = Type.Union([
-  Type.Object({ action: Type.Literal("apply"), name }, { additionalProperties: false }),
-  Type.Object({ action: Type.Literal("unload"), name }, { additionalProperties: false }),
-  Type.Object(
-    {
-      action: Type.Literal("stage"),
-      name: Type.String({ maxLength: 64 }),
-      source: Type.String({ minLength: 1, maxLength: 1024 }),
-      scope: Type.Optional(Type.Union([Type.Literal("session"), Type.Literal("project")])),
-    },
-    { additionalProperties: false },
-  ),
-  Type.Object({ action: Type.Literal("remove"), name: Type.String({ maxLength: 64 }) }, { additionalProperties: false }),
-  Type.Object({ action: Type.Literal("reload"), revision: Type.String({ pattern: "^[a-f0-9]{64}$" }) }, { additionalProperties: false }),
-]);
+/**
+ * One object, not a union of one per action: a tool's parameters must be an object for every server
+ * that speaks the OpenAI format (LM Studio refuses anything else). Each action checks what it needs.
+ */
+const parameters = Type.Object(
+  {
+    action: Type.Enum(["apply", "unload", "stage", "remove", "reload"]),
+    name: Type.Optional(Type.String({ maxLength: 64, description: "The extension (apply, unload, stage, remove)." })),
+    source: Type.Optional(Type.String({ minLength: 1, maxLength: 1024, description: "stage: the folder its code is in." })),
+    scope: Type.Optional(Type.Enum(["session", "project"], { description: "stage: whose extension it is." })),
+    revision: Type.Optional(Type.String({ pattern: "^[a-f0-9]{64}$", description: "reload: the staged revision." })),
+  },
+  { additionalProperties: false },
+);
 export type ExtensionRequest = Static<typeof parameters>;
 
 export function registerExtensionTool(pi: ExtensionAPI, tools?: OwnTools): void {

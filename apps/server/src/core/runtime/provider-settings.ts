@@ -404,13 +404,13 @@ export class ProviderSettings {
     const key = this.secretKeys(provider)[provider];
     if (key) await runtime.setRuntimeApiKey(provider, key);
   }
-  /** A server's models, read from it again. */
+  /** A server's models, and which software it runs, read from it again. */
   private async refreshServer(id: string) {
     const release = this.claim(id);
     try {
       const server = this.servers!.get(id)!;
       const read = await readServer(server.address, this.secretKeys(id)[id], this.signal(15_000));
-      await this.addServer({ ...server, models: read.models });
+      await this.addServer({ ...server, kind: read.kind, models: read.models });
     } finally {
       release();
     }

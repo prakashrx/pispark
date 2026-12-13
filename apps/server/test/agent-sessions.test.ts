@@ -73,6 +73,9 @@ test("a fresh data root needs no setup: Default gives every session Pi's built-i
       toolsOf(f.provider.requests[0]!).sort(),
       [...DEFAULT_TOOLS, "codemode", "tool_search", EXTENSION_TOOL, FORWARD_TOOL, TITLE_TOOL, ...VERBS.map(toolOf)].sort(),
     );
+    // Servers that speak the OpenAI format (LM Studio, say) take a tool's parameters only as an object.
+    const added = f.provider.requests[0]!.context.messages.flatMap((m) => (m.role === "system" ? (m.toolsAdded ?? []) : []));
+    for (const tool of added) assert.equal((tool.parameters as { type?: unknown }).type, "object", tool.name);
     assert.match(sessionText(f.runtime, session.id), /WORK-FILE/);
   } finally {
     await f.cleanup();
