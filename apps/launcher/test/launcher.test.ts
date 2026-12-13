@@ -230,23 +230,24 @@ test("a log past 5 MB moves to .1 while its writer keeps appending at the start"
   }
 });
 
-// A stand-in server: exits as "port in use" while `busy` exists, else answers health as `answer` says.
-const standInScript = (busy: string, answer: string) => `
+// A stand-in server: exits as "port in use" while `busy` exists, else answers health as `answer` says,
+// after starting for `slowMs`.
+const standInScript = (busy: string, answer: string, slowMs: number) => `
 const { existsSync } = require("node:fs");
 const busy = ${JSON.stringify(busy)}, answer = ${JSON.stringify(answer)};
 if (existsSync(busy)) process.exit(${PORT_IN_USE_EXIT});
-require("node:http").createServer((_, res) => {
+setTimeout(() => require("node:http").createServer((_, res) => {
   const instance = answer === "own" ? process.env.PISPARK_INSTANCE : "someone-else";
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify({ status: "ok", service: "pispark", instance }));
-}).listen(Number(process.env.PORT), "127.0.0.1");
+}).listen(Number(process.env.PORT), "127.0.0.1"), ${slowMs});
 `;
 
-async function standIn(t: TestContext, answer: "own" | "other") {
+async function standIn(t: TestContext, answer: "own" | "other", slowMs = 0) {
   const root = mkdtempSync(join(tmpdir(), "pispark-supervisor-"));
   const busy = join(root, "busy");
   const script = join(root, "server.cjs");
-  writeFileSync(script, standInScript(busy, answer));
+  writeFileSync(script, standInScript(busy, answer, slowMs));
   const port = await freePort();
   let ready = 0;
   const supervisor = new Supervisor({
@@ -293,4 +294,21 @@ test("an answer from another PiSpark on the port is not this server being health
   const { supervisor, release } = await standIn(t, "other");
   assert.equal(await supervisor.start(release, 2000), false);
   assert.notEqual(supervisor.state, "running");
+});
+
+test("a server slow to start is waited for while it runs, and is running once it answers", async (t) => {
+  const { supervisor, release, ready } = await standIn(t, "own", 3000);
+  assert.equal(await supervisor.start(release), true);
+  assert.equal(supervisor.state, "running");
+  assert.equal(ready(), 1);
+});
+
+test("a start given up on in time is still watched, and becomes running when the server answers", async (t) => {
+  const { supervisor, release, ready } = await standIn(t, "own", 3000);
+  assert.equal(await supervisor.start(release, 500), false);
+  assert.equal(supervisor.state, "starting");
+  const until = Date.now() + 15_000;
+  while (!ready() && Date.now() < until) await new Promise((done) => setTimeout(done, 200));
+  assert.equal(supervisor.state, "running");
+  assert.equal(ready(), 1);
 });

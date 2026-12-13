@@ -12,7 +12,7 @@ import { RELEASES_URL, check, fetchRelease, find, listReleases, type Available }
 
 const DAY_MS = 24 * 60 * 60_000;
 const IDLE_POLL_MS = 30_000;
-/** How long a version has to answer once started. A slow or busy machine needs room: updates here take about 20 s. */
+/** How long a new version has to answer when switched to (else it is rolled back). A slow or busy machine needs room: updates here take about 20 s. */
 const HEALTH_MS = 60_000;
 
 /** Exit code that asks systemd to start PiSpark again (`Restart=on-failure`). */
@@ -85,14 +85,21 @@ export class Daemon {
       this.tray = new Tray(this.own, (choice) => void this.fromTray(choice));
       this.tray.start();
     }
-    const ok = await this.supervisor.start(this.own, HEALTH_MS);
+    process.on("SIGTERM", () => void this.quit());
+    process.on("SIGINT", () => void this.quit());
+    // The first start on a new machine can take minutes (each new file is read, and often scanned,
+    // for the first time): it is waited for while the server runs, and only noted as slow.
+    const slow = setTimeout(
+      () => this.supervisor.state === "starting" && this.note(`server still starting after ${HEALTH_MS / 1000} s`),
+      HEALTH_MS,
+    );
+    const ok = await this.supervisor.start(this.own);
+    clearTimeout(slow);
     if (ok && trying) {
       this.install.confirm();
       this.install.prune([this.own.info.version]);
     }
-    if (!ok) this.note(this.supervisor.portInUse ? `${this.portMessage()}; waiting for it` : "server did not answer at start");
-    process.on("SIGTERM", () => void this.quit());
-    process.on("SIGINT", () => void this.quit());
+    if (!ok) this.note(this.supervisor.portInUse ? `${this.portMessage()}; waiting for it` : "server stopped while starting");
     this.schedule(60_000);
   }
 

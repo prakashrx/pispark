@@ -32,6 +32,8 @@ export class Supervisor {
   private restartTimer?: NodeJS.Timeout;
   private wanted = false;
   private release?: Release;
+  /** The current child's watch: true once it answers, false if it ends first. */
+  private up: Promise<boolean> = Promise.resolve(false);
   /** Given to each start, so only that server's answer counts as healthy. */
   private instance = "";
   state: ServerState = "stopped";
@@ -50,15 +52,19 @@ export class Supervisor {
     return this.release;
   }
 
-  /** Starts the server from a release and waits up to `timeoutMs` for it to answer. */
-  async start(release: Release, timeoutMs = 30_000): Promise<boolean> {
+  /**
+   * Starts the server from a release. Settles once it answers (true), or false if it ends first;
+   * with `withinMs`, also false when it has not answered by then (an update gives up on it). A
+   * server that keeps starting is still watched either way, and becomes running when it answers.
+   */
+  async start(release: Release, withinMs?: number): Promise<boolean> {
     this.release = release;
     this.wanted = true;
     this.lastExit = undefined;
     this.spawn();
-    const ok = await this.healthy(timeoutMs);
-    if (ok) this.options.onReady();
-    return ok;
+    if (withinMs === undefined) return this.up;
+    const late = new Promise<false>((done) => setTimeout(() => done(false), withinMs).unref());
+    return Promise.race([this.up, late]);
   }
 
   /** Stops the server: asks it to shut down, and ends its process tree if it has not after `graceMs`. */
@@ -94,18 +100,16 @@ export class Supervisor {
     }
   }
 
-  /** Whether the server answers `/api/health` within `timeoutMs` (false at once if it exits). */
-  async healthy(timeoutMs: number): Promise<boolean> {
-    const child = this.child;
-    const until = Date.now() + timeoutMs;
-    while (Date.now() < until) {
-      if (!child || child.exitCode !== null || child.signalCode !== null) return false;
+  /** Until this child answers `/api/health` (true: running, and told so) or ends (false). */
+  private async watch(child: ChildProcess): Promise<boolean> {
+    while (this.child === child && this.wanted && child.exitCode === null && child.signalCode === null) {
       try {
         const response = await fetch(`${this.address}/api/health`, { signal: AbortSignal.timeout(1000) });
         const body = response.ok ? ((await response.json()) as { service?: string; instance?: string }) : {};
-        if (body.service === "pispark" && body.instance === this.instance) {
+        if (body.service === "pispark" && body.instance === this.instance && this.child === child) {
           this.lastExit = undefined;
           this.setState("running");
+          this.options.onReady();
           return true;
         }
       } catch {
@@ -138,6 +142,7 @@ export class Supervisor {
     });
     closeSync(log);
     this.child = child;
+    this.up = this.watch(child);
     child.on("message", (message) => this.options.onMessage(message as ServerMessage));
     child.on("error", () => {
       /* Reported through exit. */
@@ -149,7 +154,7 @@ export class Supervisor {
       if (this.portInUse) {
         // Not a crash: wait for the port, however long that takes.
         this.setState("starting");
-        this.restartTimer = setTimeout(() => this.respawn(), PORT_RETRY_MS);
+        this.restartTimer = setTimeout(() => this.spawn(), PORT_RETRY_MS);
         return;
       }
       // Not asked to stop: a crash.
@@ -162,13 +167,8 @@ export class Supervisor {
       }
       this.setState("starting");
       const delay = Math.min(1000 * 2 ** (this.crashes.length - 1), 15_000);
-      this.restartTimer = setTimeout(() => this.respawn(), delay);
+      this.restartTimer = setTimeout(() => this.spawn(), delay);
     });
-  }
-
-  private respawn() {
-    this.spawn();
-    void this.healthy(30_000).then((ok) => ok && this.options.onReady());
   }
 
   /** After giving up: try again (Restart in the tray, `pispark restart`). */
