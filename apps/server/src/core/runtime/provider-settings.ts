@@ -11,6 +11,8 @@ import { Secrets } from "../secrets/secrets.js";
 import { ProviderError } from "./provider-errors.js";
 import { RuntimeError } from "./errors.js";
 import { homePaths } from "../home.js";
+import { connectServer, ModelServers, readServer, serverId, serverProvider } from "./model-servers.js";
+import type { AuthInteraction } from "@earendil-works/pi-ai";
 
 const text = (value: string, max = 256) => value.slice(0, max);
 /** What a provider's models do: Pi's kinds it has models of, then those PiSpark provides for it. */
@@ -41,7 +43,13 @@ export class ProviderSettings {
     private readonly nativeProviders: (() => Provider)[] = [],
     readonly keys?: SecretKeys,
     private readonly secrets?: Secrets,
+    /** The person's own model servers, each a provider registered in code. */
+    readonly servers?: ModelServers,
   ) {}
+  /** Each server as Pi's provider, to register wherever a model runtime is made. */
+  get serverProviders() {
+    return (this.servers?.list ?? []).map((s) => ({ id: s.id, config: serverProvider(s) }));
+  }
   /** The API keys chosen from Secrets, by provider, read now: a replaced secret is used at once. */
   private secretKeys(only?: string): Record<string, string> {
     const keys: Record<string, string> = {};
@@ -96,6 +104,9 @@ export class ProviderSettings {
         modelsPath: configuration.providerSettings?.modelsPath ?? null,
       });
       for (const factory of configuration.providerSettings?.providers ?? []) runtime.registerNativeProvider(factory());
+      const servers = new ModelServers(root);
+      await servers.load();
+      for (const s of servers.list) runtime.registerProvider(s.id, serverProvider(s));
       const result = await runtime.refresh({
         allowNetwork: false,
         signal: AbortSignal.timeout(10_000),
@@ -115,6 +126,7 @@ export class ProviderSettings {
         configuration.providerSettings?.providers,
         keys,
         new Secrets(homePaths(configuration.home).secrets),
+        servers,
       );
     } catch (error) {
       release();
@@ -232,6 +244,7 @@ export class ProviderSettings {
         source: stored.has(p.id) ? "stored" : fromSecrets[p.id] ? "secret" : status.configured ? "host" : "none",
         ...(this.keys?.value[p.id] ? { secret: this.keys.value[p.id] } : {}),
         ...(this.keys?.value[p.id] && !fromSecrets[p.id] ? { secretMissing: true as const } : {}),
+        ...(this.servers?.get(p.id) ? { server: { address: text(this.servers.get(p.id)!.address, 2048) } } : {}),
         models: this.runtime
           .getModels(p.id)
           .slice(0, 4096)
@@ -317,6 +330,7 @@ export class ProviderSettings {
         modelsStorePath: this.modelsStorePath,
       },
       nativeProviders: this.nativeProviders,
+      servers: this.serverProviders,
     };
   }
   async setDefault(choice: ModelChoice | null) {
@@ -350,6 +364,8 @@ export class ProviderSettings {
     }
   }
   async refresh(id: string) {
+    const server = this.servers?.get(id);
+    if (server) return this.refreshServer(server.id);
     // Refresh is also the recovery path after a failed configuration/catalog load.
     if (!this.runtime.getProvider(id)) throw new ProviderError("provider-unavailable");
     if (!this.allowed(id)) throw new ProviderError("network-blocked");
@@ -377,7 +393,78 @@ export class ProviderSettings {
       release();
     }
   }
+  /**
+   * Readies a session's own model runtime for a switch to one of a provider's models: a server as it
+   * is now (added or refreshed since the session opened), and the provider's key from Secrets.
+   */
+  async ready(runtime: ModelRuntime, provider: string) {
+    const server = this.servers?.get(provider);
+    if (server) runtime.registerProvider(server.id, serverProvider(server));
+    const key = this.secretKeys(provider)[provider];
+    if (key) await runtime.setRuntimeApiKey(provider, key);
+  }
+  /** A server's models, read from it again. */
+  private async refreshServer(id: string) {
+    const release = this.claim(id);
+    try {
+      const server = this.servers!.get(id)!;
+      const read = await readServer(server.address, this.secretKeys(id)[id], this.signal(15_000));
+      await this.addServer({ ...server, models: read.models });
+    } finally {
+      release();
+    }
+  }
+  /** Saves a server and registers it with Pi, replacing the one with its id. */
+  private async addServer(server: Parameters<ModelServers["put"]>[0]) {
+    await this.servers!.put(server);
+    this.runtime.registerProvider(server.id, serverProvider(server));
+    const result = await this.runtime.refresh({ allowNetwork: false, providers: [server.id] });
+    requireHealthyModels(this.runtime);
+    if (result.aborted || result.errors.size) throw new ProviderError("provider-configuration");
+  }
+  /**
+   * Connects one of the person's own servers through the steps of a sign-in: the address, a key if
+   * it asks for one (kept in Secrets), a name. Resolves with the new provider's id.
+   */
+  async connectServer(interaction: AuthInteraction & { signal: AbortSignal }): Promise<string> {
+    if (!this.servers || !this.keys || !this.secrets) throw new ProviderError("provider-unavailable");
+    this.healthy();
+    const found = await connectServer(interaction);
+    const id = serverId(found.name, (taken) => !!this.runtime.getProvider(taken) || !!this.servers!.get(taken));
+    const release = this.claim(id);
+    try {
+      if (found.key) {
+        const secret = this.keepKey(found.name, found.key);
+        await this.keys.save({ ...this.keys.value, [id]: secret });
+      }
+      await this.addServer({ id, name: found.name, address: found.address, models: found.models });
+      await this.applySecretKeys();
+      return id;
+    } finally {
+      release();
+    }
+  }
+  /** A server's key, kept in Secrets under its name (`OLLAMA_API_KEY`); the same key already there is reused. */
+  private keepKey(name: string, key: string): string {
+    const base = `${
+      name
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, "_")
+        .replace(/^[^A-Z]+|_+$/g, "")
+        .slice(0, 48) || "SERVER"
+    }_API_KEY`;
+    for (let n = 1; ; n++) {
+      const secret = n === 1 ? base : `${base}_${n}`;
+      const value = this.secrets!.field(secret);
+      if (value === key) return secret;
+      if (value === undefined) {
+        this.secrets!.write(secret, { fields: { value: key }, service: name });
+        return secret;
+      }
+    }
+  }
   async logout(id: string) {
+    if (this.servers?.get(id)) return this.removeServer(id);
     if (!this.runtime.getProvider(id)) throw new ProviderError("provider-unavailable");
     // Native removal changes only the stored credential, not ambient host configuration.
     const release = this.claim(id);
@@ -386,6 +473,23 @@ export class ProviderSettings {
     } catch (error) {
       if (error instanceof CredentialSynchronizationError) throw new ProviderError("removed-sync-failed");
       throw error;
+    } finally {
+      release();
+    }
+  }
+  /** Removes a server: its provider, its models from the person's list, and which secret it used (the secret stays). */
+  private async removeServer(id: string) {
+    const release = this.claim(id);
+    try {
+      await this.servers!.remove(id);
+      this.runtime.unregisterProvider(id);
+      await this.runtime.removeRuntimeApiKey(id);
+      if (this.keys?.value[id]) {
+        const { [id]: _gone, ...rest } = this.keys.value;
+        await this.keys.save(rest);
+      }
+      if (this.defaults.models.some((m) => m.provider === id))
+        await this.defaults.saveModels(this.defaults.models.filter((m) => m.provider !== id));
     } finally {
       release();
     }

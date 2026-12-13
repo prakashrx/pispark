@@ -43,6 +43,8 @@ export interface ProviderInfo {
   secretMissing?: true;
   /** A saved sign-in that no longer works (checked when asked: `GET /api/providers?check`). */
   health?: "expired";
+  /** One of the person's own servers (Ollama, LM Studio…): where PiSpark reaches it. */
+  server?: { address: string };
 }
 export interface ProviderCatalog {
   providers: ProviderInfo[];
@@ -109,6 +111,13 @@ export const providerErrorMessages: Record<string, string> = {
   "auth-limit": "Sign-in capacity or time limit reached. Close this dialog and try again later.",
   "provider-failed":
     "The native provider operation failed. It may require a host-local browser or callback port; use Pi's manual prompt when offered. No successful save is confirmed.",
+  "server-unreachable":
+    "PiSpark couldn't reach this server. Check that it's running and that its address works from the computer PiSpark runs on.",
+  "server-needs-key": "This server asks for a key. Choose its key from your Secrets.",
+  "server-key-refused": "The server refused its key. Choose the right key from your Secrets.",
+  "server-no-list": "The server answered, but not with a list of models in the OpenAI format.",
+  "server-refused": "The server refused to list its models.",
+  "server-address": "That isn't a server address. It looks like http://localhost:11434.",
   "removed-sync-failed":
     "Stored credentials were removed, but local synchronization failed. Reload status before continuing. Provider grants and host configuration are unchanged.",
 };

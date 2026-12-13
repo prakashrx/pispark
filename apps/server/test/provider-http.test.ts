@@ -236,3 +236,20 @@ for (const failure of ["throws", "hangs"] as const)
     await observed;
     assert.equal(runtime.list().find((s) => s.id === session.id)?.status, "unloaded");
   });
+
+test("ProviderHttp: connecting a server starts its steps, owned by the one who started them", async (t) => {
+  const h = await host(t);
+  assert.equal((await h.post("/api/providers/servers/connect", {}, { Origin: "https://evil.invalid" })).status, 403);
+  assert.equal((await h.post("/api/providers/servers/connect", { address: "http://x" })).status, 400);
+  const started = await h.post("/api/providers/servers/connect", {});
+  assert.equal(started.status, 201);
+  const { id, token } = (await started.json()) as { id: string; token: string };
+  const observe = () => h.post("/api/providers/auth/observe", { id }, { Authorization: `Bearer ${token}` });
+  let view = (await (await observe()).json()) as { prompt?: { message: string } };
+  for (let i = 0; i < 50 && !view.prompt; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    view = (await (await observe()).json()) as { prompt?: { message: string } };
+  }
+  assert.equal(view.prompt?.message, "Server address");
+  assert.equal((await h.post("/api/providers/auth/observe", { id }, { Authorization: `Bearer ${"x".repeat(43)}` })).status, 400);
+});

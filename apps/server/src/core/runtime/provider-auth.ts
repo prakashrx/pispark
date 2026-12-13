@@ -4,6 +4,9 @@ import { ProviderError } from "./provider-errors.js";
 import { SignIns } from "../sign-in/sign-in.js";
 export { safeAuthUrl } from "../sign-in/sign-in.js";
 
+/** The service a server's connecting runs as: one at a time. */
+const SERVER = "server";
+
 /**
  * A model provider's sign-in: Pi's own login for it, run through the shared sign-in runner. Only
  * what is the provider's lives here: which methods it has, its lock, and Pi's login call.
@@ -33,6 +36,18 @@ export class ProviderAuth {
           .login(provider, method, interaction, { agentName: "PiSpark", getDeviceId: () => this.settings.deviceId })
           .then(() => undefined),
       settled: release,
+    });
+  }
+  /** Connects one of the person's own model servers, through the same steps a sign-in takes. */
+  async startServer(where: SignInWhere = "here") {
+    await this.flows.cancelService(SERVER);
+    return this.flows.start({
+      service: SERVER,
+      method: "api_key",
+      where,
+      run: async (interaction) => {
+        await this.settings.connectServer(interaction);
+      },
     });
   }
   observe(id: string, token: string) {

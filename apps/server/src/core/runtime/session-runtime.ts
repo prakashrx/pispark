@@ -262,6 +262,7 @@ export class SessionRuntime {
       mcp: () => this.mcp(),
       keepSecretSetting: (metadata, extension, flag, secret) => this.keepSecretSetting(metadata, extension, flag, secret),
       model: (metadata, setup) => this.model(metadata, setup),
+      readyProvider: async (runtime, provider) => this.providers?.ready(runtime, provider),
       summary: (session) => this.summary(session.metadata, session),
       released: (session) => {
         if (this.live.get(session.id) === session) {
