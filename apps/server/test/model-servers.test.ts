@@ -286,7 +286,7 @@ test("ProviderSettings: a server's key is kept in Secrets; refreshing reads its 
   assert.deepEqual(new ModelServers(f.root).list, []);
 });
 
-test("SessionRuntime: an open session switches to a server added after it opened", async (t) => {
+test("SessionRuntime: an open session switches to a server added after it opened, with its key from Secrets", async (t) => {
   const f = await settingsFixture(t);
   f.control.automatic = true;
   f.secrets.write("LOCAL_KEY", { fields: { value: "secret-test-key" } });
@@ -297,11 +297,12 @@ test("SessionRuntime: an open session switches to a server added after it opened
   const session = await sessions.create({ folder: f.root });
   await sessions.start(session.id, "first").completion;
 
-  const server = await modelServer(t);
+  const server = await modelServer(t, { key: "box-key" });
   assert.equal(
     (
       await connect(f.auth, [
         [/^Server address$/, server.origin],
+        [/asks for a key/, "box-key"],
         [/call it/, "Box"],
       ])
     ).state,
@@ -311,4 +312,5 @@ test("SessionRuntime: an open session switches to a server added after it opened
   await sessions.start(session.id, "second").completion;
   const reply = sessions.items(session.id, {}).items.findLast((item) => item.role === "assistant")!;
   assert.equal(reply.parts.map((p) => ("text" in p ? p.text : "")).join(""), "Hello from your server");
+  assert.equal(server.seen.findLast((s) => s.path === "/v1/chat/completions")?.authorization, "Bearer box-key");
 });
