@@ -1,5 +1,5 @@
 import { ExtensionChoices } from "./extension-choices.js";
-import { ModelKinds } from "./model-kinds.js";
+import type { ModelKinds } from "./model-kinds.js";
 import { homedir, hostname } from "node:os";
 import { DependencyPreparationError } from "./extension-dependencies.js";
 import { mcpCredentials } from "./pi-boundary.js";
@@ -173,7 +173,7 @@ export class SessionRuntime {
     logger: SafeLogger = silentLogger,
   ) {
     const paths = homePaths(configuration.home);
-    this.models = providers ? new ModelKinds(providers) : undefined;
+    this.models = providers?.kinds;
     this.tools = new ToolDiscovery(configuration.home, this.models);
     this.extensionChoices = new ExtensionChoices(configuration.home, this.models);
     this.maxLive = configuration.maxLiveSessions ?? 32;

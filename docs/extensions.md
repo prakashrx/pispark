@@ -57,8 +57,11 @@ export default extension((pi, pispark) => {
 
 | Member | What it does |
 | --- | --- |
-| `models.getAvailableOfType(kind, { signal? })` | Models of a kind Pi has none of, from the providers the person is connected to with an API key: `{ provider, providerName, id, name }`. Kinds are Hugging Face's task names; `automatic-speech-recognition` (speech to text) is the one there is so far, from OpenAI, Groq and OpenRouter. Chat, image and classifier models stay Pi's own (`ctx.modelRegistry`). Works while the extension loads, too. See [models of every kind](#models-of-every-kind). |
+| `models.getAvailableOfType(kind, { signal? })` | Every model of a kind Pi has none of, from every provider the person is connected to with an API key whose models speak the OpenAI format (their own servers among them): `{ provider, providerName, id, name, voices? }`. Kinds are Hugging Face's task names: `automatic-speech-recognition`, `text-to-speech`, `feature-extraction` (embeddings), `text-ranking` (reranking). Chat, image and classifier (decision) models stay Pi's own (`ctx.modelRegistry`). Works while the extension loads, too. See [models of every kind](#models-of-every-kind). |
 | `models.transcribe(model, audio, { signal? })` | Speech to text with one of those models: `audio` is `{ data, type }` (wav, webm, mp3, ogg or m4a, at most 25 MB). Resolves with `{ text }`; a refused key, no credit or a model the provider lacks throws, in words. |
+| `models.speak(model, text, { voice?, signal? })` | Text to speech: resolves with the audio, `{ data, type }` (the type the provider sends, often `audio/mpeg`). `voice` is one of the model's `voices` where its provider names them; without it, the model's own. |
+| `models.embed(model, texts, { signal? })` | Embeddings: `{ vectors }`, one per text, in order (1 to 2048 texts). |
+| `models.rerank(model, query, documents, { signal? })` | Reranking: `{ scores }`, how well each document answers the query, in the documents' order; higher is better. |
 | `settings.choices(setting, list)` | Fills in a `choice` setting declared without `options` (see [settings](#settings-keys-and-options-an-extension-needs)): called when the extension loads; `list({ signal })` returns `{ value, label, group? }` each time the setting is shown. |
 | `ui.place(point, placement)` | Shows a component at a [point](#svelte-components-an-extensions-own-web-views) and returns it: `update(changes)`, `ask()` (a view asks to be shown) and `remove()`. Placing again at the same point and key changes what is there. A placement PiSpark refuses is a notice in the session, never a failure of the extension. |
 | `sessions.start({ brief, title?, agent?, folder?, model?, keep?, data?, tellAgent? })` | Starts a session and resolves with it: `id`, `look(find?)`, `wait({ seconds?, signal? })`, `send(text, { when?, data? })`, `stop()`. Its answer is the code's to take with `wait`; with `tellAgent: true` it goes to this session's agent instead, as if the agent had started it. |
@@ -353,13 +356,18 @@ An extension declares what it needs as ordinary Pi flags (`pi.registerFlag(name,
 
 ## Models of every kind
 
-Pi runs chat, image and classifier models, and an extension reaches them through Pi (`ctx.modelRegistry`). For kinds Pi has none of, PiSpark gives `pispark.models`, shaped like Pi's registry: find models of a kind, then use one with the call for that kind. Each model belongs to one of Pi's providers the person is connected to, and PiSpark uses the same sign-in: an extension never asks for a key of its own. A provider signed in with an account (OAuth) is for chat and offers none of these.
+Pi runs chat, image and classifier (decision) models, and an extension reaches them through Pi (`ctx.modelRegistry`). For kinds Pi has none of, PiSpark gives `pispark.models`, shaped like Pi's registry: find models of a kind, then use one with the call for that kind. A model's kind is the request it answers, in the OpenAI format nearly every service follows.
 
-| Kind | Find | Use | From |
-| --- | --- | --- | --- |
-| `automatic-speech-recognition` | `getAvailableOfType("automatic-speech-recognition")` | `transcribe(model, audio)` → `{ text }` | OpenAI, Groq, OpenRouter (its own list of models) |
+The models come from every provider the person is connected to with an API key whose models speak that format: OpenAI, Groq, OpenRouter, Together and the like, and their own servers (Ollama, LM Studio, vLLM, llama.cpp, llama-swap, a LiteLLM gateway). No list of providers is kept: each provider's own list of models says what each is for (the requests it serves, its type or kind, what it outputs, or as a last resort its name), read once and kept ten minutes. PiSpark uses the provider's sign-in, so an extension never asks for a key of its own. A provider signed in with an account (OAuth) is for chat and offers none of these. Your own servers' decision models go to Pi, as classifiers.
 
-More kinds (text to speech, embeddings, realtime) are added the same way when something needs them: a name from Hugging Face's tasks and one call. Providers & models shows what each provider's models do.
+| Kind | Use | Request |
+| --- | --- | --- |
+| `automatic-speech-recognition` | `transcribe(model, audio)` → `{ text }` | `/audio/transcriptions` |
+| `text-to-speech` | `speak(model, text, { voice? })` → `{ data, type }` | `/audio/speech` |
+| `feature-extraction` | `embed(model, texts)` → `{ vectors }` | `/embeddings` |
+| `text-ranking` | `rerank(model, query, documents)` → `{ scores }` | `/rerank` |
+
+A kind is added with a name from Hugging Face's tasks, its request, and one call (`core/models`). Providers & models shows what each connected provider's models do.
 
 ## Sessions and processes from code
 
