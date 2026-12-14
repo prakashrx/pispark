@@ -368,3 +368,28 @@ test("SessionRuntime: an open session switches to a server added after it opened
   assert.equal(reply.parts.map((p) => ("text" in p ? p.text : "")).join(""), "Hello from your server");
   assert.equal(server.seen.findLast((s) => s.path === "/v1/chat/completions")?.authorization, "Bearer box-key");
 });
+
+test("ProviderSettings: a server with no chat models offers its others to extensions by kind", async (t) => {
+  const f = await settingsFixture(t);
+  const server = await modelServer(t);
+  server.models = [
+    { id: "ears", object: "model", owned_by: "llama-swap", meta: { llamaswap: { kind: "speech-to-text" } } },
+    { id: "voice", object: "model", owned_by: "llama-swap", meta: { llamaswap: { kind: "text-to-speech" } } },
+  ];
+  assert.equal(
+    (
+      await connect(f.auth, [
+        [/^Server address$/, server.origin],
+        [/call it/, "Ears"],
+      ])
+    ).state,
+    "saved",
+  );
+  const info = (await f.settings.catalog()).providers.find((p) => p.id === "server-ears")!;
+  assert.deepEqual(info.models, []);
+  assert.deepEqual(info.offers, ["automatic-speech-recognition", "text-to-speech"]);
+  assert.deepEqual(
+    (await f.settings.kinds.getAvailableOfType("automatic-speech-recognition")).map((m) => `${m.provider}/${m.id}`),
+    ["server-ears/ears"],
+  );
+});

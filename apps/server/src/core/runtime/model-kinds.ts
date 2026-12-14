@@ -33,18 +33,19 @@ export class ModelKinds {
   ) {}
 
   /**
-   * Where a provider takes these requests: its OpenAI-format address (from its models in Pi's
-   * catalogue) and its API key. None for a provider signed in with an account (OAuth), whose
+   * Where a provider takes these requests: its OpenAI-format address (a server's own, or from its
+   * models in Pi's catalogue) and its API key. None for a provider signed in with an account (OAuth), whose
    * sign-in is for chat, or one without a key.
    */
   private async target(provider: string): Promise<Target | undefined> {
     const runtime = this.providers.runtime;
     const found = runtime.getProvider(provider);
     if (!found || runtime.isUsingOAuth(provider)) return undefined;
-    const base = runtime
-      .getAllModels(provider)
-      .find((m) => OPENAI_FORMAT.has(m.api) && /^https?:\/\/[^{}]+$/.test(m.baseUrl ?? ""))
-      ?.baseUrl?.replace(/\/+$/, "");
+    // A server of the person's own speaks the format at its address, chat models or not.
+    const base = (
+      this.providers.servers?.get(provider)?.address ??
+      runtime.getAllModels(provider).find((m) => OPENAI_FORMAT.has(m.api) && /^https?:\/\/[^{}]+$/.test(m.baseUrl ?? ""))?.baseUrl
+    )?.replace(/\/+$/, "");
     if (!base || !runtime.getProviderAuthStatus(provider).configured) return undefined;
     const key = (await runtime.getAuth(provider).catch(() => undefined))?.auth.apiKey;
     if (typeof key !== "string" || !key) return undefined;
