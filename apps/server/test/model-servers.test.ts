@@ -294,8 +294,11 @@ test("ProviderSettings: a server's key is kept in Secrets; refreshing reads its 
   assert.equal(info.source, "secret");
   assert.ok(!JSON.stringify(info).includes("gateway-key"));
 
+  // Chosen, then gone from the server: refreshing takes it out of the person's list.
+  await f.settings.setModels([{ provider: "server-my-gateway", id: "plain" }]);
   server.models = [{ id: "newer", object: "model" }];
   await f.settings.refresh("server-my-gateway");
+  assert.deepEqual((await f.settings.catalog()).models, []);
   info = (await f.settings.catalog()).providers.find((p) => p.id === "server-my-gateway")!;
   assert.deepEqual(
     info.models.map((m) => m.id),
