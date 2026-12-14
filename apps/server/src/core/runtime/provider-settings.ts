@@ -404,16 +404,24 @@ export class ProviderSettings {
     const key = this.secretKeys(provider)[provider];
     if (key) await runtime.setRuntimeApiKey(provider, key);
   }
-  /** A server's models, and which software it runs, read from it again. */
+  /**
+   * A server's models, and which software it runs, read from it again. Its models the person had
+   * chosen that it no longer offers leave their list, as when the server is removed.
+   */
   private async refreshServer(id: string) {
     const release = this.claim(id);
     try {
       const server = this.servers!.get(id)!;
       const read = await readServer(server.address, this.secretKeys(id)[id], this.signal(15_000));
       await this.addServer({ ...server, kind: read.kind, models: read.models });
+      await this.forget((m) => m.provider === id && !read.models.some((r) => r.id === m.id));
     } finally {
       release();
     }
+  }
+  /** Takes models out of the person's list (the default moves to another of theirs if it goes). */
+  private async forget(gone: (m: YourModel) => boolean) {
+    if (this.defaults.models.some(gone)) await this.defaults.saveModels(this.defaults.models.filter((m) => !gone(m)));
   }
   /** Saves a server and registers it with Pi, replacing the one with its id. */
   private async addServer(server: Parameters<ModelServers["put"]>[0]) {
@@ -494,8 +502,7 @@ export class ProviderSettings {
         const { [id]: _gone, ...rest } = this.keys.value;
         await this.keys.save(rest);
       }
-      if (this.defaults.models.some((m) => m.provider === id))
-        await this.defaults.saveModels(this.defaults.models.filter((m) => m.provider !== id));
+      await this.forget((m) => m.provider === id);
     } finally {
       release();
     }

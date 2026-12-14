@@ -133,7 +133,7 @@ const positive = (value: unknown) => (Number.isSafeInteger(value) && (value as n
 function modelOf(entry: unknown): ServerModel | undefined {
   if (!entry || typeof entry !== "object") return undefined;
   const e = entry as Record<string, unknown>;
-  if (typeof e.id !== "string" || !e.id || e.id.length > 256) return undefined;
+  if (typeof e.id !== "string" || !e.id || e.id.length > 256 || !chats(e)) return undefined;
   const contextWindow = positive(e.context_length) ?? positive(e.max_model_len) ?? positive(e.context_window);
   const inputs = (e.architecture as { input_modalities?: unknown } | undefined)?.input_modalities;
   return {
@@ -142,17 +142,39 @@ function modelOf(entry: unknown): ServerModel | undefined {
     ...(Array.isArray(inputs) && inputs.includes("image") ? { images: true } : {}),
   };
 }
+/** What a model is for, where its list says something other than chat (embeddings, reranking, speech). */
+const NOT_CHAT = /embed|rerank|speech|transcri|audio/i;
+/**
+ * Whether a listed model chats, by what its entry says of itself: a kind (`type`, llama-swap's
+ * `meta.llamaswap.kind`) that names another job, or outputs without text. Saying nothing means chat.
+ */
+function chats(e: Record<string, unknown>): boolean {
+  const said = [e.type, e.kind, (e.meta as { llamaswap?: { kind?: unknown } } | undefined)?.llamaswap?.kind];
+  if (said.some((kind) => typeof kind === "string" && NOT_CHAT.test(kind))) return false;
+  const outputs = (e.architecture as { output_modalities?: unknown } | undefined)?.output_modalities;
+  return !Array.isArray(outputs) || outputs.includes("text");
+}
 
 /** The server software PiSpark knows, by its id (the one its logo has), with its name. */
-const KINDS: Record<ServerKind, string> = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp" };
-/** Which software a server runs: Ollama by its own API, the others by the owner their model list names. */
+const KINDS: Record<ServerKind, string> = {
+  ollama: "Ollama",
+  lmstudio: "LM Studio",
+  vllm: "vLLM",
+  llamacpp: "llama.cpp",
+  llamaswap: "llama-swap",
+};
+/**
+ * Which software a server runs: by the owner its model list names, else Ollama by its own list of
+ * models (each with a digest; other servers answer Ollama's simpler addresses too, llama-swap its version).
+ */
 async function kindOf(fetcher: Fetch, origin: string, owner: unknown, signal: AbortSignal): Promise<ServerKind | undefined> {
   if (owner === "llamacpp") return "llamacpp";
   if (owner === "vllm") return "vllm";
   if (owner === "organization_owner") return "lmstudio";
+  if (owner === "llama-swap") return "llamaswap";
   try {
-    const version = (await getJson(fetcher, `${origin}/api/version`, undefined, signal)) as { version?: unknown };
-    return typeof version?.version === "string" ? "ollama" : undefined;
+    const tags = (await getJson(fetcher, `${origin}/api/tags`, undefined, signal)) as { models?: { digest?: unknown }[] };
+    return Array.isArray(tags?.models) && tags.models.every((m) => typeof m?.digest === "string") ? "ollama" : undefined;
   } catch {
     return undefined;
   }
