@@ -33,7 +33,7 @@ export default extension((pi, pispark) => {
     const model = models.find(same) ?? models.find((m) => m.id === PREFERRED) ?? models[0];
     if (!model)
       throw new Error(
-        "Voice needs a speech-to-text model: connect OpenRouter, OpenAI or Groq with an API key in Settings › Providers & models.",
+        "Voice needs a speech-to-text model: connect a provider that has one (OpenRouter, OpenAI, Groq or a server of your own) in Settings › Providers & models.",
       );
     return { provider: model.provider, id: model.id };
   }

@@ -184,9 +184,10 @@ export interface Place {
 
 /**
  * Kinds of model PiSpark provides where Pi has none, by Hugging Face's task names
- * (huggingface.co/tasks). Chat, image and classifier models stay Pi's own (`ctx.modelRegistry`).
+ * (huggingface.co/tasks): speech to text, text to speech, embeddings and reranking. Chat, image and
+ * decision (classifier) models stay Pi's own (`ctx.modelRegistry`).
  */
-export const MODEL_KINDS = ["automatic-speech-recognition"] as const;
+export const MODEL_KINDS = ["automatic-speech-recognition", "text-to-speech", "feature-extraction", "text-ranking"] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
 
 /** A model of a kind PiSpark provides, from a provider the person is connected to. */
@@ -195,6 +196,8 @@ export interface KindModel {
   providerName: string;
   id: string;
   name: string;
+  /** The voices it speaks with (text to speech), where its provider names them. */
+  voices?: string[];
 }
 
 /** Recorded sound: its bytes and their type (`audio/wav`, `audio/webm`, `audio/mpeg`, `audio/ogg`, `audio/mp4`). */
@@ -221,9 +224,21 @@ export interface PiSpark {
    * kind, then use one. Each comes from a provider the person is connected to, with its sign-in.
    */
   models: {
+    /** Every model of a kind, from every provider the person is connected to that has some. */
     getAvailableOfType(kind: ModelKind, options?: { signal?: AbortSignal }): Promise<KindModel[]>;
     /** Speech to text (`automatic-speech-recognition`). */
     transcribe(model: { provider: string; id: string }, audio: Audio, options?: { signal?: AbortSignal }): Promise<{ text: string }>;
+    /** Text to speech (`text-to-speech`): the model's own voice, or one it names in `voices`. */
+    speak(model: { provider: string; id: string }, text: string, options?: { voice?: string; signal?: AbortSignal }): Promise<Audio>;
+    /** Embeddings (`feature-extraction`): one vector per text, in order. */
+    embed(model: { provider: string; id: string }, texts: string[], options?: { signal?: AbortSignal }): Promise<{ vectors: number[][] }>;
+    /** Reranking (`text-ranking`): how well each document answers the query, in the documents' order (higher is better). */
+    rerank(
+      model: { provider: string; id: string },
+      query: string,
+      documents: string[],
+      options?: { signal?: AbortSignal },
+    ): Promise<{ scores: number[] }>;
   };
   /**
    * The extension's settings. A `choice` declared without `options` in its package.json is filled

@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { CredentialSynchronizationError, readStoredCredential, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelChoice, Offer, ProviderCatalog, ProviderInfo } from "../../contract/provider-protocol.js";
-import { kindsOf } from "./model-kinds.js";
+import { ModelKinds } from "./model-kinds.js";
 import type { RuntimeConfiguration } from "./configuration.js";
 import { getSupportedThinkingLevels, type Provider } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "../../contract/agent-protocol.js";
@@ -11,14 +11,14 @@ import { Secrets } from "../secrets/secrets.js";
 import { ProviderError } from "./provider-errors.js";
 import { RuntimeError } from "./errors.js";
 import { homePaths } from "../home.js";
-import { askForServer, ModelServers, readServer, serverId, serverProvider } from "./model-servers.js";
+import { askForServer, forPi, ModelServers, readServer, serverId, serverProvider } from "./model-servers.js";
 import type { AuthInteraction } from "@earendil-works/pi-ai";
 
 const text = (value: string, max = 256) => value.slice(0, max);
-/** What a provider's models do: Pi's kinds it has models of, then those PiSpark provides for it. */
-function offersOf(runtime: ModelRuntime, provider: string): Offer[] {
+/** What a provider's models do: Pi's kinds it has models of, then those PiSpark provides from it. */
+function offersOf(runtime: ModelRuntime, kinds: ModelKinds, provider: string): Offer[] {
   const pi = new Set(runtime.getAllModels(provider).map((m) => m.type ?? "chat"));
-  return [...(["chat", "image", "classifier"] as const).filter((kind) => pi.has(kind)), ...kindsOf(provider)];
+  return [...(["chat", "image", "classifier"] as const).filter((kind) => pi.has(kind)), ...kinds.offers(provider)];
 }
 /** Separate settings ownership. Session instances share only the deliberate native locked credential store. */
 export class ProviderSettings {
@@ -46,6 +46,8 @@ export class ProviderSettings {
     /** The person's own model servers, each a provider registered in code. */
     readonly servers?: ModelServers,
   ) {}
+  /** Models of the kinds Pi has none of, from these providers (`pispark.models`). */
+  readonly kinds: ModelKinds = new ModelKinds(this);
   /** Each server as Pi's provider, to register wherever a model runtime is made. */
   get serverProviders() {
     return (this.servers?.list ?? []).map((s) => ({ id: s.id, config: serverProvider(s) }));
@@ -82,6 +84,7 @@ export class ProviderSettings {
       await this.keys.save(next);
       if (!secret) await this.runtime.removeRuntimeApiKey(provider);
       await this.applySecretKeys();
+      this.kinds.forget(provider);
     } finally {
       release();
     }
@@ -203,6 +206,8 @@ export class ProviderSettings {
     this.healthy();
     const fromSecrets = this.secretKeys();
     await this.applySecretKeys(this.runtime, fromSecrets);
+    // What each provider offers besides Pi's kinds comes from its list, read when Settings opens.
+    if (options.check) await this.kinds.read(8000);
     // Pi lists a runtime key as a credential too; a key from Secrets is not one PiSpark stored.
     const stored = new Set(
       (await this.runtime.listCredentials({ signal: this.signal(5000) }))
@@ -239,7 +244,7 @@ export class ProviderSettings {
               ]
             : []),
         ],
-        offers: offersOf(this.runtime, p.id),
+        offers: offersOf(this.runtime, this.kinds, p.id),
         configured: stored.has(p.id) || status.configured,
         stored: stored.has(p.id),
         source: stored.has(p.id) ? "stored" : fromSecrets[p.id] ? "secret" : status.configured ? "host" : "none",
@@ -365,6 +370,7 @@ export class ProviderSettings {
     }
   }
   async refresh(id: string) {
+    this.kinds.forget(id);
     const server = this.servers?.get(id);
     if (server) return this.refreshServer(server.id);
     // Refresh is also the recovery path after a failed configuration/catalog load.
@@ -413,8 +419,11 @@ export class ProviderSettings {
     try {
       const server = this.servers!.get(id)!;
       const read = await readServer(server.address, this.secretKeys(id)[id], this.signal(15_000));
-      await this.addServer({ ...server, kind: read.kind, models: read.models });
-      await this.forget((m) => m.provider === id && !read.models.some((r) => r.id === m.id));
+      const models = forPi(read.models);
+      await this.addServer({ ...server, kind: read.kind, models });
+      await this.forget((m) => m.provider === id && !models.some((r) => r.id === m.id && r.kinds.includes("chat")));
+      // What it offers besides chat, ready for its row.
+      await this.kinds.read(5000, id);
     } finally {
       release();
     }
@@ -451,9 +460,10 @@ export class ProviderSettings {
         name: found.name,
         address: found.address,
         ...(found.kind ? { kind: found.kind } : {}),
-        models: found.models,
+        models: forPi(found.models),
       });
       await this.applySecretKeys();
+      await this.kinds.read(5000, id);
     } finally {
       release();
     }
@@ -478,6 +488,7 @@ export class ProviderSettings {
     }
   }
   async logout(id: string) {
+    this.kinds.forget(id);
     if (this.servers?.get(id)) return this.removeServer(id);
     if (!this.runtime.getProvider(id)) throw new ProviderError("provider-unavailable");
     // Native removal changes only the stored credential, not ambient host configuration.

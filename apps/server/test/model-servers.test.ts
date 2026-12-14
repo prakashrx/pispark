@@ -7,7 +7,8 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { addressesOf, ModelServers, readServer, serverId, serverProvider, ServerError } from "../src/core/runtime/model-servers.js";
+import { addressesOf, forPi, ModelServers, readServer, serverId, serverProvider } from "../src/core/runtime/model-servers.js";
+import { ListError, type Listed } from "../src/core/models/listing.js";
 import { ProviderAuth } from "../src/core/runtime/provider-auth.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { localProviderSettings } from "./fixtures/provider-settings.js";
@@ -107,21 +108,28 @@ test("addressesOf: what the person types becomes the addresses to try, /v1 first
   for (const bad of ["", "ftp://host", "http://user:pass@host", "http://"]) assert.throws(() => addressesOf(bad), /server-address/, bad);
 });
 
-test("readServer: the models a server lists, with what it says of each; Ollama's own API fills in the rest", async (t) => {
+/** A list's models in brief: id, what each is for, context, images. */
+const brief = (models: Listed[]) => models.map((m) => [m.id, m.kinds.join(" "), m.contextWindow ?? 0, !!m.images]);
+
+test("readServer: all the models a server lists and what each is for; Ollama's and LM Studio's own APIs fill in the rest", async (t) => {
   const plain = await modelServer(t);
   const read = await readServer(plain.origin, undefined, AbortSignal.timeout(5000));
   assert.equal(read.address, `${plain.origin}/v1`);
   assert.equal(read.kind, "llamacpp");
-  assert.deepEqual(read.models, [{ id: "small-chat", contextWindow: 8192, images: true }, { id: "plain" }]);
+  assert.deepEqual(brief(read.models), [
+    ["small-chat", "chat", 8192, true],
+    ["plain", "chat", 0, false],
+  ]);
 
-  // Ollama: the context a running model has, else the one it was made for; embedding models left out.
+  // Ollama: the context a running model has, else the one it was made for; what each does.
   const ollama = await modelServer(t, { ollama: true });
   ollama.models = [{ id: "qwen" }, { id: "seer" }, { id: "embedder" }].map((m) => ({ ...m, object: "model", owned_by: "library" }));
   const found = await readServer(`${ollama.origin}/v1`, undefined, AbortSignal.timeout(5000));
   assert.equal(found.kind, "ollama");
-  assert.deepEqual(found.models, [
-    { id: "qwen", contextWindow: 4096 },
-    { id: "seer", contextWindow: 32768, images: true },
+  assert.deepEqual(brief(found.models), [
+    ["qwen", "chat", 4096, false],
+    ["seer", "chat", 32768, true],
+    ["embedder", "feature-extraction", 0, false],
   ]);
 
   // LM Studio: the same from its own API.
@@ -129,13 +137,13 @@ test("readServer: the models a server lists, with what it says of each; Ollama's
   lmstudio.models = ["gemma", "qwen", "nomic-embed"].map((id) => ({ id, object: "model", owned_by: "organization_owner" }));
   const studio = await readServer(lmstudio.origin, undefined, AbortSignal.timeout(5000));
   assert.equal(studio.kind, "lmstudio");
-  assert.deepEqual(studio.models, [
-    { id: "gemma", contextWindow: 8192, images: true },
-    { id: "qwen", contextWindow: 131072 },
+  assert.deepEqual(brief(studio.models), [
+    ["gemma", "chat", 8192, true],
+    ["qwen", "chat", 131072, false],
+    ["nomic-embed", "feature-extraction", 0, false],
   ]);
 
-  // llama-swap, as it lists itself (a real one's entries): only the models that chat, though it
-  // answers Ollama's version address too.
+  // llama-swap, as it lists itself (a real one's entries), though it answers Ollama's version address too.
   const swap = await modelServer(t);
   const swapped = (id: string, kind: string, extra: Record<string, unknown> = {}) => ({
     id,
@@ -158,7 +166,22 @@ test("readServer: the models a server lists, with what it says of each; Ollama's
   ];
   const fromSwap = await readServer(swap.origin, undefined, AbortSignal.timeout(5000));
   assert.equal(fromSwap.kind, "llamaswap");
-  assert.deepEqual(fromSwap.models, [{ id: "qwen2.5-vl-3b", contextWindow: 8192, images: true }]);
+  assert.deepEqual(brief(fromSwap.models), [
+    ["bge-m3", "feature-extraction", 8192, false],
+    ["bge-reranker-v2-m3", "text-ranking", 8192, false],
+    ["kokoro", "text-to-speech", 0, false],
+    ["qwen2.5-vl-3b", "chat", 8192, true],
+    ["whisper-large-v3-turbo", "automatic-speech-recognition", 0, false],
+    ["decider", "decision", 0, false],
+  ]);
+  // Pi runs the chat and decision models; the rest reach extensions by kind.
+  assert.deepEqual(
+    forPi(fromSwap.models).map((m) => [m.id, m.kinds]),
+    [
+      ["qwen2.5-vl-3b", ["chat"]],
+      ["decider", ["decision"]],
+    ],
+  );
 
   // A server at its root (some gateways) is found when /v1 isn't there.
   const root = await modelServer(t, { root: true });
@@ -167,22 +190,14 @@ test("readServer: the models a server lists, with what it says of each; Ollama's
 
 test("readServer: a server that wants a key, a wrong key, and nothing there each say so", async (t) => {
   const locked = await modelServer(t, { key: "right" });
-  await assert.rejects(
-    readServer(locked.origin, undefined, AbortSignal.timeout(5000)),
-    (e) => e instanceof ServerError && e.trouble === "needs-key",
-  );
-  await assert.rejects(
-    readServer(locked.origin, "wrong", AbortSignal.timeout(5000)),
-    (e) => e instanceof ServerError && e.trouble === "key-refused",
-  );
+  const trouble = (name: string) => (e: unknown) => e instanceof ListError && e.trouble === name;
+  await assert.rejects(readServer(locked.origin, undefined, AbortSignal.timeout(5000)), trouble("needs-key"));
+  await assert.rejects(readServer(locked.origin, "wrong", AbortSignal.timeout(5000)), trouble("key-refused"));
   assert.equal((await readServer(locked.origin, "right", AbortSignal.timeout(5000))).models.length, 2);
-  await assert.rejects(
-    readServer("http://127.0.0.1:1", undefined, AbortSignal.timeout(5000)),
-    (e) => e instanceof ServerError && e.trouble === "unreachable",
-  );
+  await assert.rejects(readServer("http://127.0.0.1:1", undefined, AbortSignal.timeout(5000)), trouble("unreachable"));
 });
 
-test("serverProvider: Pi takes a server as its own provider, chat models with what the server said", async () => {
+test("serverProvider: Pi takes a server as its own provider: chat models with what the server said, decision models as classifiers", async () => {
   const runtime = await ModelRuntime.create({
     credentials: { read: async () => undefined, list: async () => [], modify: async () => {}, delete: async () => {} } as never,
   });
@@ -190,7 +205,11 @@ test("serverProvider: Pi takes a server as its own provider, chat models with wh
     id: serverId("My Ollama!", () => false),
     name: "My Ollama!",
     address: "http://127.0.0.1:9/v1",
-    models: [{ id: "a", contextWindow: 4096, images: true as const }, { id: "b" }],
+    models: [
+      { id: "a", kinds: ["chat" as const], contextWindow: 4096, images: true as const },
+      { id: "b", kinds: ["chat" as const] },
+      { id: "judge", kinds: ["decision" as const], contextWindow: 2048 },
+    ],
   };
   assert.equal(server.id, "server-my-ollama");
   assert.equal(
@@ -207,6 +226,9 @@ test("serverProvider: Pi takes a server as its own provider, chat models with wh
     (await runtime.getAvailable(server.id)).map((m) => m.id),
     ["a", "b"],
   );
+  const judge = runtime.getAllModels(server.id).find((m) => m.id === "judge")!;
+  assert.deepEqual([judge.type, judge.api, judge.baseUrl], ["classifier", "typesafe-system-one", "http://127.0.0.1:9/v1"]);
+  assert.equal(typeof runtime.getProvider(server.id)?.classify, "function");
 });
 
 async function settingsFixture(t: { after: (fn: () => unknown) => void }) {
@@ -345,4 +367,29 @@ test("SessionRuntime: an open session switches to a server added after it opened
   const reply = sessions.items(session.id, {}).items.findLast((item) => item.role === "assistant")!;
   assert.equal(reply.parts.map((p) => ("text" in p ? p.text : "")).join(""), "Hello from your server");
   assert.equal(server.seen.findLast((s) => s.path === "/v1/chat/completions")?.authorization, "Bearer box-key");
+});
+
+test("ProviderSettings: a server with no chat models offers its others to extensions by kind", async (t) => {
+  const f = await settingsFixture(t);
+  const server = await modelServer(t);
+  server.models = [
+    { id: "ears", object: "model", owned_by: "llama-swap", meta: { llamaswap: { kind: "speech-to-text" } } },
+    { id: "voice", object: "model", owned_by: "llama-swap", meta: { llamaswap: { kind: "text-to-speech" } } },
+  ];
+  assert.equal(
+    (
+      await connect(f.auth, [
+        [/^Server address$/, server.origin],
+        [/call it/, "Ears"],
+      ])
+    ).state,
+    "saved",
+  );
+  const info = (await f.settings.catalog()).providers.find((p) => p.id === "server-ears")!;
+  assert.deepEqual(info.models, []);
+  assert.deepEqual(info.offers, ["automatic-speech-recognition", "text-to-speech"]);
+  assert.deepEqual(
+    (await f.settings.kinds.getAvailableOfType("automatic-speech-recognition")).map((m) => `${m.provider}/${m.id}`),
+    ["server-ears/ears"],
+  );
 });

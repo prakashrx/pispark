@@ -6,6 +6,9 @@ const OFFER_WORDS: Record<Offer, string> = {
   image: "Images",
   classifier: "Classifiers",
   "automatic-speech-recognition": "Speech to text",
+  "text-to-speech": "Text to speech",
+  "feature-extraction": "Embeddings",
+  "text-ranking": "Reranking",
 };
 
 /** What a provider's models do, in words: "Chat · Speech to text". */

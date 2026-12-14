@@ -69,6 +69,8 @@
   const sessions = useSessions();
   /** The person has models to choose from already. */
   const hasModels = $derived(sessions.providers.catalog.models.length > 0);
+  /** It has chat models to choose; one with only other kinds (speech, embeddings) offers them to extensions. */
+  const chats = $derived(provider.models.length > 0);
   onDestroy(() => auth?.dispose());
   let confirming = $state(false);
 </script>
@@ -87,14 +89,16 @@
       <p class="done-title">Connected to {provider.name}</p>
       <p class="hint">{connected}</p>
     </div>
-    <!-- Connecting ends on choosing models: the first one ticked becomes the default when there is none. -->
-    <p class="pick-head">{hasModels ? `Add models from ${provider.name}` : "Choose the models you’ll use"}</p>
-    <ProviderModels providers={[provider]} />
+    <!-- Connecting ends on choosing chat models: the first one ticked becomes the default when there is none. -->
+    {#if chats}
+      <p class="pick-head">{hasModels ? `Add models from ${provider.name}` : "Choose the models you’ll use"}</p>
+      <ProviderModels providers={[provider]} />
+    {/if}
     <div class="done-actions">
       <Button
         size="compact"
         variant="primary"
-        unavailable={hasModels ? undefined : "Choose at least one model"}
+        unavailable={hasModels || !chats ? undefined : "Choose at least one model"}
         onclick={() => (ondone ? ondone() : (connected = undefined))}
       >
         Done
@@ -147,7 +151,7 @@
     <p class="inline-note" data-tone="info">Set up this provider on the computer PiSpark runs on. Pi supplies no sign-in for it here.</p>
   {/if}
   <!-- Models matter once it is signed in; until then the sign-in is the whole page. -->
-  {#if !connected && (signedIn || !ways.length)}
+  {#if chats && !connected && (signedIn || !ways.length)}
     <p class="pick-head">Your models from {provider.name}</p>
     <ProviderModels providers={[provider]} onrefresh={onrefreshmodels} />
   {/if}
