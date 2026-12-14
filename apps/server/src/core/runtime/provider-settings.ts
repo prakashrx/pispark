@@ -207,7 +207,7 @@ export class ProviderSettings {
     const fromSecrets = this.secretKeys();
     await this.applySecretKeys(this.runtime, fromSecrets);
     // What each provider offers besides Pi's kinds comes from its list, read when Settings opens.
-    if (options.check) await this.kinds.readAll(8000);
+    if (options.check) await this.kinds.read(8000);
     // Pi lists a runtime key as a credential too; a key from Secrets is not one PiSpark stored.
     const stored = new Set(
       (await this.runtime.listCredentials({ signal: this.signal(5000) }))
@@ -422,6 +422,8 @@ export class ProviderSettings {
       const models = forPi(read.models);
       await this.addServer({ ...server, kind: read.kind, models });
       await this.forget((m) => m.provider === id && !models.some((r) => r.id === m.id && r.kinds.includes("chat")));
+      // What it offers besides chat, ready for its row.
+      await this.kinds.read(5000, id);
     } finally {
       release();
     }
@@ -461,6 +463,7 @@ export class ProviderSettings {
         models: forPi(found.models),
       });
       await this.applySecretKeys();
+      await this.kinds.read(5000, id);
     } finally {
       release();
     }

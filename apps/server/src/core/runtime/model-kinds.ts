@@ -108,9 +108,10 @@ export class ModelKinds {
     const models = this.last.get(provider) ?? [];
     return MODEL_KINDS.filter((kind) => models.some((m) => m.kinds.includes(kind)));
   }
-  /** Reads every provider's list that isn't fresh, waiting at most `within` milliseconds. */
-  async readAll(within: number): Promise<void> {
-    const reads = (await this.targets()).map((target) => this.models(target).catch(() => this.last.delete(target.provider)));
+  /** Reads every provider's list that isn't fresh (or just `only`'s), waiting at most `within` milliseconds. */
+  async read(within: number, only?: string): Promise<void> {
+    const targets = (await this.targets()).filter((t) => !only || t.provider === only);
+    const reads = targets.map((target) => this.models(target).catch(() => this.last.delete(target.provider)));
     await Promise.race([Promise.all(reads), new Promise((resolve) => setTimeout(resolve, within).unref())]);
   }
   /** A provider's list is read again next time (it was refreshed, signed in or out, or removed). */

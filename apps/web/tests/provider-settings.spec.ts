@@ -353,6 +353,49 @@ test("Your own server: connected in steps from Connect, its models chosen like a
   }
 });
 
+test("Your own server with no chat models: it connects without choosing any, and says what it offers", async ({ page, request }) => {
+  // A speech-only server, as llama-swap lists one.
+  const { createServer } = await import("node:http");
+  const server = createServer((req, res) => {
+    res.writeHead(req.url === "/v1/models" ? 200 : 404, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify(
+        req.url === "/v1/models"
+          ? {
+              object: "list",
+              data: [{ id: "whisper", object: "model", owned_by: "llama-swap", meta: { llamaswap: { kind: "speech-to-text" } } }],
+            }
+          : {},
+      ),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = `127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await openLocal(page);
+    await add(page).click();
+    await page
+      .getByRole("dialog", { name: "Connect a provider" })
+      .getByRole("button", { name: /^Your own server/ })
+      .click();
+    const steps = page.getByRole("region", { name: "Connect your own server" });
+    await steps.getByRole("textbox", { name: "Server address" }).fill(address);
+    await steps.getByRole("textbox", { name: "Server address" }).press("Enter");
+    await steps.getByRole("textbox", { name: "What should PiSpark call it?" }).fill("Ears");
+    await steps.getByRole("textbox", { name: "What should PiSpark call it?" }).press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Connected to Ears")).toBeVisible();
+    await expect(dialog.getByText("Speech to text", { exact: true })).toBeVisible();
+    await expect(modelsOf(page)).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(summary(page, "Ears")).toBeVisible();
+  } finally {
+    await request.post("/api/providers/logout", { data: { provider: "server-ears" } });
+    server.close();
+  }
+});
+
 test("choosing models: checkboxes by keyboard, a model that can't run can't be ticked, a failed save says so and focus returns", async ({
   page,
   request,

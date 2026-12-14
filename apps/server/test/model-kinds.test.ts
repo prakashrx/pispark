@@ -116,7 +116,7 @@ test("models of a kind come from every provider connected with a key whose model
   // Each list is read once and kept a while, for every kind.
   assert.deepEqual(calls.map((c) => c.url).sort(), Object.keys(LISTS).sort());
   // What each offers, for its row on the Providers page; read again once forgotten.
-  await kinds.readAll(1000);
+  await kinds.read(1000);
   assert.deepEqual(kinds.offers("openrouter"), ["automatic-speech-recognition", "text-to-speech"]);
   assert.deepEqual(kinds.offers("anthropic"), []);
   kinds.forget("groq");
