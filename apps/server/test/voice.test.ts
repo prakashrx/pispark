@@ -95,5 +95,5 @@ test("the mic sits beside Send; recordings go to pispark.models with the chosen 
   await say();
   assert.equal(sent[3]!.model.provider, "groq");
   available = [];
-  await assert.rejects(say(), /connect OpenRouter, OpenAI or Groq/);
+  await assert.rejects(say(), /connect a provider that has one/);
 });
