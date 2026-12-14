@@ -46,7 +46,10 @@ async function modelServer(
     if (options.key && path.startsWith(prefix) && request.headers.authorization !== `Bearer ${options.key}`)
       return json(response, 401, { error: { message: "no key" } });
     if (path === `${prefix}/models`) return json(response, 200, { object: "list", data: models });
-    if (options.ollama && path === "/api/version") return json(response, 200, { version: "0.40.0" });
+    if (options.ollama && path === "/api/tags")
+      return json(response, 200, { models: models.map((m) => ({ name: m.id, model: m.id, digest: "sha256:0" })) });
+    // llama-swap answers Ollama's version address too, with its own version.
+    if (path === "/api/version") return json(response, 200, { version: "v282" });
     if (options.ollama && path === "/api/ps") return json(response, 200, { models: [{ name: "qwen", context_length: 4096 }] });
     if (options.lmstudio && path === "/api/v1/models")
       return json(response, 200, {
@@ -130,6 +133,32 @@ test("readServer: the models a server lists, with what it says of each; Ollama's
     { id: "gemma", contextWindow: 8192, images: true },
     { id: "qwen", contextWindow: 131072 },
   ]);
+
+  // llama-swap, as it lists itself (a real one's entries): only the models that chat, though it
+  // answers Ollama's version address too.
+  const swap = await modelServer(t);
+  const swapped = (id: string, kind: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    object: "model",
+    owned_by: "llama-swap",
+    meta: { llamaswap: { kind, type: "model" } },
+    ...extra,
+  });
+  const text = { input_modalities: ["text"], output_modalities: ["text"] };
+  swap.models = [
+    swapped("bge-m3", "embeddings", { architecture: text, context_length: 8192 }),
+    swapped("bge-reranker-v2-m3", "reranking", { architecture: text, context_length: 8192 }),
+    swapped("kokoro", "text-to-speech"),
+    swapped("qwen2.5-vl-3b", "vision", {
+      architecture: { input_modalities: ["text", "image", "video"], output_modalities: ["text"] },
+      context_length: 8192,
+    }),
+    swapped("whisper-large-v3-turbo", "speech-to-text"),
+    { id: "decider", object: "model", architecture: { output_modalities: ["decisions"] } },
+  ];
+  const fromSwap = await readServer(swap.origin, undefined, AbortSignal.timeout(5000));
+  assert.equal(fromSwap.kind, "llamaswap");
+  assert.deepEqual(fromSwap.models, [{ id: "qwen2.5-vl-3b", contextWindow: 8192, images: true }]);
 
   // A server at its root (some gateways) is found when /v1 isn't there.
   const root = await modelServer(t, { root: true });

@@ -8,7 +8,7 @@ export type Offer = "chat" | "image" | "classifier" | ModelKind;
 export const SERVER_PREFIX = "server-";
 export const isServer = (provider: string) => provider.startsWith(SERVER_PREFIX);
 /** The server software PiSpark knows (by the id its logo has). */
-export type ServerKind = "ollama" | "lmstudio" | "vllm" | "llamacpp";
+export type ServerKind = "ollama" | "lmstudio" | "vllm" | "llamacpp" | "llamaswap";
 export interface ModelChoice {
   provider: string;
   id: string;
