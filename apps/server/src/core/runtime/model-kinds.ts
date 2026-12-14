@@ -45,7 +45,7 @@ export class ModelKinds {
       .getAllModels(provider)
       .find((m) => OPENAI_FORMAT.has(m.api) && /^https?:\/\/[^{}]+$/.test(m.baseUrl ?? ""))
       ?.baseUrl?.replace(/\/+$/, "");
-    if (!base) return undefined;
+    if (!base || !runtime.getProviderAuthStatus(provider).configured) return undefined;
     const key = (await runtime.getAuth(provider).catch(() => undefined))?.auth.apiKey;
     if (typeof key !== "string" || !key) return undefined;
     return { provider, name: found.name ?? provider, base, key, ...(AUDIO_AS_JSON.has(provider) ? { audioAsJson: true } : {}) };

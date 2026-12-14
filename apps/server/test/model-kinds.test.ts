@@ -60,6 +60,7 @@ function providers(signedIn: Record<string, { key?: string; oauth?: boolean; bas
       getProvider: (id: string) => (names[id] ? { id, name: names[id] } : undefined),
       getAllModels: (id: string) => (names[id] ? [{ id: "chat", api: apiOf(id), baseUrl: signedIn[id]?.base ?? bases[id] }] : []),
       isUsingOAuth: (id: string) => !!signedIn[id]?.oauth,
+      getProviderAuthStatus: (id: string) => ({ configured: !!signedIn[id]?.key }),
       getAuth: async (id: string) => (signedIn[id]?.key ? { auth: { apiKey: signedIn[id].key } } : undefined),
     },
     servers: undefined,
