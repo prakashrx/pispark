@@ -124,6 +124,8 @@ export interface AgentDefinition {
   home?: string;
   /** What it offers to run on a schedule; inherited like the folder (the nearest layer's list). */
   routines?: RoutineDefinition[];
+  /** The example it was added from (`plugins/examples/apps/<id>/`): Apps marks it as one. Its own, not inherited. */
+  example?: string;
 }
 
 /** An agent by ID, or the layer a session owns after an in-session edit. */
@@ -158,10 +160,25 @@ export interface AgentSummary {
   builtIn: boolean;
   /** Shipped with the app (`plugins/agents/`): read-only, replaced by an update. Others may build on it. */
   bundled?: true;
+  /** The example it is a copy of, when it was added from Examples. */
+  example?: string;
   /** False when agent.json can't be read or resolved; `error` says why. */
   valid: boolean;
   error?: string;
 }
+
+/** An example PiSpark ships, offered on Apps: adding one makes a copy that is the person's own app. */
+export interface ExampleSummary {
+  id: string;
+  name: string;
+  description?: string;
+  /** Its icon's version: `exampleIcon` makes its address. */
+  icon?: string;
+  /** The agent that is its copy, while that copy is an app. */
+  added?: string;
+}
+export const exampleIcon = (example: ExampleSummary): string | undefined =>
+  example.icon ? `/api/examples/${encodeURIComponent(example.id)}/icon?v=${encodeURIComponent(example.icon)}` : undefined;
 
 export interface ResolvedItem {
   type: ItemType;

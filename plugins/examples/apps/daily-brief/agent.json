@@ -1,0 +1,10 @@
+{
+  "name": "Daily brief",
+  "description": "Your news and weather, ready each morning.",
+  "home": "today",
+  "off": ["tool:bash", "tool:edit", "tool:write"],
+  "resources": {
+    "extensions": ["local:app"]
+  },
+  "routines": [{ "id": "morning", "name": "Morning brief", "cron": "0 7 * * *", "prompt": "/brief" }]
+}

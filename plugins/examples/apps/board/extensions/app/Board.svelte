@@ -1,0 +1,481 @@
+<script lang="ts">
+  import type { Host, Session } from "@pispark/extension";
+  import type { Board, Card } from "./store.js";
+
+  let {
+    board,
+    boards,
+    columns,
+    last,
+    host,
+    session,
+  }: {
+    board: Board;
+    boards: { id: string; name: string }[];
+    columns: string[];
+    last?: { text: string; card?: string };
+    host: Host;
+    session: Session;
+  } = $props();
+
+  const TAGS: Record<string, [string, string]> = {
+    stay: ["#fde8d8", "#b45309"],
+    travel: ["#e0ecff", "#1d4ed8"],
+    plan: ["#fce7f3", "#be185d"],
+    food: ["#dcfce7", "#15803d"],
+    work: ["#ede9fe", "#6d28d9"],
+    home: ["#fef3c7", "#a16207"],
+  };
+  const tag = (name: string) => TAGS[name.toLowerCase()] ?? ["#eceaf3", "#5b5872"];
+
+  let shown = $state("Doing");
+  let adding = $state("");
+  let dragged = $state<string>();
+  let over = $state<string>();
+  let open = $state<string>();
+  let problem = $state("");
+  let creating = $state(false);
+  let named = $state("");
+  const working = $derived(session.doc?.status === "running");
+  const inColumn = (name: string) => board.cards.filter((card) => card.column === name);
+
+  const act = (name: string, data: unknown) =>
+    host.call(name, data).then(
+      () => (problem = ""),
+      (error: Error) => (problem = error.message),
+    );
+  function drop(column: string) {
+    if (dragged) void act("move", { card: dragged, column });
+    dragged = over = undefined;
+  }
+  async function addCard(event: Event) {
+    event.preventDefault();
+    if (!adding.trim()) return;
+    await act("add", { title: adding, column: "To do" });
+    adding = "";
+  }
+  async function create(event: Event) {
+    event.preventDefault();
+    await act("create", named);
+    named = "";
+    creating = false;
+  }
+</script>
+
+<div class="app">
+  <header class="bar">
+    <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="name">Board</span></span>
+    <span class="boards">
+      {#if creating}
+        <form onsubmit={create}>
+          <input aria-label="New board's name" placeholder="New board" bind:value={named} />
+        </form>
+      {:else}
+        <select aria-label="Board" value={board.id} onchange={(event) => act("choose", event.currentTarget.value)}>
+          {#each boards as each (each.id)}<option value={each.id}>{each.name}</option>{/each}
+        </select>
+        <button type="button" class="text" onclick={() => (creating = true)}>New board</button>
+      {/if}
+    </span>
+  </header>
+  <h1>{board.name}</h1>
+  <p class="sub">
+    {board.cards.length} cards{#if working}<span class="busy"> · Pi is working on the board</span>{/if}
+  </p>
+  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+
+  <div class="seg" role="tablist" aria-label="Columns">
+    {#each columns as name (name)}
+      <button type="button" role="tab" aria-selected={shown === name} onclick={() => (shown = name)}>{name} {inColumn(name).length}</button>
+    {/each}
+  </div>
+
+  <div class="cols">
+    {#each columns as name (name)}
+      <section
+        class="col"
+        class:off={shown !== name}
+        class:over={over === name}
+        aria-label={name}
+        ondragover={(event) => {
+          event.preventDefault();
+          over = name;
+        }}
+        ondrop={() => drop(name)}
+      >
+        <h2>{name} <em>{inColumn(name).length}</em></h2>
+        {#each inColumn(name) as card (card.id)}
+          {@render tile(card)}
+        {/each}
+        {#if name === "To do"}
+          <form class="add" onsubmit={addCard}>
+            <input aria-label="Add a card" placeholder="+ Add a card" bind:value={adding} />
+          </form>
+        {/if}
+      </section>
+    {/each}
+  </div>
+
+  <div class="talk">
+    <p class="said">
+      <span class="pi" aria-hidden="true">π</span><span>{last?.text ?? "Ask Pi to plan something, add cards, or work on one."}</span>
+    </p>
+    <div class="convo"><host.Conversation /></div>
+  </div>
+</div>
+
+{#snippet tile(card: Card)}
+  <article
+    class="card"
+    class:done={card.column === "Done"}
+    class:moving={working && last?.card === card.id}
+    draggable="true"
+    ondragstart={() => (dragged = card.id)}
+    ondragend={() => (dragged = over = undefined)}
+  >
+    <button type="button" class="title" aria-expanded={open === card.id} onclick={() => (open = open === card.id ? undefined : card.id)}>
+      {card.title}
+    </button>
+    {#if card.tag || card.note || (working && last?.card === card.id)}
+      <p class="meta">
+        {#if working && last?.card === card.id}<span class="who"><span class="pi" aria-hidden="true">π</span>Pi is on this</span>{/if}
+        {#if card.tag}<span class="tag" style:background={tag(card.tag)[0]} style:color={tag(card.tag)[1]}>{card.tag}</span>{/if}
+        {#if card.note && open !== card.id}<span class="note">{card.note}</span>{/if}
+      </p>
+    {/if}
+    {#if open === card.id}
+      {#if card.note}<p class="full">{card.note}</p>{/if}
+      <p class="moves">
+        {#each columns.filter((each) => each !== card.column) as name (name)}
+          <button type="button" class="text" onclick={() => act("move", { card: card.id, column: name })}>Move to {name}</button>
+        {/each}
+        <button type="button" class="text quiet" onclick={() => act("remove", card.id)}>Remove</button>
+      </p>
+    {/if}
+  </article>
+{/snippet}
+
+<style>
+  .app {
+    --bg: #f3f1fa;
+    --ink: #1e1b2e;
+    --mute: #736f88;
+    --accent: #6d3df2;
+    /* Exactly the view's height: the board scrolls, the conversation stays in sight under it. */
+    height: 100cqh;
+    box-sizing: border-box;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    padding: 0 2.25rem 1.25rem;
+    background: var(--bg);
+    color: var(--ink);
+    font:
+      15px/1.45 Inter,
+      system-ui,
+      "Segoe UI",
+      sans-serif;
+  }
+  button,
+  select,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    text-align: left;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1.125rem 0 0.25rem;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    font-weight: 650;
+    font-size: 1.0625rem;
+  }
+  .mark {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.5rem;
+    background: linear-gradient(160deg, #9b7bff, #5b2fd6);
+    display: flex;
+    gap: 2.5px;
+    justify-content: center;
+    padding-top: 7px;
+  }
+  .mark i {
+    width: 4px;
+    height: 12px;
+    background: #fff;
+    border-radius: 2px;
+  }
+  .mark i:nth-child(2) {
+    height: 8px;
+  }
+  .mark i:nth-child(3) {
+    height: 14px;
+  }
+  .boards {
+    margin-left: auto;
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    font-size: 0.875rem;
+    color: var(--mute);
+  }
+  .boards select,
+  .boards input {
+    border: 0;
+    background: transparent;
+    color: var(--mute);
+    max-width: 12rem;
+  }
+  .boards input {
+    border-bottom: 1px solid #d4cfe6;
+  }
+  .text {
+    color: var(--accent);
+    font-weight: 550;
+    font-size: 0.875rem;
+  }
+  .text.quiet {
+    color: var(--mute);
+    font-weight: 500;
+  }
+  h1 {
+    margin: 0.875rem 0 0;
+    font-size: 1.875rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  .sub {
+    margin: 0;
+    color: var(--mute);
+    font-size: 0.875rem;
+  }
+  .busy {
+    color: var(--accent);
+    font-weight: 550;
+  }
+  .problem {
+    color: #b42318;
+    font-size: 0.875rem;
+  }
+  .seg {
+    display: none;
+  }
+  .cols {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.375rem;
+    /* Room for the cards' shadows inside the scrolling area. */
+    margin: 0 -0.375rem;
+    padding: 1.375rem 0.375rem 0.5rem;
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .col {
+    min-height: 8rem;
+    border-radius: 0.875rem;
+    transition: background 0.15s;
+  }
+  .col.over {
+    background: #e8e3f8;
+  }
+  h2 {
+    margin: 0 0 0.75rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--mute);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  h2 em {
+    font-style: normal;
+    font-weight: 500;
+  }
+  .card {
+    background: #fff;
+    border-radius: 0.75rem;
+    padding: 0.75rem 0.875rem;
+    margin-bottom: 0.625rem;
+    box-shadow:
+      0 1px 2px rgb(30 20 60 / 0.06),
+      0 4px 14px -8px rgb(30 20 60 / 0.18);
+    cursor: grab;
+    transition:
+      transform 0.2s,
+      box-shadow 0.2s;
+  }
+  .card.moving {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 14px 30px -12px rgb(92 47 214 / 0.45);
+    transform: rotate(-1.2deg) translateY(-2px);
+  }
+  .title {
+    display: block;
+    width: 100%;
+    font-weight: 550;
+    line-height: 1.35;
+  }
+  .done .title {
+    color: var(--mute);
+    font-weight: 500;
+    text-decoration: line-through;
+    text-decoration-color: #c8c3da;
+  }
+  .meta {
+    display: flex;
+    gap: 0.625rem;
+    align-items: center;
+    margin: 0.375rem 0 0;
+    font-size: 0.78rem;
+    color: var(--mute);
+    min-width: 0;
+  }
+  .note {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tag {
+    flex: none;
+    border-radius: 6px;
+    padding: 0 0.4375rem;
+    font-weight: 550;
+  }
+  .who {
+    display: inline-flex;
+    gap: 0.375rem;
+    align-items: center;
+    color: var(--accent);
+    font-weight: 550;
+  }
+  .pi {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #9b7bff, #5b2fd6);
+    color: #fff;
+    font-size: 0.625rem;
+    display: grid;
+    place-items: center;
+  }
+  .full {
+    margin: 0.5rem 0 0;
+    font-size: 0.875rem;
+    color: #4a465c;
+    white-space: pre-wrap;
+  }
+  .moves {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem 1rem;
+    margin: 0.625rem 0 0;
+  }
+  .add input {
+    width: 100%;
+    padding: 0.6875rem 0.875rem;
+    border: 1.5px dashed #d4cfe6;
+    border-radius: 0.75rem;
+    background: transparent;
+  }
+  .add input::placeholder {
+    color: var(--mute);
+  }
+  .talk {
+    margin-top: 1rem;
+  }
+  .said {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.5rem;
+    font-size: 0.84rem;
+    color: var(--mute);
+  }
+  .convo {
+    height: 15rem;
+    border-radius: 1rem;
+    background: #fff;
+    overflow: hidden;
+    box-shadow:
+      0 1px 2px rgb(30 20 60 / 0.06),
+      0 10px 30px -16px rgb(30 20 60 / 0.3);
+  }
+  @container (max-width: 44rem) {
+    .app {
+      padding: 0 1.25rem 1rem;
+    }
+    .bar {
+      padding-left: 2.75rem;
+    }
+    .name,
+    .boards .text {
+      display: none;
+    }
+    h1 {
+      font-size: 1.5rem;
+    }
+    .seg {
+      display: flex;
+      margin-top: 1rem;
+      padding: 3px;
+      border-radius: 0.625rem;
+      background: #e8e4f4;
+    }
+    .seg button {
+      flex: 1;
+      text-align: center;
+      padding: 0.375rem 0;
+      border-radius: 0.5rem;
+      font-size: 0.84rem;
+      color: var(--mute);
+    }
+    .seg button[aria-selected="true"] {
+      background: #fff;
+      color: var(--ink);
+      font-weight: 550;
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+    }
+    .cols {
+      grid-template-columns: 1fr;
+      padding-top: 0.875rem;
+    }
+    .col.off {
+      display: none;
+    }
+    h2 {
+      display: none;
+    }
+    .convo {
+      height: 13rem;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card,
+    .col {
+      transition: none;
+    }
+    .card.moving {
+      transform: none;
+    }
+  }
+</style>

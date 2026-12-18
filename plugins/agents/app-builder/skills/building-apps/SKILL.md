@@ -11,6 +11,8 @@ You build in the app's own folder, which is your working folder: what you change
 
 ## The shape of an app
 
+Four whole apps ship with PiSpark as examples, in `plugins/examples/apps/` beside its documentation: a photo read by the app's model (`receipts`), helper sessions shown live (`research-desk`), a routine with no model turn (`daily-brief`), and the person and the agent changing the same thing (`board`). Read the closest one before you start.
+
 ```
 agent.json                 name, description, "home", resources, routines
 icon.svg                   the app's icon (see Its icon)

@@ -1,0 +1,9 @@
+{
+  "name": "Research desk",
+  "description": "Three helpers dig into a question, then write it up.",
+  "home": "desk",
+  "off": ["tool:bash", "tool:edit", "tool:write"],
+  "resources": {
+    "extensions": ["local:app"]
+  }
+}

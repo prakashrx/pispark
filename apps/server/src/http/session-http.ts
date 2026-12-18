@@ -253,8 +253,7 @@ export class SessionHttp {
       return sendJson(response, 401, { error: "unpaired" });
     if (remotePath && this.remote && plain) return this.remote.handle(request, response, path, who);
     if ((path === "/api/mcp" || path.startsWith("/api/mcp/")) && plain) return this.mcp.handle(request, response, path, who);
-    if (path === "/api/agents" || path.startsWith("/api/agents/") || path.startsWith("/api/extensions/"))
-      return this.agents.handle(request, response);
+    if (/^\/api\/(agents|examples)(\/|$)|^\/api\/extensions\//.test(path)) return this.agents.handle(request, response);
     if (path.startsWith("/api/notifications/") && plain && method === "POST")
       return this.notify(path, request, response, device ?? "local");
     if (path === "/api/live" && plain && method === "GET") return this.live.open(response, device);

@@ -2,12 +2,13 @@
   /**
    * Apps, a screen of their own: every app as an icon, as a phone's or tablet's home screen sets
    * them, and under them the conversations apps are being built or changed in, which the session
-   * list leaves out.
+   * list leaves out, and the examples a person can add.
    */
   import Screen from "../../shell/Screen.svelte";
   import SessionRow from "../workspace/SessionRow.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
   import { sessionName } from "../workspace/session-presentation";
+  import AppExamples from "./AppExamples.svelte";
   import AppIcons from "./AppIcons.svelte";
   import { buildSessions } from "./app-builder";
 
@@ -26,6 +27,7 @@
         </div>
       </section>
     {/if}
+    <AppExamples />
   </div>
 </Screen>
 
