@@ -166,18 +166,13 @@ An app has the whole screen and draws all of it: its name, its navigation, its c
 
 ## How it looks
 
-There is no house style. Choose a look that suits what the app is, and commit to it: a game can be loud and playful, a reader quiet and editorial, a dashboard dense and calm, a tool for a kitchen big and warm. Say the look in one line in your plan, before you build.
+There is no house style: each app has a look of its own. **Read the `app-design` skill before you choose it**, and follow it: pick a look that suits the app, write its style sheet, design every state and check it at phone and desktop size. Say the look in one line in your plan, before you build.
 
-- **A clear idea, carried through.** Pick a palette of a few colours (a background, a surface, text, one or two accents), one or two typefaces, and one shape language (radius, borders or none, shadows or none), and use them everywhere. Put them in CSS custom properties at the root so they stay consistent.
-- **Hierarchy first.** One thing on each page is clearly the most important. Size, weight and space do that work before colour does.
-- **Type.** Use a type scale with real contrast between levels. A display face for headings and a readable face for text is often enough. Fonts must ship with the app: import a font file from the extension's folder (`@font-face` with an imported `.woff2`), or use system fonts. Nothing loads from the internet.
-- **Space and rhythm.** Generous, consistent spacing from one scale. Align things to each other.
-- **Motion with a purpose.** Short transitions that show what changed (an item arriving, a page changing). Honour `prefers-reduced-motion`.
-- **Imagery and icons.** Inline SVG, CSS gradients and shapes, or image files shipped in the extension's folder. Emoji only when they suit the vibe.
-- **Light and dark.** Decide. An app with its own strong look can keep it always; one that should follow the person can use `prefers-color-scheme` with a palette for each.
-- **Readable, always.** Text against its background at least 4.5 : 1 (3 : 1 for large text). Every button and field has a visible focus. Touch targets at least 44 px. State is a shape or words, never colour alone.
-- **Phone first.** One column that reads well at 390 px, nothing that needs hover. Then use the room on a desktop: columns, a sidebar of its own, larger type.
-- **Every state is designed:** nothing yet, loading, working, done, and what went wrong, in words.
+What is particular to an app:
+
+- **Fonts and images ship with the app:** an imported `.woff2` with `@font-face`, or system fonts; images and icons in the extension's folder or inline SVG. Nothing loads from the internet.
+- **Global CSS imports are not supported:** put the look's custom properties on the app's root element.
+- **Lay out with `@container`**, as Pages says; a dialog or a sheet that opens over the whole window is the exception.
 
 **When the person asks for PiSpark's look** ("make it look like PiSpark", "match my theme", "use the app's own colours"), read `references/pispark-look.md` and use it. Only then: by default an app looks like itself.
 

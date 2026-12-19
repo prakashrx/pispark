@@ -13,7 +13,8 @@
       "local:app-builder"
     ],
     "skills": [
-      "local:building-apps"
+      "local:building-apps",
+      "bundled:app-design"
     ],
     "extensions": [
       "local:app-builder",

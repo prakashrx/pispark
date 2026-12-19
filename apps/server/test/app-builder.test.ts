@@ -297,7 +297,7 @@ test("an extension can ask how an app stands: loaded with its pages, or why it d
   }
 });
 
-test("App Builder ships built on Agent Builder, with a shell, the browser and its own extension", async () => {
+test("App Builder ships built on Agent Builder, with a shell, the browser, the app-design skill and its own extension", async () => {
   const f = await fixture();
   try {
     assert.ok(listAgents(f.runtime.agents).some((agent) => agent.id === "app-builder" && agent.bundled && agent.valid));
@@ -308,6 +308,7 @@ test("App Builder ships built on Agent Builder, with a shell, the browser and it
     );
     for (const tool of ["bash", "read", "edit", "write"]) assert.ok(setup.toolsOn.includes(tool), tool);
     assert.ok(setup.skillDirs.some((dir) => dir.split(/[\\/]/).at(-1) === "building-apps"));
+    assert.ok(setup.skillDirs.some((dir) => dir.split(/[\\/]/).at(-1) === "app-design"));
     assert.ok(setup.toolsOff.includes("pispark_start_session"));
     assert.deepEqual(setup.extensionPaths.map((path) => path.split(/[\\/]/).at(-2)).sort(), ["agent-builder", "app-builder", "browser"]);
   } finally {
