@@ -416,7 +416,7 @@ test("createSessionServices: independently mutable managed runtimes share only e
       cwd: root,
       agentDir,
       managed: selected,
-      admission: { valid: () => true, beforeRun: async () => {}, beforeSettle: async () => {}, beforeProviderDispatch: () => {} },
+      admission: { valid: () => true, beforeRun: async () => {}, runEnded: async () => {}, beforeProviderDispatch: () => {} },
       host: {},
     });
   const a = await services(join(root, "agent-a"));

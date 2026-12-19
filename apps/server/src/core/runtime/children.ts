@@ -278,6 +278,8 @@ export class Children implements Kind {
     // Telling it something answers what it raised: a raise still waiting to be sent here is not sent.
     this.sessions.take(owner, from(child.id, "raise"));
     const parent = this.sessions.storage.read(owner);
+    // A run that is just ending takes no more input: it is asked anew once it has ended.
+    await session.ending();
     try {
       if (session.settled) {
         session.openAsk();

@@ -258,10 +258,14 @@ export default extension((pi, pispark) => {
 
   // ---- At the end of a run that changed something, one reminder ---------------------------------
 
-  pi.on("agent_before_settle", async (event, ctx) => {
-    if (off || event.outcome !== "completed" || run.reminded || !run.worked) return undefined;
+  // Sent when the model's run ends, as a follow-up Pi answers in the same run. Not from an end-of-run
+  // boundary (`agent_before_settle`): while any extension has one, Pi stops keeping the prompt cache
+  // warm between messages.
+  pi.on("agent_end", async (event, ctx) => {
+    const last = event.messages.findLast((message) => message.role === "assistant");
+    if (off || run.reminded || !run.worked || !last || ["aborted", "error"].includes(last.stopReason)) return;
     const s = await scopeFor(ctx);
-    if (child) return undefined;
+    if (child) return;
     run.reminded = true;
     // A rule kept in memory only helps if it is acted on: the run's work is checked against it before it ends.
     const rules = ((await readText(files(s)[0].path)) ?? "").trim();
@@ -273,10 +277,7 @@ export default extension((pi, pispark) => {
       `2. Bring memory up to date${run.kept ? " if something changed since you last saved" : ""}: a task that started, changed or finished, or a note that is no longer true.`,
       "If nothing needs doing, end your turn without saying anything more.",
     ].join("\n");
-    return {
-      entries: [...event.entries, { type: "custom_message" as const, customType: REMINDER, content, display: false }],
-      continue: true,
-    };
+    pi.sendMessage({ customType: REMINDER, content, display: false }, { deliverAs: "followUp" });
   });
 
   // ---- After a run: what the person said that holds beyond it is kept, whatever the agent did ----

@@ -251,7 +251,7 @@ interface Run {
   /** The person cancelled it, with Stop. */
   byPerson?: true;
   settled: boolean;
-  /** Settling: no new steer or follow-up may join this run. */
+  /** Pi is deciding whether the run goes on: no new steer or follow-up may join it. It opens again when Pi goes on. */
   admissionClosed?: boolean;
 }
 
@@ -436,6 +436,11 @@ export class Session {
       !this.host.slots.holds(this.id) &&
       !this.host.slots.queued(this.id)
     );
+  }
+  /** Resolves once a run that takes no more input (Pi is deciding whether it goes on) has ended; at once otherwise. */
+  async ending(): Promise<void> {
+    const run = this.run;
+    if (run?.admissionClosed && !run.settled) await this.runDone?.catch(() => {});
   }
   /**
    * Whether the session can be unloaded without anyone noticing: settled, nobody has it on screen,
@@ -732,10 +737,10 @@ export class Session {
             throw new DOMException("The operation was aborted.", "AbortError");
           }
         },
-        beforeSettle: async () => {
+        runEnded: async () => {
           const run = this.run;
           if (!run) return;
-          // Close new admission across settlement; only input this run already admitted may finish.
+          // Pi decides next whether the run goes on: only input this run already admitted may join it.
           run.admissionClosed = true;
           await this.input?.catch(() => {});
         },
@@ -1100,7 +1105,7 @@ export class Session {
     // Pi compacts by itself when the context nearly fills in the middle of a run; the session says so.
     if ((event.type === "compaction_start" || event.type === "compaction_end") && event.reason !== "manual")
       this.compacting = event.type === "compaction_start";
-    if (event.type === "agent_start" && this.run) this.run.admissionClosed = false;
+    if ((event.type === "agent_start" || event.type === "auto_retry_start") && this.run) this.run.admissionClosed = false;
     if (event.type === "agent_settled" && this.run) this.run.settled = true;
     // A run Pi started by itself ends here; one PiSpark started ends where it was sent.
     if (event.type === "agent_settled" && this.settleAdopted) {

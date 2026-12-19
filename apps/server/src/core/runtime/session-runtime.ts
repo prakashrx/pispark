@@ -177,7 +177,7 @@ export class SessionRuntime {
     this.tools = new ToolDiscovery(configuration.home, this.models);
     this.extensionChoices = new ExtensionChoices(configuration.home, this.models);
     this.maxLive = configuration.maxLiveSessions ?? 32;
-    this.idleUnload = configuration.idleUnloadMs ?? 15 * 60_000;
+    this.idleUnload = configuration.idleUnloadMs ?? 60 * 60_000;
     this.settingsPath = paths.settings;
     this.appsDir = paths.apps;
     this.agentsDir = paths.agents;

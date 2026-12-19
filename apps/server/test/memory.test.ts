@@ -105,6 +105,14 @@ test("memory: the brief is loaded each session, writes are checked and kept, ski
     const session = await runtime.create({ folder: place, agent: "keeper" });
     await runtime.start(session.id, "hello").completion;
     const first = memoryOf(h.provider.requests.at(-1)!);
+    const reminders = (from: number) =>
+      h.provider.requests.slice(from).filter((r) => JSON.stringify(r.context.messages.at(-1)).includes("Before you finish")).length;
+    assert.equal(reminders(0), 0, "a run that only talked ends without a reminder");
+    // A run that did work ends with one reminder, answered in the same run.
+    const before = h.provider.requests.length;
+    const work = await runtime.start(session.id, call("write", { path: join(place, "stock.md"), content: "3 apples\n" })).completion;
+    assert.equal(work.outcome, "completed");
+    assert.equal(reminders(before), 1);
     assert.match(first, /## Memory/);
     assert.match(first, /Prefers quiet UI\./);
     assert.match(first, /What you, the keeper agent, know/);
