@@ -10,7 +10,7 @@ import { sessionTitle } from "../../contract/session-title.js";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { copyFile, readdir, stat } from "node:fs/promises";
+import { copyFile, readdir, rm, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Provider } from "@earendil-works/pi-ai";
@@ -1085,6 +1085,20 @@ export class SessionRuntime {
       }
     }
     return { folder, own: true, bytes, files, ...(dirs.length || files >= APP_DATA_FILES ? { more: true as const } : {}) };
+  }
+  /**
+   * Deletes an app outright, for one the person can add again (an example): its sessions are put
+   * away, its agent is removed, and its own data folder is deleted. A project app's folder is the
+   * person's and is left as it is.
+   */
+  async deleteApp(agent: string): Promise<void> {
+    if (!validAgentId(agent)) throw new RuntimeError("invalid-input");
+    if (!this.agents.exists({ agent })) throw new RuntimeError("not-found");
+    const own = !bindingOf(this.agents, { agent }).folder;
+    for (const session of this.storage.list())
+      if (!session.archived && !session.parent && session.agent === agent) await this.archive(session.id);
+    this.agents.remove(agent);
+    if (own) await rm(join(this.appsDir, agent), { recursive: true, force: true });
   }
   private appFolder(agent: string): string {
     const dir = join(this.appsDir, agent);

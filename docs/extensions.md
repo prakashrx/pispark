@@ -2,6 +2,8 @@
 
 [VISION.md](../VISION.md) §2 and §7 are authoritative: extensions are ordinary Pi extensions, and web presentation is additive. PiSpark runs them unchanged. Whatever UI they use through Pi has a web counterpart where one exists; nothing PiSpark-specific is needed in the extension. What PiSpark adds on top, an extension takes from [`@pispark/extension`](#what-pispark-gives-an-extension-pisparkextension).
 
+Small, complete examples of each thing below are in [`plugins/examples/`](../plugins/examples/README.md): extensions, and four whole apps.
+
 ## How it works
 
 Each session is one Pi `AgentSession`. PiSpark binds Pi's **`rpc` mode** with its own `ExtensionUIContext` (`apps/server/src/core/extensions/extension-ui.ts`). That is the capability set Pi defines for clients that are not a terminal, so extensions keep using `ctx.hasUI` / `ctx.mode` as they already do. What extensions show is session state in the session's snapshot; the browser draws it.

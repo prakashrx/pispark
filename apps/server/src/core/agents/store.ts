@@ -14,6 +14,7 @@ import type {
   AgentDefinition,
   AgentSummary,
   AgentTarget,
+  ExampleSummary,
   ItemTarget,
   ExtensionSettingValue,
 } from "../../contract/agent-protocol.js";
@@ -261,6 +262,7 @@ export class AgentStore {
           base: definition.base ?? [],
           builtIn: id === DEFAULT_AGENT,
           ...shipped,
+          ...(definition.example ? { example: definition.example } : {}),
           valid: true,
         });
       } catch (error) {
@@ -310,6 +312,55 @@ export class AgentStore {
     this.logger.event("agent.save", { agentId: id, outcome: "completed" });
     this.changed({ agent: id });
     return id;
+  }
+
+  /** Where the examples PiSpark ships are: each an app's whole folder, as an agent's. */
+  private exampleDir(id: string): string | undefined {
+    const dir = join(this.bundledDir, "examples", "apps", id);
+    return validAgentId(id) && existsSync(join(dir, "agent.json")) ? dir : undefined;
+  }
+  /** The examples, each with the agent that is its copy when one has been added and is still an app. */
+  examples(): ExampleSummary[] {
+    const root = join(this.bundledDir, "examples", "apps");
+    // Listed in the order `order.json` gives, then any others by name.
+    const order: string[] = existsSync(join(root, "order.json")) ? JSON.parse(readText(join(root, "order.json"))) : [];
+    const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+    const ids = (isFolder(root) ? readdirSync(root).filter((id) => this.exampleDir(id)) : []).sort(
+      (a, b) => rank(a) - rank(b) || a.localeCompare(b),
+    );
+    const copies = this.list().filter((agent) => agent.valid && agent.example);
+    return ids.map((id) => {
+      const definition = JSON.parse(readText(join(root, id, "agent.json"))) as AgentDefinition;
+      const icon = this.exampleIcon(id);
+      const copy = copies.find((agent) => agent.example === id && this.read({ agent: agent.id }).definition.home);
+      return {
+        id,
+        name: definition.name ?? id,
+        ...(definition.description ? { description: definition.description } : {}),
+        ...(icon ? { icon: icon.version } : {}),
+        ...(copy ? { added: copy.id } : {}),
+      };
+    });
+  }
+  exampleIcon(id: string): Icon | undefined {
+    const dir = this.exampleDir(id);
+    return dir ? iconIn(dir) : undefined;
+  }
+  /**
+   * Adds an example: a copy of its folder becomes the person's own agent, named as the example (a
+   * number after it when that is taken), with `example` saying where it came from. Theirs from then
+   * on: an update of PiSpark does not change it.
+   */
+  addExample(id: string): string {
+    const source = this.exampleDir(id) ?? fail("not-found", 404);
+    const definition = validateDefinition({ ...JSON.parse(readText(join(source, "agent.json"))), example: id });
+    const agent = slug(definition.name!, (candidate) => existsSync(join(this.agentsDir, candidate)) || this.bundled(candidate));
+    const destination = join(this.agentsDir, agent);
+    cpSync(source, destination, { recursive: true, filter: (path) => !/[\\/]node_modules([\\/]|$)/.test(path) });
+    writeAtomic(join(destination, "agent.json"), JSON.stringify(definition, null, 2) + "\n");
+    this.logger.event("agent.save", { agentId: agent, outcome: "completed" });
+    this.changed({ agent });
+    return agent;
   }
 
   /**

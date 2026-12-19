@@ -1,0 +1,10 @@
+{
+  "name": "Board",
+  "description": "A task board you share with your agent.",
+  "home": "board",
+  "off": ["tool:bash", "tool:edit", "tool:write"],
+  "resources": {
+    "instructions": ["local:board"],
+    "extensions": ["local:app"]
+  }
+}

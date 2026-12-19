@@ -11,6 +11,8 @@ You build in the app's own folder, which is your working folder: what you change
 
 ## The shape of an app
 
+Four whole apps ship with PiSpark as examples, in `plugins/examples/apps/` beside its documentation: a photo read by the app's model (`receipts`), helper sessions shown live (`research-desk`), a routine with no model turn (`daily-brief`), and the person and the agent changing the same thing (`board`). Read the closest one before you start.
+
 ```
 agent.json                 name, description, "home", resources, routines
 icon.svg                   the app's icon (see Its icon)
@@ -96,6 +98,7 @@ export default extension((pi, pispark) => {
 - **One `ui.place` per page.** Place again with the same key to change what the page shows; what `ui.place` returns can also `update` it and `remove` it. The home view comes first in the app's bar; the others follow in the order first offered.
 - **`calls`** are what a page can ask the code to do. Data in and out is JSON, at most 64 KiB; a call that throws shows its message to the component.
 - **Read `docs/extensions.md` in PiSpark's documentation** for everything a component is given (`session`, `host.call`, `host.file`, `host.put`, `host.Markdown`, `host.Conversation`, `host.App`) before using something not shown here.
+- **PiSpark's own parts follow PiSpark's light or dark theme.** `host.Markdown` and `host.Conversation` draw in PiSpark's colours, so an app that shows them needs a palette for each: set `color-scheme: inherit` at its root and write its colours as `light-dark(light, dark)`. That follows PiSpark's theme in PiSpark and the system's in a plain browser. A one-palette app shows light text on its light page in dark mode.
 
 ## Where an app keeps things
 

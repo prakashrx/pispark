@@ -1,0 +1,9 @@
+{
+  "name": "Receipts",
+  "description": "Snap a receipt; see where the month went.",
+  "home": "month",
+  "off": ["tool:bash", "tool:edit", "tool:write"],
+  "resources": {
+    "extensions": ["local:app"]
+  }
+}

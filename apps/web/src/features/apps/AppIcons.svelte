@@ -126,6 +126,7 @@
             <span class="name">
               {agent.name}{#if badge}<span class="sr-only">({badge} new)</span>{/if}
             </span>
+            {#if agent.example}<span class="example">Example</span>{/if}
             {#if line && !compact}<span class="line">{line}</span>{/if}
           </a>
           <!-- On compact the line has no room: it is read out. -->
@@ -249,6 +250,16 @@
   .name {
     font-size: var(--text-sm);
     font-weight: 500;
+  }
+  /* A copy of one of PiSpark's examples says so, quietly, under its name. */
+  .example {
+    margin-top: 0.1875rem;
+    padding: 0 0.375rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 0.375rem);
+    font-size: var(--text-2xs, 0.6875rem);
+    line-height: 1rem;
+    color: var(--muted-foreground);
   }
   .line {
     margin-top: 0.125rem;

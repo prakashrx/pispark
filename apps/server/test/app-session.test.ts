@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
@@ -153,6 +153,29 @@ test("an app's data is where its own folder is and how much is in it; a project 
     assert.deepEqual({ ...desk, folder: realpathSync.native(desk.folder) }, { folder: realpathSync.native(f.folder), own: false });
     await assert.rejects(f.runtime.appData("plain"), (error) => error instanceof RuntimeError && error.code === "invalid-input");
     await assert.rejects(f.runtime.appData("missing"), (error) => error instanceof RuntimeError && error.code === "not-found");
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("deleting an app puts its sessions away, removes its agent and deletes its own data; a project app's folder stays", async () => {
+  const f = await fixture();
+  try {
+    await f.agent("feed", { name: "Feed", home: "today" });
+    await f.agent("desk", { name: "Desk", home: "desk", folder: f.folder });
+    const session = await f.runtime.appSession("feed");
+    const own = join(f.home, "apps", "feed");
+    await writeFile(join(own, "state.json"), "12345");
+    await f.runtime.deleteApp("feed");
+    assert.equal(existsSync(own), false);
+    assert.equal(existsSync(join(f.home, "agents", "feed")), false);
+    assert.equal(
+      f.runtime.list().some((each) => each.id === session),
+      false,
+    );
+    await f.runtime.deleteApp("desk");
+    assert.equal(existsSync(f.folder), true);
+    await assert.rejects(f.runtime.deleteApp("feed"), (error) => error instanceof RuntimeError && error.code === "not-found");
   } finally {
     await f.cleanup();
   }

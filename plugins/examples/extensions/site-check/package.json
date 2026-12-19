@@ -1,0 +1,30 @@
+{
+  "name": "site-check",
+  "private": true,
+  "type": "module",
+  "pispark": {
+    "settings": {
+      "site-address": {
+        "type": "text",
+        "label": "Address to check",
+        "help": "A web page, such as https://example.com",
+        "required": true
+      },
+      "site-minutes": {
+        "type": "choice",
+        "label": "Minutes between checks",
+        "options": [
+          "5",
+          "15",
+          "60"
+        ],
+        "default": "15"
+      },
+      "site-token": {
+        "type": "secret",
+        "label": "Access token",
+        "help": "Only for a page behind a sign-in: sent as a bearer token."
+      }
+    }
+  }
+}

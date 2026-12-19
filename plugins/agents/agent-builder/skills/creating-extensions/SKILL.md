@@ -22,7 +22,7 @@ If the request already says what the extension does (its tools, what they take a
 
 ## Read the API before writing
 
-The built-in `pispark-extensions` skill covers the essentials: registering tools and commands, state, views and their contribution points. Read it. For anything it doesn't cover, search Pi's `docs/extensions.md` for the heading you need (it's long; don't read it whole), and start from the closest example in Pi's `examples/extensions/`. Paths are in the system prompt.
+The built-in `pispark-extensions` skill covers the essentials: registering tools and commands, state, views and their contribution points. Read it. For anything it doesn't cover, search Pi's `docs/extensions.md` for the heading you need (it's long; don't read it whole), and start from the closest example: PiSpark's own `plugins/examples/` for anything PiSpark adds (panels, views, tool cards, settings, helper sessions, other kinds of model), Pi's `examples/extensions/` for the rest. Paths are in the system prompt.
 
 Where it differs for you: the `pispark-extensions` skill describes trying an extension in your own session with `pispark_self` and `pispark_extension`. You don't have those tools. You write the extension into the agent's folder, and the person tries it in a new session of the agent.
 

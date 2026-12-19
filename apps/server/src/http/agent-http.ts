@@ -54,6 +54,9 @@ const OPERATIONS = {
  * resource/promote,file/read,file/write,file/delete,extensions,extension/setting}. A target is `{ agent: id }` or
  * `{ session: id }` (a session's own layer); file/read and file/write also take
  * `{ library: "shared" | "bundled" }`.
+ *
+ * Examples: GET /api/examples (the ones PiSpark ships), GET /api/examples/<id>/icon, and
+ * POST /api/examples/<id>/add, which answers `{ agent }`, the person's own copy.
  */
 export class AgentHttp {
   constructor(
@@ -80,6 +83,8 @@ export class AgentHttp {
     const pathname = new URL(request.url!, "http://localhost").pathname;
     const agentIcon = request.method === "GET" && /^\/api\/agents\/([a-z0-9-]{1,48})\/icon$/.exec(pathname);
     if (agentIcon) return void this.icon(response, this.store.icon(agentIcon[1]!));
+    const exampleIcon = request.method === "GET" && /^\/api\/examples\/([a-z0-9-]{1,48})\/icon$/.exec(pathname);
+    if (exampleIcon) return void this.icon(response, this.store.exampleIcon(exampleIcon[1]!));
     const extensionIcon = request.method === "GET" && /^\/api\/extensions\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/icon$/.exec(pathname);
     if (extensionIcon) return void this.icon(response, catalogIcon(this.store, extensionIcon[1]!));
     const choices =
@@ -93,7 +98,10 @@ export class AgentHttp {
       const path = url.pathname;
       try {
         let result: unknown;
+        const addExample = /^\/api\/examples\/([a-z0-9-]{1,48})\/add$/.exec(path);
         if (request.method === "GET" && path === "/api/agents" && !url.search) result = { agents: listAgents(this.store) };
+        else if (request.method === "GET" && path === "/api/examples" && !url.search) result = { examples: this.store.examples() };
+        else if (request.method === "POST" && addExample && !url.search) result = { agent: this.store.addExample(addExample[1]!) };
         else {
           if (request.method !== "POST" || url.search) throw new AgentError("not-found", 404);
           const value = await body(request, MAXIMUM);

@@ -103,7 +103,7 @@ export function validateDefinition(
     "settings",
     "extensionSettings",
     "env",
-    ...(binds ? ["folder", "home", "routines"] : []),
+    ...(binds ? ["folder", "home", "routines", "example"] : []),
   ];
   const unknown = Object.keys(value).find((key) => !allowed.includes(key));
   if (unknown) fail("invalid-definition", 400, unknown);
@@ -111,6 +111,7 @@ export function validateDefinition(
   text(value.description, 1024);
   text(value.folder, 4096);
   if (value.folder !== undefined && !isAbsolute(value.folder as string)) fail("invalid-definition", 400, "folder");
+  if (value.example !== undefined && !validAgentId(value.example)) fail("invalid-definition", 400, "example");
   if (value.home !== undefined && (typeof value.home !== "string" || !VIEW_KEY.test(value.home))) fail("invalid-definition", 400, "home");
   if (value.base !== undefined) {
     if (
