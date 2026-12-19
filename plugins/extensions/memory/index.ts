@@ -1,6 +1,6 @@
 import { dirname, relative, resolve } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { extension } from "@pispark/extension";
+import { extension, sectionSeen } from "@pispark/extension";
 import { check, details, files, keep, kindOf, readText, scopeOf, skillDir, type Scope } from "./store.js";
 
 /** The settings an agent gives memory: declared in package.json, passed in by PiSpark as Pi flags. */
@@ -130,7 +130,7 @@ export default extension((pi, pispark) => {
   let child = false;
   /** Whether this session may change memory: the person's own sessions may; one another started, if its agent says so. */
   let writes = true;
-  /** The brief as it was when the session began: kept the same all session, so the prompt cache holds. */
+  /** The brief as it was when the session began or last compacted: kept the same until then, so the prompt cache holds. */
   let frozen: string | undefined;
   /** What this run did: other work, writes to memory , the reminder, what the person said. */
   let run = { worked: false, kept: false, reminded: false, said: undefined as string | undefined };
@@ -170,8 +170,9 @@ export default extension((pi, pispark) => {
     return { skillPaths: [skillDir(scopeOf(homeOf(ctx), agent ?? "default"))] };
   });
 
-  pi.on("session_start", async (_event, ctx) => {
-    frozen = undefined;
+  pi.on("session_start", async (event, ctx) => {
+    // Opening again, it keeps the brief it was given, until it compacts; a reload reads memory anew.
+    frozen = event.reason === "reload" ? undefined : sectionSeen(ctx.sessionManager.getBranch(), "memory");
     let chosen: boolean | undefined;
     for (const entry of ctx.sessionManager.getBranch())
       if (entry.type === "custom" && entry.customType === STATE) chosen = (entry.data as { off?: unknown } | undefined)?.off === true;
@@ -268,11 +269,16 @@ export default extension((pi, pispark) => {
     if (child) return;
     run.reminded = true;
     // A rule kept in memory only helps if it is acted on: the run's work is checked against it before it ends.
+    // The rules are in the session's brief; only lines added since it began are quoted.
     const rules = ((await readText(files(s)[0].path)) ?? "").trim();
+    const added = rules
+      .split("\n")
+      .filter((line) => line.trim() && !frozen?.includes(line))
+      .join("\n");
     const content = [
       "Before you finish:",
       rules
-        ? `1. Check what you did against the person's rules and preferences, and do now anything they call for that you haven't (for example committing, or how things should look):\n${rules}`
+        ? `1. Check what you did against the person's rules and preferences (you.md, in Memory), and do now anything they call for that you haven't (for example committing, or how things should look).${added ? ` Added since this session began:\n${added}` : ""}`
         : "1. Check what you did against what the person asked for.",
       `2. Bring memory up to date${run.kept ? " if something changed since you last saved" : ""}: a task that started, changed or finished, or a note that is no longer true.`,
       "If nothing needs doing, end your turn without saying anything more.",

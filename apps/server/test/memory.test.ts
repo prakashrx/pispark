@@ -113,6 +113,20 @@ test("memory: the brief is loaded each session, writes are checked and kept, ski
     const work = await runtime.start(session.id, call("write", { path: join(place, "stock.md"), content: "3 apples\n" })).completion;
     assert.equal(work.outcome, "completed");
     assert.equal(reminders(before), 1);
+    // It points to the person's rules in the brief, and quotes only lines added since the session began.
+    const reminder = () =>
+      JSON.stringify(
+        h.provider.requests
+          .findLast((r) => JSON.stringify(r.context.messages.at(-1)).includes("Before you finish"))!
+          .context.messages.at(-1),
+      );
+    assert.match(reminder(), /rules and preferences \(you\.md, in Memory\)/);
+    assert.doesNotMatch(reminder(), /Prefers quiet UI|Added since/);
+    await writeFile(join(h.home, "memory", "you.md"), "Prefers quiet UI.\nCommits every change.\n");
+    await runtime.start(session.id, call("write", { path: join(place, "stock.md"), content: "4 apples\n" })).completion;
+    assert.match(reminder(), /Added since this session began:\\nCommits every change\./);
+    assert.doesNotMatch(reminder(), /Prefers quiet UI/);
+    await writeFile(join(h.home, "memory", "you.md"), "Prefers quiet UI.\n");
     assert.match(first, /## Memory/);
     assert.match(first, /Prefers quiet UI\./);
     assert.match(first, /What you, the keeper agent, know/);

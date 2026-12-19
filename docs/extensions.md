@@ -81,6 +81,8 @@ export default extension((pi, pispark) => {
 | `place` | Where this PiSpark is: `address` (as it reaches itself, on its own computer) and `home` (its data folder). |
 | `signal` | Aborted when this copy of the session closes (a reload, a change, a restart): give it to polls and timers. |
 
+An extension that writes its own section of the system prompt (in `before_agent_start`, `event.systemPromptOptions.sections.<name>`) keeps it the same while it can: a changed section is sent again, and stays in the conversation. `sectionSeen(ctx.sessionManager.getBranch(), name)`, also from `@pispark/extension`, gives the section as the model last saw it since the session last compacted, so the session can open again with the same one, as memory does.
+
 ## Svelte components: an extension's own web views
 
 An extension shows its own Svelte component with `pispark.ui.place`, from its normal `index.ts`, and gives it the functions it may call. There is no manifest or second entry file.

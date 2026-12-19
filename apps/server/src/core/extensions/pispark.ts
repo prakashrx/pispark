@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import { Type, type TSchema } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { sectionSeen } from "../../contract/extension.js";
 import { sessionTitle } from "../../contract/session-title.js";
 import { toolOf, type Verb, type VerbName } from "../../contract/verbs.js";
 import { registerExtensionTool } from "../runtime/extension-tool.js";
@@ -161,7 +162,8 @@ function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
       at: Type.Optional(Type.String({ maxLength: 40, description: "Once, at this local date and time, e.g. '2026-11-14T09:00'." })),
       run: Type.Optional(
         Type.Union([Type.Literal("here"), Type.Literal("new")], {
-          description: "'here' sends each run to this session (default); 'new' starts each run as a new session under this one.",
+          description:
+            "'here' sends each run to this session (default); 'new' starts each run as a new session under this one: better for a check that doesn't need this conversation, as each run here reads all of it again.",
         }),
       ),
     },
@@ -274,6 +276,13 @@ function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
       return {};
     }
   };
+  // The project's context files (AGENTS.md) stay as the session last saw them until it compacts,
+  // also when it opens again after they changed (often by the agent itself); a reload reads them anew.
+  let projectContext: string | undefined;
+  pi.on("session_start", (event, ctx) => {
+    projectContext = event.reason === "reload" ? undefined : sectionSeen(ctx.sessionManager.getBranch(), "project_context");
+  });
+  pi.on("session_compact", () => (projectContext = undefined));
   pi.on("before_agent_start", async (event, ctx) => {
     const active = pi.getActiveTools();
     const has = (verb: VerbName) => active.includes(toolOf(verb));
@@ -284,7 +293,7 @@ function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
         ? "PiSpark hosts this session. In your first reply, once its purpose is clear, call pispark_set_title with a short title of a few words; change it only when the topic meaningfully changes."
         : "",
       has("schedule")
-        ? `When the person asks to do something later or repeatedly in this session, use pispark_schedule; PiSpark asks them to confirm. The server's local time now is ${localNow()}.`
+        ? "When the person asks to do something later or repeatedly in this session, use pispark_schedule; PiSpark asks them to confirm."
         : "",
       has("start_session")
         ? `For work that can run on its own (research, a long job, one of several parallel parts), hand it to another session with pispark_start_session and carry on. Each session answers once, when it is done, and is then put away; start it with keep: true if you will tell it more after its answer. To use the answers in this turn, call pispark_wait (all of them, or the first with for 'any'); otherwise end your turn and each answer arrives here as a message. What this session starts gets a short id such as session-1 or process-2: pispark_look shows them, pispark_send tells one something, pispark_stop stops one.${
@@ -307,6 +316,10 @@ function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
           : "",
     ].filter(Boolean);
     event.systemPromptOptions.appendSystemPrompt = [event.systemPromptOptions.appendSystemPrompt, ...guidance].filter(Boolean).join("\n\n");
+    const sections = event.systemPromptOptions.sections;
+    // The time has a section of its own: when it changes, only that line is sent again.
+    if (has("schedule")) sections.time = `The server's local time now is ${localNow()}.`;
+    if (projectContext !== undefined) sections.project_context = projectContext;
   });
 }
 
