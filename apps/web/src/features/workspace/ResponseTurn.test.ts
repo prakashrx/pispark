@@ -15,7 +15,7 @@ const item = (role: Item["role"], parts: Item["parts"], extra: Partial<Item> = {
 });
 const turn = (items: Item[]) => buildTurns(items, { running: false })[0]!;
 
-test("an edit's changes are read in the message: numbered lines, signs, counts, and a card that folds", async () => {
+test("an edit's changes are one folded line with the path and counts, that opens into numbered lines", async () => {
   const items = [
     item("user", [{ type: "text", text: "tidy" }]),
     item("assistant", [
@@ -26,16 +26,17 @@ test("an edit's changes are read in the message: numbered lines, signs, counts, 
   ];
   render(ResponseTurn, { turn: turn(items), sessionId: "s1" });
   const card = screen.getByRole("figure", { name: "Changes to demo.ts" });
-  expect(card.textContent).toContain("old line");
-  expect(card.textContent).toContain("new line");
   expect(screen.getByLabelText("1 lines added").textContent).toBe("+1");
   expect(screen.getByLabelText("1 lines removed").textContent).toBe("−1");
-  expect(screen.getByLabelText("removed").textContent).toBe("−");
   const head = within(card).getByRole("button");
-  expect(head.getAttribute("aria-expanded")).toBe("true");
-  await fireEvent.click(head);
   expect(head.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.queryByRole("region", { name: /Lines changed/ })).toBeNull();
+  expect(card.textContent).not.toContain("old line");
+  await fireEvent.click(head);
+  expect(head.getAttribute("aria-expanded")).toBe("true");
+  const lines = screen.getByRole("region", { name: "Lines changed in demo.ts" });
+  expect(lines.textContent).toContain("old line");
+  expect(lines.textContent).toContain("new line");
+  expect(within(lines).getByLabelText("removed").textContent).toBe("−");
   // The reply that follows is still there, after the card.
   expect(screen.getByText("Done.")).toBeTruthy();
 });
@@ -77,6 +78,7 @@ test("a very large change shows its start with a way to see all of it, and a cut
     item("toolResult", [{ type: "text", text: "ok" }], { callId: "big", toolName: "edit", details: { patch: many }, clipped: true }),
   ];
   const { container } = render(ResponseTurn, { turn: turn(items), sessionId: "s1" });
+  await fireEvent.click(within(screen.getByRole("figure", { name: "Changes to big.ts" })).getByRole("button"));
   expect(container.querySelectorAll(".row")).toHaveLength(400);
   expect(screen.getByRole("note").textContent).toContain("too large to send whole");
   await fireEvent.click(screen.getByRole("button", { name: "Show all 900 lines" }));

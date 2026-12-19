@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Segment, ToolCall } from "./session-turns";
+  import LineToggle from "./LineToggle.svelte";
   import ToolDetail from "./ToolDetail.svelte";
   import { describeCall, summarizeCalls } from "./tool-views";
   import { resolveToolView } from "./views.svelte";
@@ -43,17 +44,7 @@
 </script>
 
 <div class="activity" data-purpose="activity">
-  <button type="button" class="activity-toggle" aria-expanded={open} onclick={() => (open = !open)}>
-    {#if live}<span class="activity-spinner" aria-hidden="true"></span>{:else}
-      <svg class="activity-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-        <path stroke-linecap="round" stroke-linejoin="round" d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />
-      </svg>
-    {/if}
-    <span class="activity-label">{label}</span>
-    <svg class="activity-chevron" class:open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-      <path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6" />
-    </svg>
-  </button>
+  <LineToggle bind:open icon="code" working={live}><span>{label}</span></LineToggle>
   {#if lastLines}<pre class="activity-progress">{lastLines}</pre>{/if}
   {#if open}
     <ul class="activity-list">
@@ -90,7 +81,6 @@
     gap: 0.375rem;
     min-width: 0;
   }
-  .activity-toggle,
   .call-toggle {
     display: inline-flex;
     align-items: center;
@@ -100,44 +90,14 @@
     border-radius: var(--radius-sm);
     background: none;
     font: inherit;
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     color: var(--muted-foreground);
     cursor: pointer;
     text-align: left;
     transition: color 0.12s;
   }
-  .activity-toggle:hover,
   .call-toggle:hover {
     color: var(--foreground);
-  }
-  .activity-icon {
-    width: 0.95rem;
-    height: 0.95rem;
-    flex: none;
-  }
-  .activity-spinner {
-    width: 0.8rem;
-    height: 0.8rem;
-    flex: none;
-    border: 2px solid var(--border);
-    border-top-color: var(--interactive);
-    border-radius: 50%;
-    animation: activity-spin 0.8s linear infinite;
-  }
-  @keyframes activity-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  .activity-chevron {
-    width: 0.8rem;
-    height: 0.8rem;
-    flex: none;
-    color: var(--subtle-foreground);
-    transition: transform 0.15s;
-  }
-  .activity-chevron.open {
-    transform: rotate(90deg);
   }
   .activity-progress {
     align-self: stretch;
@@ -161,9 +121,6 @@
     padding: 0 0 0 0.9rem;
     border-left: 2px solid var(--border);
     list-style: none;
-  }
-  .call-toggle {
-    font-size: 0.8125rem;
   }
   .call-dot {
     width: 6px;
