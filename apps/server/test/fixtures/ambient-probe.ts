@@ -49,7 +49,7 @@ const services = await createSessionServices({
   cwd: join(root, "cwd"),
   agentDir: join(root, "agent"),
   fixed: { provider: provider.provider(), id: "deterministic" },
-  admission: { valid: () => true, beforeRun: async () => {}, beforeSettle: async () => {}, beforeProviderDispatch: () => {} },
+  admission: { valid: () => true, beforeRun: async () => {}, runEnded: async () => {}, beforeProviderDispatch: () => {} },
   host: {},
 });
 await assert.rejects(services.modelRuntime.getAuth("anthropic"), /credentials/);

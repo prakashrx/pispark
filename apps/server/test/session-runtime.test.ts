@@ -794,7 +794,7 @@ async function gatedInput(f: Awaited<ReturnType<typeof fixture>>) {
       if (event.text === 'handled-input') return {action:'handled'};
       return {action:'continue'};
     });
-    pi.on('agent_before_settle', () => globalThis[${JSON.stringify(key)}].boundary());
+    pi.on('agent_end', () => globalThis[${JSON.stringify(key)}].boundary());
   }`,
   );
   return {
@@ -809,7 +809,7 @@ async function gatedInput(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 for (const kind of ["steer", "follow-up"] as const) {
-  test(`SessionRuntime: ${kind} native settle boundary waits for owned preparation without microtask admission gap`, async () => {
+  test(`SessionRuntime: ${kind} end of a model run waits for owned preparation without microtask admission gap`, async () => {
     const f = await fixture();
     const gate = await gatedInput(f);
     try {

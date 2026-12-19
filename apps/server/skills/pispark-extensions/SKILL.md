@@ -34,6 +34,7 @@ export default function (pi: ExtensionAPI) {
 - `execute` returns `content` for the model and `details` for renderers and state; throw for errors.
 - State that follows the conversation branch: rebuild it in `session_start` from `ctx.sessionManager.getBranch()`, either from your tool results' `details` or from `pi.appendEntry('<name>-state', data)` entries.
 - A slash command for the person: `pi.registerCommand(name, { description, handler: async (args, ctx) => {} })`.
+- Don't hook `agent_before_settle` or `turn_end`: while any extension does, Pi stops keeping the prompt cache warm between messages, and every pause costs a full resend. To add something when the model's run ends (a reminder, a check), send it from `agent_end` with `pi.sendMessage(message, { deliverAs: "followUp" })`: Pi answers it in the same run.
 - Start from the closest example in Pi's `examples/extensions/`: `hello.ts` (smallest tool), `todo.ts` (tool state in result details), `tic-tac-toe.ts` and `snake.ts` (games with saved state). Their display uses Pi's terminal UI; in PiSpark, show a browser view instead (below).
 
 ## Choose where it loads before writing
