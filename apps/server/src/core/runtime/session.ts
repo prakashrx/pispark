@@ -41,6 +41,7 @@ import { createSessionServices, resolveFolder } from "./configuration.js";
 import { providerMessage, providerUsageLimited, deadline, replyFailure, RuntimeError, runtimeError, unsupported } from "./errors.js";
 import type { RuntimeErrorCode } from "./errors.js";
 import { ItemProjector, progressOf } from "./items.js";
+import { cacheExpired, clearOldToolResults } from "./clearing.js";
 import { contextBudget, keepingLess, SUMMARY_FOCUS, summaryFocus } from "./compaction.js";
 import type { CompactKeep, QuestionChoice } from "../../contract/protocol.js";
 import { LiveView } from "./live-view.js";
@@ -1473,6 +1474,7 @@ export class Session {
     if (marker) session.sessionManager.appendCustomEntry(WOKEN_ENTRY, marker);
     this.runDone = (async (): Promise<RunResult> => {
       try {
+        this.clearBeforeSending(session);
         await this.compactBeforeSending(session, text);
         if (run.cancelled) return settle();
         // The agent's prompts work as /commands, as in terminal Pi. A cancel that arrives while Pi
@@ -1488,15 +1490,26 @@ export class Session {
     })();
     return this.runDone;
   }
+  /** Whether the context is past its budget (`contextBudget`). */
+  private overBudget(session: AgentSession): boolean {
+    const usage = session.getContextUsage();
+    return !!usage?.tokens && usage.tokens > contextBudget(usage.contextWindow, session.model?.cost);
+  }
   /**
-   * Between the person's messages, a context past its budget (`contextBudget`) is compacted before
-   * the next message is sent, so Pi seldom has to compact in the middle of the work. The message
-   * shows as waiting meanwhile. Nothing to compact, or a failed summary, sends it as it is; Pi's own
-   * threshold stays.
+   * Before a message is sent, old tool results are cleared (`clearing.ts`) when the prompt cache has
+   * expired anyway, so clearing costs nothing, or when the context is past its budget.
+   */
+  private clearBeforeSending(session: AgentSession): void {
+    if (cacheExpired(session) || this.overBudget(session)) clearOldToolResults(session);
+  }
+  /**
+   * Between the person's messages, a context still past its budget once old tool results are
+   * cleared is compacted before the next message is sent, so Pi seldom has to compact in the middle
+   * of the work. The message shows as waiting meanwhile. Nothing to compact, or a failed summary,
+   * sends it as it is; Pi's own threshold stays.
    */
   private async compactBeforeSending(session: AgentSession, text: string): Promise<void> {
-    const usage = session.getContextUsage();
-    if (!usage?.tokens || usage.tokens <= contextBudget(usage.contextWindow, session.model?.cost)) return;
+    if (!this.overBudget(session)) return;
     this.compacting = true;
     this.sending = text;
     this.input = session.compact(SUMMARY_FOCUS);

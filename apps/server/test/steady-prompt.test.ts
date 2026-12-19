@@ -75,7 +75,7 @@ test("the prompt stays the same between messages and when a session opens again,
 
     // Compacted: the prompt is new anyway, and memory is read again.
     await writeFile(join(h.home, "memory", "you.md"), "Likes plums.\n");
-    for (let i = 0; i < 3; i++) await runtime.start(session.id, "Some long talk. ".repeat(1200)).completion;
+    for (let i = 0; i < 3; i++) await runtime.start(session.id, "Some long talk. ".repeat(3000)).completion;
     assert.match(current(h.provider.requests.at(-1)!, "memory")!, /Likes pears\./);
     await runtime.compact(session.id);
     await runtime.start(session.id, "after").completion;
