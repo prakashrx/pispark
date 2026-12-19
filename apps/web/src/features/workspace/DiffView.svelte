@@ -1,11 +1,15 @@
 <script lang="ts">
   import { parsePatch } from "../../lib/diff";
+  import LineToggle from "./LineToggle.svelte";
 
-  /** The changes to one file, as numbered lines; the message itself is where they are read. */
+  /**
+   * The changes to one file: a line with its path and counts that opens into numbered lines. Folded,
+   * a long path shows its end; open, all of it.
+   */
   let { patch, path, clipped = false }: { patch: string; path?: string; clipped?: boolean } = $props();
   const diff = $derived(parsePatch(patch));
   const name = $derived(path ?? diff.path ?? "file");
-  let open = $state(true);
+  let open = $state(false);
   // A very large change shows its start; the rest is one click away, not thousands of rows at once.
   const CAP = 400;
   let all = $state(false);
@@ -25,14 +29,16 @@
 </script>
 
 <figure class="diff" aria-label={`Changes to ${name}`}>
-  <button type="button" class="diff-head" aria-expanded={open} aria-controls={regionId} onclick={() => (open = !open)}>
-    <span class="diff-name">{name}</span>
+  <LineToggle bind:open icon="file" controls={regionId}>
+    <span class="diff-name" class:whole={open}>
+      <!-- Open, the path breaks after a slash; folded, it is one line (Chrome breaks at <wbr> even then). -->
+      <span dir="ltr">
+        {#if open}{#each name.split(/(?<=[\\/])/) as part}{part}<wbr />{/each}{:else}{name}{/if}
+      </span>
+    </span>
     <span class="diff-count add" aria-label={`${diff.added} lines added`}>+{diff.added}</span>
     <span class="diff-count del" aria-label={`${diff.removed} lines removed`}>−{diff.removed}</span>
-    <svg class="diff-chevron" class:open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-      <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
-    </svg>
-  </button>
+  </LineToggle>
   {#if open}
     <!-- Long diffs scroll inside the card, so the card takes the keyboard to be scrollable by it. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -59,36 +65,33 @@
 
 <style>
   .diff {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.375rem;
     margin: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--code-surface);
-    overflow: hidden;
     min-width: 0;
   }
-  .diff-head {
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
-    width: 100%;
-    padding: 0.5rem 0.875rem;
-    border: none;
-    background: none;
-    font: inherit;
-    font-size: 0.8125rem;
-    color: var(--foreground);
-    cursor: pointer;
-    text-align: left;
-  }
-  .diff-head:hover {
-    background: var(--muted);
+  /* The path and its counts share a baseline. Folded, a long path keeps its end in view
+     (…/tests/render.test.ts); open, it wraps under its first line. */
+  .diff-name,
+  .diff-count {
+    align-self: baseline;
   }
   .diff-name {
-    font-family: var(--font-mono);
-    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    direction: rtl;
+  }
+  .diff-name.whole {
+    direction: ltr;
+    white-space: normal;
     overflow-wrap: anywhere;
   }
   .diff-count {
+    flex: none;
     font-family: var(--font-mono);
     font-size: 0.75rem;
     font-weight: 600;
@@ -99,19 +102,11 @@
   .del {
     color: var(--danger-foreground);
   }
-  .diff-chevron {
-    margin-left: auto;
-    width: 0.85rem;
-    height: 0.85rem;
-    flex: none;
-    color: var(--subtle-foreground);
-    transition: transform 0.15s;
-  }
-  .diff-chevron.open {
-    transform: rotate(180deg);
-  }
   .diff-body {
-    border-top: 1px solid var(--border);
+    align-self: stretch;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--code-surface);
     max-height: 24rem;
     overflow: auto;
     font-family: var(--font-mono);

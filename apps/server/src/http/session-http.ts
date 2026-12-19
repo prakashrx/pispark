@@ -322,11 +322,12 @@ export class SessionHttp {
     const id = sub && UUID.test(sub[1]!) ? sub[1]! : undefined;
     const rest = sub?.[2] ?? "";
     if (id && method === "GET" && rest === "/files") return this.files.file(id, url.searchParams, response);
-    if (id && method === "POST" && rest === "/files") return this.upload(response, () => this.files.put(id, url.searchParams, request));
+    if (id && method === "POST" && rest === "/files")
+      return this.upload(request, response, () => this.files.put(id, url.searchParams, request));
     // The session's files: what the person attached and what the agent made (its artifacts).
     if (id && rest === "/attachments" && plain) {
       if (method === "GET") return sendJson(response, 200, { files: this.runtime.files(id) });
-      if (method === "POST") return this.upload(response, () => this.files.attach(id, request));
+      if (method === "POST") return this.upload(request, response, () => this.files.attach(id, request));
     }
     const attachment = /^\/attachments\/([^/]+(?:\/[^/]+)*)$/.exec(rest);
     if (id && method === "GET" && attachment && plain) return this.files.attachment(id, attachment[1]!, response);
@@ -339,15 +340,17 @@ export class SessionHttp {
     return sendJson(response, 200, this.runtime.items(id, historyQuery(url.searchParams)), ITEMS_FRAME);
   }
 
-  /** Stores a request's raw body as a file and answers what was stored. */
-  private async upload(response: ServerResponse, store: () => Promise<unknown>): Promise<void> {
+  /** Stores a request's raw body as a file and answers what was stored. A refusal is logged like any failed request. */
+  private async upload(request: IncomingMessage, response: ServerResponse, store: () => Promise<unknown>): Promise<void> {
     try {
       sendJson(response, 201, await store());
     } catch (error) {
       // A refused upload is not read further; the connection closes with the answer.
       response.setHeader("Connection", "close");
       const code = failure(error);
-      sendJson(response, code === "limit" ? 413 : statusOf(error), { error: code });
+      const status = code === "limit" ? 413 : statusOf(error);
+      logFailure(this.logger, request, error, { status, code });
+      sendJson(response, status, { error: code });
     }
   }
 
