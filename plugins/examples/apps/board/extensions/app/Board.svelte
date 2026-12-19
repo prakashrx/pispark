@@ -37,6 +37,15 @@
   let problem = $state("");
   let creating = $state(false);
   let named = $state("");
+  // Wide: the conversation is a column beside the board. Narrow: a bar at the foot that opens it as a bottom sheet.
+  let width = $state(0);
+  const wide = $derived(width >= 960);
+  let talking = $state(false);
+  let sheet = $state<HTMLDialogElement>();
+  $effect(() => {
+    if (talking && sheet && !sheet.open) sheet.showModal();
+    if (!talking && sheet?.open) sheet.close();
+  });
   const working = $derived(session.doc?.status === "running");
   const inColumn = (name: string) => board.cards.filter((card) => card.column === name);
 
@@ -63,66 +72,91 @@
   }
 </script>
 
-<div class="app">
-  <header class="bar">
-    <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="name">Board</span></span>
-    <span class="boards">
-      {#if creating}
-        <form onsubmit={create}>
-          <input aria-label="New board's name" placeholder="New board" bind:value={named} />
-        </form>
-      {:else}
-        <select aria-label="Board" value={board.id} onchange={(event) => act("choose", event.currentTarget.value)}>
-          {#each boards as each (each.id)}<option value={each.id}>{each.name}</option>{/each}
-        </select>
-        <button type="button" class="text" onclick={() => (creating = true)}>New board</button>
-      {/if}
-    </span>
-  </header>
-  <h1>{board.name}</h1>
-  <p class="sub">
-    {board.cards.length} cards{#if working}<span class="busy"> · Pi is working on the board</span>{/if}
-  </p>
-  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-
-  <div class="seg" role="tablist" aria-label="Columns">
-    {#each columns as name (name)}
-      <button type="button" role="tab" aria-selected={shown === name} onclick={() => (shown = name)}>{name} {inColumn(name).length}</button>
-    {/each}
-  </div>
-
-  <div class="cols">
-    {#each columns as name (name)}
-      <section
-        class="col"
-        class:off={shown !== name}
-        class:over={over === name}
-        aria-label={name}
-        ondragover={(event) => {
-          event.preventDefault();
-          over = name;
-        }}
-        ondrop={() => drop(name)}
-      >
-        <h2>{name} <em>{inColumn(name).length}</em></h2>
-        {#each inColumn(name) as card (card.id)}
-          {@render tile(card)}
-        {/each}
-        {#if name === "To do"}
-          <form class="add" onsubmit={addCard}>
-            <input aria-label="Add a card" placeholder="+ Add a card" bind:value={adding} />
+<div class="app" class:wide bind:clientWidth={width}>
+  <div class="board">
+    <header class="bar">
+      <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="name">Board</span></span>
+      <span class="boards">
+        {#if creating}
+          <form onsubmit={create}>
+            <input aria-label="New board's name" placeholder="New board" bind:value={named} />
           </form>
+        {:else}
+          <select aria-label="Board" value={board.id} onchange={(event) => act("choose", event.currentTarget.value)}>
+            {#each boards as each (each.id)}<option value={each.id}>{each.name}</option>{/each}
+          </select>
+          <button type="button" class="text" onclick={() => (creating = true)}>New board</button>
         {/if}
-      </section>
-    {/each}
+      </span>
+    </header>
+    <h1>{board.name}</h1>
+    <p class="sub">
+      {board.cards.length} cards{#if working}<span class="busy"> · Pi is working on the board</span>{/if}
+    </p>
+    {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+
+    <div class="seg" role="tablist" aria-label="Columns">
+      {#each columns as name (name)}
+        <button type="button" role="tab" aria-selected={shown === name} onclick={() => (shown = name)}>
+          {name}
+          {inColumn(name).length}
+        </button>
+      {/each}
+    </div>
+
+    <div class="cols">
+      {#each columns as name (name)}
+        <section
+          class="col"
+          class:off={shown !== name}
+          class:over={over === name}
+          aria-label={name}
+          ondragover={(event) => {
+            event.preventDefault();
+            over = name;
+          }}
+          ondrop={() => drop(name)}
+        >
+          <h2>{name} <em>{inColumn(name).length}</em></h2>
+          {#each inColumn(name) as card (card.id)}
+            {@render tile(card)}
+          {/each}
+          {#if name === "To do"}
+            <form class="add" onsubmit={addCard}>
+              <input aria-label="Add a card" placeholder="+ Add a card" bind:value={adding} />
+            </form>
+          {/if}
+        </section>
+      {/each}
+    </div>
+
+    {#if !wide}
+      <button type="button" class="ask" aria-haspopup="dialog" onclick={() => (talking = true)}>
+        <span class="pi" aria-hidden="true">π</span>
+        <span class="ask-text">{working ? "Pi is working…" : (last?.text ?? "Ask Pi to plan something, add cards, or work on one")}</span>
+      </button>
+    {/if}
   </div>
 
-  <div class="talk">
-    <p class="said">
-      <span class="pi" aria-hidden="true">π</span><span>{last?.text ?? "Ask Pi to plan something, add cards, or work on one."}</span>
-    </p>
-    <div class="convo"><host.Conversation /></div>
-  </div>
+  {#if wide}
+    <aside class="side" aria-label="Talk to Pi">
+      <p class="said">
+        <span class="pi" aria-hidden="true">π</span><span>{last?.text ?? "Ask Pi to plan something, add cards, or work on one."}</span>
+      </p>
+      <div class="convo"><host.Conversation /></div>
+    </aside>
+  {:else}
+    <dialog
+      bind:this={sheet}
+      class="sheet"
+      aria-label="Talk to Pi"
+      onclose={() => (talking = false)}
+      onclick={(event) => event.target === sheet && sheet?.close()}
+    >
+      <div class="grip" aria-hidden="true"></div>
+      {#if talking}<div class="convo"><host.Conversation /></div>{/if}
+    </dialog>
+  {/if}
 </div>
 
 {#snippet tile(card: Card)}
@@ -170,13 +204,12 @@
     --line: light-dark(#d4cfe6, #363350);
     --well: light-dark(#e8e4f4, #23213a);
     --danger: light-dark(#b42318, #f97066);
-    /* Exactly the view's height: the board scrolls, the conversation stays in sight under it. */
+    /* Exactly the view's height: the board scrolls inside it, and the conversation stays in reach. */
     height: 100cqh;
     box-sizing: border-box;
     container-type: inline-size;
-    display: flex;
-    flex-direction: column;
-    padding: 0 2.25rem 1.25rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     background: var(--bg);
     color: var(--ink);
     font:
@@ -412,28 +445,98 @@
   .add input::placeholder {
     color: var(--mute);
   }
-  .talk {
-    margin-top: 1rem;
+  .board {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0 2.25rem 1.25rem;
+  }
+  .wide {
+    grid-template-columns: minmax(0, 1fr) 26rem;
+  }
+  /* Wide: the conversation is a column of its own, the whole height, beside the board. */
+  .side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: var(--tile);
   }
   .said {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    margin: 0 0 0.5rem;
+    margin: 0;
+    padding: 1.25rem 1.25rem 0.75rem;
     font-size: 0.84rem;
     color: var(--mute);
   }
-  .convo {
-    height: 15rem;
-    border-radius: 1rem;
+  .side .convo {
+    flex: 1;
+    min-height: 0;
+  }
+  /* Narrow: a bar at the foot, within thumb reach, that opens the conversation. */
+  .ask {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    min-height: 3.25rem;
+    margin-top: 0.75rem;
+    padding: 0 1rem;
+    border-radius: 999px;
     background: var(--tile);
-    overflow: hidden;
+    color: var(--mute);
+    font-size: 0.9rem;
     box-shadow:
       0 1px 2px rgb(30 20 60 / 0.06),
-      0 10px 30px -16px rgb(30 20 60 / 0.3);
+      0 10px 30px -16px rgb(30 20 60 / 0.35);
+  }
+  .ask-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The bottom sheet: the conversation at a height worth reading. */
+  .sheet {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 100%;
+    height: 85dvh;
+    max-height: 85dvh;
+    padding: 0.5rem 0 env(safe-area-inset-bottom);
+    border: 0;
+    border-radius: 1.25rem 1.25rem 0 0;
+    background: var(--tile);
+    color: var(--ink);
+  }
+  .sheet[open] {
+    display: flex;
+    flex-direction: column;
+    animation: rise 250ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .sheet::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+  .grip {
+    flex: none;
+    width: 2.5rem;
+    height: 0.25rem;
+    margin: 0.25rem auto 0.5rem;
+    border-radius: 1rem;
+    background: var(--line);
+  }
+  .sheet .convo {
+    flex: 1;
+    min-height: 0;
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(100%);
+    }
   }
   @container (max-width: 44rem) {
-    .app {
+    .board {
       padding: 0 1.25rem 1rem;
     }
     .bar {
@@ -477,9 +580,6 @@
     h2 {
       display: none;
     }
-    .convo {
-      height: 13rem;
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .card,
@@ -488,6 +588,9 @@
     }
     .card.moving {
       transform: none;
+    }
+    .sheet[open] {
+      animation: none;
     }
   }
 </style>
