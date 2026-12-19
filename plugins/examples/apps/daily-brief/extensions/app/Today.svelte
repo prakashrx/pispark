@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Host, Session } from "@pispark/extension";
   import Bar from "./Bar.svelte";
+  import Theme from "./Theme.svelte";
   import type { Brief, Story } from "./store.js";
 
   let {
@@ -21,7 +22,7 @@
   }
 </script>
 
-<div class="app">
+<Theme>
   <div class="page">
     <Bar {session}>
       {#if writing}<span class="status">Writing…</span>{:else if brief?.date !== today}<button
@@ -93,27 +94,11 @@
       <button type="button" class="text" onclick={() => host.call("write")}>Write one now</button>
     {/if}
   </div>
-</div>
+</Theme>
 
 <style>
-  .app {
-    --bg: #fdf8f1;
-    --ink: #26211c;
-    --mute: #857a6e;
-    --line: #efe5d8;
-    --accent: #c9531f;
-    min-height: 100cqh;
-    container-type: inline-size;
-    background: radial-gradient(70rem 24rem at 70% -8rem, #fde2c8, transparent 70%), var(--bg);
-    color: var(--ink);
-    font:
-      15px/1.5 Inter,
-      system-ui,
-      "Segoe UI",
-      sans-serif;
-  }
   .serif {
-    font-family: "Iowan Old Style", "Source Serif 4", Georgia, serif;
+    font-family: var(--serif);
   }
   .page {
     max-width: 61rem;
@@ -145,7 +130,7 @@
     font-size: 0.8125rem;
   }
   .problem {
-    color: #b42318;
+    color: var(--danger);
     font-size: 0.875rem;
   }
   .kick {
@@ -182,7 +167,7 @@
     height: 2.125rem;
     border-radius: 50%;
     background: radial-gradient(circle at 40% 40%, #ffc46b, #f08a3a);
-    box-shadow: 0 0 0 6px #fde7cf;
+    box-shadow: 0 0 0 6px color-mix(in srgb, #f08a3a 22%, transparent);
   }
   .now {
     font-size: 1.625rem;
@@ -246,7 +231,7 @@
   }
   .three p {
     margin: 0;
-    color: #5b5249;
+    color: var(--body);
     line-height: 1.6;
   }
   .three .src {

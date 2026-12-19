@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Host, Session } from "@pispark/extension";
   import Nav from "./Nav.svelte";
+  import Theme from "./Theme.svelte";
   import type { Question } from "./store.js";
 
   let { question, working, host, session }: { question?: Question; working: boolean; host: Host; session: Session } = $props();
 
-  const COLORS = ["#3b4fd8", "#c2410c", "#0f766e"];
+  const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)"];
   let composing = $state(false);
   let draft = $state("");
   let sending = $state(false);
@@ -52,7 +53,7 @@
   }
 </script>
 
-<div class="app">
+<Theme>
   <div class="page">
     <header class="bar">
       <span class="brand"><span class="mark" aria-hidden="true"></span><span class="name">Research desk</span></span>
@@ -118,27 +119,11 @@
       {/if}
     {/if}
   </div>
-</div>
+</Theme>
 
 <style>
-  .app {
-    --bg: #f5f4f0;
-    --ink: #1a1c24;
-    --mute: #6c6f7e;
-    --line: #e2e0da;
-    --accent: #3b4fd8;
-    min-height: 100cqh;
-    container-type: inline-size;
-    background: var(--bg);
-    color: var(--ink);
-    font:
-      15px/1.5 Inter,
-      system-ui,
-      "Segoe UI",
-      sans-serif;
-  }
   .serif {
-    font-family: "Iowan Old Style", "Source Serif 4", Georgia, serif;
+    font-family: var(--serif);
   }
   button {
     font: inherit;
@@ -232,7 +217,7 @@
     flex-wrap: wrap;
   }
   .plan.failed {
-    color: #b42318;
+    color: var(--danger);
   }
   .ask textarea {
     display: block;
@@ -248,7 +233,7 @@
     resize: none;
   }
   .ask textarea::placeholder {
-    color: #b3b4bd;
+    color: var(--faint);
   }
   .row {
     display: flex;
@@ -258,7 +243,7 @@
   }
   .go {
     background: var(--ink);
-    color: #fff;
+    color: var(--bg);
     border-radius: 999px;
     padding: 0.5625rem 1.25rem;
     font-weight: 550;
@@ -272,7 +257,7 @@
     font-size: 0.8125rem;
   }
   .problem {
-    color: #b42318;
+    color: var(--danger);
     font-size: 0.875rem;
   }
   .team {
@@ -326,7 +311,7 @@
   .feed {
     max-height: 14rem;
     overflow: hidden;
-    color: #3d404c;
+    color: var(--body);
     -webkit-mask-image: linear-gradient(#000 80%, transparent);
     mask-image: linear-gradient(#000 80%, transparent);
   }
@@ -358,7 +343,7 @@
     line-height: 1.65;
   }
   .report :global(:is(h2, p, li)) {
-    font-family: "Iowan Old Style", "Source Serif 4", Georgia, serif;
+    font-family: var(--serif);
   }
   .report :global(h2) {
     font-size: 1.75rem;
@@ -384,6 +369,9 @@
     }
     .name {
       display: none;
+    }
+    .text {
+      min-height: 2.75rem;
     }
     h1 {
       font-size: 1.8rem;

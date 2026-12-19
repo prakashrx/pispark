@@ -18,15 +18,16 @@
     session: Session;
   } = $props();
 
-  const TAGS: Record<string, [string, string]> = {
-    stay: ["#fde8d8", "#b45309"],
-    travel: ["#e0ecff", "#1d4ed8"],
-    plan: ["#fce7f3", "#be185d"],
-    food: ["#dcfce7", "#15803d"],
-    work: ["#ede9fe", "#6d28d9"],
-    home: ["#fef3c7", "#a16207"],
+  /** One hue per tag; the page mixes it to suit light or dark. */
+  const TAGS: Record<string, string> = {
+    stay: "#d97706",
+    travel: "#2563eb",
+    plan: "#db2777",
+    food: "#16a34a",
+    work: "#7c3aed",
+    home: "#ca8a04",
   };
-  const tag = (name: string) => TAGS[name.toLowerCase()] ?? ["#eceaf3", "#5b5872"];
+  const tag = (name: string) => TAGS[name.toLowerCase()] ?? "#8b87a3";
 
   let shown = $state("Doing");
   let adding = $state("");
@@ -139,7 +140,7 @@
     {#if card.tag || card.note || (working && last?.card === card.id)}
       <p class="meta">
         {#if working && last?.card === card.id}<span class="who"><span class="pi" aria-hidden="true">π</span>Pi is on this</span>{/if}
-        {#if card.tag}<span class="tag" style:background={tag(card.tag)[0]} style:color={tag(card.tag)[1]}>{card.tag}</span>{/if}
+        {#if card.tag}<span class="tag" style:--tag={tag(card.tag)}>{card.tag}</span>{/if}
         {#if card.note && open !== card.id}<span class="note">{card.note}</span>{/if}
       </p>
     {/if}
@@ -157,10 +158,18 @@
 
 <style>
   .app {
-    --bg: #f3f1fa;
-    --ink: #1e1b2e;
-    --mute: #736f88;
-    --accent: #6d3df2;
+    /* One palette for light and one for dark, following PiSpark's theme: its conversation, drawn
+       under the board, always matches. */
+    color-scheme: inherit;
+    --bg: light-dark(#f3f1fa, #131220);
+    --ink: light-dark(#1e1b2e, #ecebf5);
+    --body: light-dark(#4a465c, #c3c0d6);
+    --mute: light-dark(#736f88, #9d99b5);
+    --accent: light-dark(#6d3df2, #a58bff);
+    --tile: light-dark(#fff, #1d1b2e);
+    --line: light-dark(#d4cfe6, #363350);
+    --well: light-dark(#e8e4f4, #23213a);
+    --danger: light-dark(#b42318, #f97066);
     /* Exactly the view's height: the board scrolls, the conversation stays in sight under it. */
     height: 100cqh;
     box-sizing: border-box;
@@ -244,7 +253,7 @@
     max-width: 12rem;
   }
   .boards input {
-    border-bottom: 1px solid #d4cfe6;
+    border-bottom: 1px solid var(--line);
   }
   .text {
     color: var(--accent);
@@ -271,7 +280,7 @@
     font-weight: 550;
   }
   .problem {
-    color: #b42318;
+    color: var(--danger);
     font-size: 0.875rem;
   }
   .seg {
@@ -283,19 +292,20 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1.375rem;
     /* Room for the cards' shadows inside the scrolling area. */
-    margin: 0 -0.375rem;
-    padding: 1.375rem 0.375rem 0.5rem;
+    padding: 1.375rem 0 0.5rem;
     align-content: start;
     min-height: 0;
     overflow-y: auto;
   }
   .col {
+    /* A grid column may shrink below a long note's width; the note then ends in an ellipsis. */
+    min-width: 0;
     min-height: 8rem;
     border-radius: 0.875rem;
     transition: background 0.15s;
   }
   .col.over {
-    background: #e8e3f8;
+    background: var(--well);
   }
   h2 {
     margin: 0 0 0.75rem;
@@ -310,7 +320,7 @@
     font-weight: 500;
   }
   .card {
-    background: #fff;
+    background: var(--tile);
     border-radius: 0.75rem;
     padding: 0.75rem 0.875rem;
     margin-bottom: 0.625rem;
@@ -338,7 +348,7 @@
     color: var(--mute);
     font-weight: 500;
     text-decoration: line-through;
-    text-decoration-color: #c8c3da;
+    text-decoration-color: var(--line);
   }
   .meta {
     display: flex;
@@ -359,6 +369,8 @@
     border-radius: 6px;
     padding: 0 0.4375rem;
     font-weight: 550;
+    background: color-mix(in srgb, var(--tag) 16%, transparent);
+    color: color-mix(in srgb, var(--tag) 70%, var(--ink));
   }
   .who {
     display: inline-flex;
@@ -381,7 +393,7 @@
   .full {
     margin: 0.5rem 0 0;
     font-size: 0.875rem;
-    color: #4a465c;
+    color: var(--body);
     white-space: pre-wrap;
   }
   .moves {
@@ -393,7 +405,7 @@
   .add input {
     width: 100%;
     padding: 0.6875rem 0.875rem;
-    border: 1.5px dashed #d4cfe6;
+    border: 1.5px dashed var(--line);
     border-radius: 0.75rem;
     background: transparent;
   }
@@ -414,7 +426,7 @@
   .convo {
     height: 15rem;
     border-radius: 1rem;
-    background: #fff;
+    background: var(--tile);
     overflow: hidden;
     box-shadow:
       0 1px 2px rgb(30 20 60 / 0.06),
@@ -439,7 +451,7 @@
       margin-top: 1rem;
       padding: 3px;
       border-radius: 0.625rem;
-      background: #e8e4f4;
+      background: var(--well);
     }
     .seg button {
       flex: 1;
@@ -450,7 +462,7 @@
       color: var(--mute);
     }
     .seg button[aria-selected="true"] {
-      background: #fff;
+      background: var(--tile);
       color: var(--ink);
       font-weight: 550;
       box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);

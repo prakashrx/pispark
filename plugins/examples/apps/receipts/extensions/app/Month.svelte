@@ -285,12 +285,22 @@
 
 <style>
   .app {
-    --bg: #fbfaf7;
-    --ink: #17201b;
-    --mute: #6b736d;
-    --line: #ebe8e1;
-    --accent: #17784f;
-    --soft: #e9f4ee;
+    /* One palette for light and one for dark: it follows PiSpark's theme (and the system's elsewhere),
+       so PiSpark's own parts drawn inside the app always match it. */
+    color-scheme: inherit;
+    --bg: light-dark(#fbfaf7, #121513);
+    --ink: light-dark(#17201b, #e9ede9);
+    --mute: light-dark(#6b736d, #98a29a);
+    --line: light-dark(#ebe8e1, #262b27);
+    --accent: light-dark(#17784f, #52c08f);
+    --soft: light-dark(#e9f4ee, #17271e);
+    --hover: light-dark(#f5f3ee, #1a1e1b);
+    --selected: light-dark(#f1efe9, #20251f);
+    --card: light-dark(#fff, #1b1f1c);
+    --stripe: light-dark(#cfcabd, #3a413b);
+    --stripe-soft: light-dark(#e3dfd5, #2c322d);
+    --danger: light-dark(#b42318, #f97066);
+    --warning: light-dark(#b45309, #f5a524);
     min-height: 100cqh;
     container-type: inline-size;
     background: var(--bg);
@@ -349,7 +359,7 @@
     content: "";
     position: absolute;
     inset: 0.375rem 0.5rem;
-    background: #fff;
+    background: var(--card);
     clip-path: polygon(0 0, 100% 0, 100% 100%, 83% 90%, 66% 100%, 50% 90%, 33% 100%, 17% 90%, 0 100%);
   }
   .months {
@@ -372,7 +382,7 @@
     font-size: 1.125rem;
   }
   .chev:hover:not(:disabled) {
-    background: #f1efe9;
+    background: var(--hover);
   }
   .chev:disabled {
     opacity: 0.3;
@@ -383,14 +393,14 @@
     align-items: center;
     gap: 0.5rem;
     background: var(--ink);
-    color: #fff;
+    color: var(--bg);
     border-radius: 999px;
     padding: 0.5rem 1rem;
     font-weight: 550;
     font-size: 0.875rem;
   }
   .snap:hover {
-    background: #2a352f;
+    background: color-mix(in srgb, var(--ink) 85%, var(--bg));
   }
   .cam {
     width: 1rem;
@@ -421,7 +431,7 @@
   }
   .problem {
     margin: 0 0 1rem;
-    color: #b42318;
+    color: var(--danger);
     font-size: 0.875rem;
   }
   .label {
@@ -454,7 +464,7 @@
     font-weight: 550;
   }
   .delta b.more {
-    color: #b45309;
+    color: var(--warning);
   }
   .stack {
     display: flex;
@@ -513,16 +523,16 @@
     text-align: left;
   }
   .row:hover {
-    background: #f5f3ee;
+    background: var(--hover);
   }
   .row.sel {
-    background: #f1efe9;
+    background: var(--selected);
   }
   .thumb {
     width: 2.5rem;
     height: 3rem;
     border-radius: 0.4375rem;
-    background: #fff;
+    background: var(--card);
     border: 1px solid var(--line);
     overflow: hidden;
     position: relative;
@@ -534,12 +544,12 @@
     right: 7px;
     top: 8px;
     height: 3px;
-    background: #cfcabd;
+    background: var(--stripe);
     box-shadow:
-      0 7px 0 #e3dfd5,
-      0 14px 0 #e3dfd5,
-      0 21px 0 #e3dfd5,
-      0 28px 0 #cfcabd;
+      0 7px 0 var(--stripe-soft),
+      0 14px 0 var(--stripe-soft),
+      0 21px 0 var(--stripe-soft),
+      0 28px 0 var(--stripe);
   }
   .thumb img {
     width: 100%;
@@ -586,7 +596,7 @@
     width: 5.5rem;
     margin-top: 0.375rem;
     border-radius: 5px;
-    background: linear-gradient(90deg, #ece9e2, #f8f6f1, #ece9e2);
+    background: linear-gradient(90deg, var(--stripe-soft), var(--hover), var(--stripe-soft));
     background-size: 200% 100%;
     animation: shim 1.2s linear infinite;
   }
@@ -619,7 +629,7 @@
     object-fit: contain;
     border-radius: 0.5rem;
     margin-bottom: 1.5rem;
-    background: #fff;
+    background: var(--card);
     box-shadow: 0 18px 40px -22px rgb(30 40 30 / 0.45);
   }
   .fields {
@@ -693,9 +703,14 @@
     .bar {
       padding: 1rem 0 0.25rem 2.75rem;
     }
-    .top,
-    .chev {
+    .top {
       display: none;
+    }
+    /* Targets a thumb can hit. */
+    .chev,
+    .text {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
     }
     .months b {
       min-width: 0;

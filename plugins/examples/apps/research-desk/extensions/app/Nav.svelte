@@ -22,16 +22,17 @@
     font: inherit;
     background: none;
     border: 0;
-    padding: 0.25rem 0;
-    color: #6c6f7e;
+    min-height: 2.75rem;
+    padding: 0;
+    color: var(--mute);
     cursor: pointer;
   }
   button[aria-current="page"] {
-    color: #1a1c24;
+    color: var(--ink);
     font-weight: 550;
   }
   button:focus-visible {
-    outline: 2px solid #3b4fd8;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 </style>

@@ -278,6 +278,8 @@ export class SessionHttp {
     }
     const appData = /^\/api\/apps\/([a-z0-9-]+)\/data$/.exec(path);
     if (appData && method === "GET" && plain) return sendJson(response, 200, await this.runtime.appData(appData[1]!));
+    const appDelete = /^\/api\/apps\/([a-z0-9-]+)\/delete$/.exec(path);
+    if (appDelete && method === "POST" && plain) return sendJson(response, 200, (await this.runtime.deleteApp(appDelete[1]!), {}));
     const appLog = /^\/api\/apps\/([a-z0-9-]+)\/log$/.exec(path);
     if (appLog && method === "GET" && plain) return sendJson(response, 200, this.runtime.appLog(appLog[1]!));
     if (method === "GET" && path === "/api/catalog" && plain)

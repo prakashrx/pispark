@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Host, Session } from "@pispark/extension";
   import Nav from "./Nav.svelte";
+  import Theme from "./Theme.svelte";
 
   interface Row {
     id: string;
@@ -19,7 +20,7 @@
   }
 </script>
 
-<div class="app">
+<Theme>
   <div class="page">
     <header class="bar">
       <span class="brand name">Research desk</span>
@@ -42,20 +43,9 @@
       <p class="empty">Nothing asked yet.</p>
     {/if}
   </div>
-</div>
+</Theme>
 
 <style>
-  .app {
-    min-height: 100cqh;
-    container-type: inline-size;
-    background: #f5f4f0;
-    color: #1a1c24;
-    font:
-      15px/1.5 Inter,
-      system-ui,
-      "Segoe UI",
-      sans-serif;
-  }
   .page {
     max-width: 52rem;
     margin: 0 auto;
@@ -73,7 +63,7 @@
     font-size: 1.0625rem;
   }
   h1 {
-    font-family: "Iowan Old Style", "Source Serif 4", Georgia, serif;
+    font-family: var(--serif);
     font-weight: 500;
     font-size: 2rem;
     margin: 1rem 0 1.25rem;
@@ -89,10 +79,10 @@
     gap: 1rem;
     align-items: baseline;
     padding: 0.875rem 0;
-    border-top: 1px solid #e2e0da;
+    border-top: 1px solid var(--line);
   }
   li.current .q {
-    color: #3b4fd8;
+    color: var(--accent);
   }
   button {
     font: inherit;
@@ -104,7 +94,7 @@
     text-align: left;
   }
   button:focus-visible {
-    outline: 2px solid #3b4fd8;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   .q {
@@ -113,11 +103,11 @@
   .meta,
   .remove,
   .empty {
-    color: #6c6f7e;
+    color: var(--mute);
     font-size: 0.8125rem;
   }
   .remove:hover {
-    color: #b42318;
+    color: var(--danger);
   }
   @container (max-width: 44rem) {
     .page {

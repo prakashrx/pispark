@@ -25,13 +25,13 @@
     gap: 1.125rem;
     padding: 1.125rem 0;
     font-size: 0.875rem;
-    color: #857a6e;
+    color: var(--mute);
   }
   .brand {
     display: flex;
     align-items: center;
     gap: 0.625rem;
-    color: #26211c;
+    color: var(--ink);
     font-weight: 650;
     font-size: 1.0625rem;
   }
@@ -71,16 +71,17 @@
     font: inherit;
     background: none;
     border: 0;
-    padding: 0.25rem 0;
+    min-height: 2.75rem;
+    padding: 0;
     color: inherit;
     cursor: pointer;
   }
   button[aria-current="page"] {
-    color: #26211c;
+    color: var(--ink);
     font-weight: 550;
   }
   button:focus-visible {
-    outline: 2px solid #c9531f;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   .end {

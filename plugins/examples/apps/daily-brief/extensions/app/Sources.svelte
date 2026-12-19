@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Host, Session } from "@pispark/extension";
   import Bar from "./Bar.svelte";
+  import Theme from "./Theme.svelte";
   import type { Source } from "./store.js";
 
   let { sources, city, host, session }: { sources: Source[]; city: string; host: Host; session: Session } = $props();
@@ -26,7 +27,7 @@
   }
 </script>
 
-<div class="app">
+<Theme>
   <div class="page">
     <Bar {session} />
     <h1>Sources</h1>
@@ -54,45 +55,34 @@
       <button type="submit" class="text" disabled={place.trim() === city}>Save</button>
     </form>
   </div>
-</div>
+</Theme>
 
 <style>
-  .app {
-    min-height: 100cqh;
-    container-type: inline-size;
-    background: #fdf8f1;
-    color: #26211c;
-    font:
-      15px/1.5 Inter,
-      system-ui,
-      "Segoe UI",
-      sans-serif;
-  }
   .page {
     max-width: 44rem;
     margin: 0 auto;
     padding: 0 2.5rem 4rem;
   }
   h1 {
-    font-family: "Iowan Old Style", "Source Serif 4", Georgia, serif;
+    font-family: var(--serif);
     font-weight: 500;
     font-size: 2rem;
     margin: 1rem 0 0.25rem;
   }
   h2 {
     margin: 2.25rem 0 0.25rem;
-    color: #857a6e;
+    color: var(--mute);
     font-size: 0.8125rem;
     font-weight: 500;
     letter-spacing: 0.05em;
     text-transform: uppercase;
   }
   .mute {
-    color: #857a6e;
+    color: var(--mute);
     font-size: 0.875rem;
   }
   .problem {
-    color: #b42318;
+    color: var(--danger);
     font-size: 0.875rem;
   }
   ul {
@@ -105,7 +95,7 @@
     align-items: center;
     gap: 1rem;
     padding: 0.75rem 0;
-    border-top: 1px solid #efe5d8;
+    border-top: 1px solid var(--line);
   }
   li span {
     flex: 1;
@@ -117,7 +107,7 @@
   }
   small {
     display: block;
-    color: #857a6e;
+    color: var(--mute);
     font-size: 0.78rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -128,7 +118,7 @@
     gap: 0.75rem;
     align-items: center;
     padding: 0.75rem 0;
-    border-top: 1px solid #efe5d8;
+    border-top: 1px solid var(--line);
     flex-wrap: wrap;
   }
   input {
@@ -137,13 +127,13 @@
     font: inherit;
     color: inherit;
     padding: 0.5rem 0.75rem;
-    border: 1px solid #e6dccd;
+    border: 1px solid var(--field-line);
     border-radius: 0.625rem;
-    background: #fffdf9;
+    background: var(--field);
   }
   input:focus-visible,
   button:focus-visible {
-    outline: 2px solid #c9531f;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   button {
@@ -154,7 +144,7 @@
     cursor: pointer;
   }
   .text {
-    color: #c9531f;
+    color: var(--accent);
     font-weight: 550;
   }
   .text:disabled {
@@ -162,11 +152,11 @@
     cursor: default;
   }
   .quiet {
-    color: #857a6e;
+    color: var(--mute);
     font-size: 0.8125rem;
   }
   .quiet:hover {
-    color: #b42318;
+    color: var(--danger);
   }
   @container (max-width: 44rem) {
     .page {
