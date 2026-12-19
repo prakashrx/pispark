@@ -45,10 +45,14 @@
     position: relative;
     display: inline-flex;
   }
+  /* Hit the native radio anywhere in the label, so it takes focus before the click. */
   .segment input {
     position: absolute;
-    opacity: 0;
     inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
     margin: 0;
     cursor: pointer;
   }

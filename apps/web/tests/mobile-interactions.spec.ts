@@ -1,7 +1,35 @@
 import { expect } from "@playwright/test";
+import type { ProviderCatalog } from "../../server/src/contract/provider-protocol";
 import { hostedTest as test } from "./isolated-host";
 
 test.use({ viewport: { width: 412, height: 840 }, hasTouch: true, isMobile: true });
+
+test("tapping the visible Thinking option selects it without closing the model picker", async ({ page }) => {
+  // Give the local fixture's default model thinking levels in the picker; no model call is needed.
+  await page.route("**/api/providers?usable", async (route) => {
+    const response = await route.fetch();
+    const catalog: ProviderCatalog = await response.json();
+    const chosen = catalog.defaultModel!;
+    const model = catalog.providers.find((p) => p.id === chosen.provider)!.models.find((m) => m.id === chosen.id)!;
+    model.reasoning = true;
+    model.thinking = ["off", "low", "high"];
+    await route.fulfill({ response, json: catalog });
+  });
+  await page.goto("/#/new");
+  const picker = page.getByRole("button", { name: /^Model: Deterministic/ });
+  await picker.tap();
+  const thinking = page.getByRole("radiogroup", { name: "Thinking" });
+  await expect(thinking.getByRole("radio", { name: "Off" })).toBeChecked();
+  const high = thinking.getByRole("radio", { name: "High" });
+  // Tap the center of the visible label, not the center of the invisible radio.
+  await high.locator("..").tap();
+  await expect(high).toBeChecked();
+  await expect(picker).toContainText("High");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
+  await picker.tap();
+  await expect(high).toBeChecked();
+});
 
 test("Return adds a line, one tap sends, and Details preserves the reading position", async ({ page }) => {
   await page.goto("/#/new");
