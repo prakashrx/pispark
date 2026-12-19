@@ -46,7 +46,7 @@ export interface RuntimeConfiguration {
   fixedModel?: { provider: () => Provider; id: string };
   /** Loaded sessions above which idle ones unload early (default 32); never a refusal. */
   maxLiveSessions?: number;
-  /** How long a session stays loaded while idle and not on screen (default 15 minutes). */
+  /** How long a session stays loaded while idle and not on screen (default an hour: past the 30 minutes Pi may keep its prompt cache warm, so unloading never costs a resend). */
   idleUnloadMs?: number;
   /** How many sessions may run at once; more prompts wait for a turn (default 8). */
   maxRunning?: number;
@@ -149,7 +149,12 @@ export async function createSessionServices(options: {
     valid: () => boolean;
     /** Before every agent run, whoever started it; the run starts when this resolves. */
     beforeRun: () => Promise<void>;
-    beforeSettle: () => Promise<void>;
+    /**
+     * When each model run ends, before Pi decides whether the run goes on. On `agent_end`, not an
+     * end-of-run boundary: while any extension has such a boundary, Pi stops keeping the prompt
+     * cache warm between messages.
+     */
+    runEnded: () => Promise<void>;
     beforeProviderDispatch: () => void;
   };
   host: {
@@ -346,7 +351,7 @@ export async function createSessionServices(options: {
       ],
       // Returns nothing, so the system prompt other handlers chained stays as it is.
       ["before_agent_start", [async () => void (await admission.beforeRun())]],
-      ["agent_before_settle", [admission.beforeSettle]],
+      ["agent_end", [admission.runEnded]],
       ["tool_call", [beforeTool]],
       ["model_select", [async () => host.modelSelected?.()]],
     ]),

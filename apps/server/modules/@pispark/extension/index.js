@@ -5,6 +5,8 @@
 import { existsSync } from "node:fs";
 
 const built = new URL("../../../dist/extension.js", import.meta.url);
-const { extension } = await import(existsSync(built) ? built.href : new URL("../../../src/extension.ts", import.meta.url).href);
+const { extension, sectionSeen } = await import(
+  existsSync(built) ? built.href : new URL("../../../src/extension.ts", import.meta.url).href
+);
 
-export { extension };
+export { extension, sectionSeen };

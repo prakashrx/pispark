@@ -18,6 +18,8 @@ export class LocalProviderControl {
   automatic = false;
   /** Input tokens each reply reports, as a provider measures the context it was sent. */
   inputTokens = 1;
+  /** How long the model's prompt cache lives, in seconds, as Pi's catalog says; none by default. */
+  promptCache?: { short: number };
   /** "provider-overloaded-once" has failed its first time. */
   overloadedOnce = false;
   provider = (): Provider => {
@@ -32,6 +34,7 @@ export class LocalProviderControl {
       contextWindow: 100_000,
       maxTokens: 1024,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      ...(this.promptCache ? { promptCache: this.promptCache } : {}),
     };
     const stream = (selected: Model<Api>, context: TranscriptContext, options?: StreamOptions) => {
       const events = createAssistantMessageEventStream();

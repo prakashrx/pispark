@@ -3,6 +3,7 @@ import {
   contextBudget,
   keepingLess,
   keepRecentTokens,
+  reserveTokens,
   SUMMARY_FOCUS,
   summaryFocus,
 } from "../src/core/runtime/compaction.js";
@@ -794,7 +795,7 @@ async function gatedInput(f: Awaited<ReturnType<typeof fixture>>) {
       if (event.text === 'handled-input') return {action:'handled'};
       return {action:'continue'};
     });
-    pi.on('agent_before_settle', () => globalThis[${JSON.stringify(key)}].boundary());
+    pi.on('agent_end', () => globalThis[${JSON.stringify(key)}].boundary());
   }`,
   );
   return {
@@ -809,7 +810,7 @@ async function gatedInput(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 for (const kind of ["steer", "follow-up"] as const) {
-  test(`SessionRuntime: ${kind} native settle boundary waits for owned preparation without microtask admission gap`, async () => {
+  test(`SessionRuntime: ${kind} end of a model run waits for owned preparation without microtask admission gap`, async () => {
     const f = await fixture();
     const gate = await gatedInput(f);
     try {
@@ -1139,24 +1140,25 @@ test("SessionRuntime: clearing starts a new session with the same folder, agent,
   }
 });
 
-test("contextBudget: 70% of the window, or of the input tokens where the price rises", () => {
+test("contextBudget: 200k at most, or 70% of the window, or of the input tokens where the price rises", () => {
   const rates = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+  assert.equal(contextBudget(1_000_000), 200_000);
   assert.equal(contextBudget(272_000), 190_400);
   assert.equal(contextBudget(128_000, rates), 89_600);
   assert.equal(contextBudget(1_050_000, { ...rates, tiers: [{ ...rates, inputTokensAbove: 272_000 }] }), 190_400);
   assert.equal(contextBudget(200_000, { ...rates, tiers: [{ ...rates, inputTokensAbove: 272_000 }] }), 140_000);
 });
 
-test("keepRecentTokens: a fifth of the usable window, never less than Pi's 20k; set per catalog model", () => {
-  const rates = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
-  assert.equal(keepRecentTokens(272_000), 54_400);
-  assert.equal(keepRecentTokens(128_000), 25_600);
-  assert.equal(keepRecentTokens(8_192), 20_000);
-  assert.equal(keepRecentTokens(1_050_000, { ...rates, tiers: [{ ...rates, inputTokensAbove: 272_000 }] }), 54_400);
-  const model = (provider: string, id: string, contextWindow: number) => ({ provider, id, contextWindow, cost: rates }) as never;
-  assert.deepEqual(compactionOverrides([model("openai-codex", "gpt-5.6-luna", 272_000), model("local", "small", 32_000)]), {
-    "openai-codex/gpt-5.6-luna": { keepRecentTokens: 54_400 },
-    "local/small": { keepRecentTokens: 20_000 },
+test("keepRecentTokens and reserveTokens: 40k kept (half the budget in a small window); Pi compacts mid-run past 1.5 budgets", () => {
+  assert.equal(keepRecentTokens(1_000_000), 40_000);
+  assert.equal(keepRecentTokens(128_000), 40_000);
+  assert.equal(keepRecentTokens(32_000), 11_200);
+  assert.equal(reserveTokens(1_000_000), 700_000, "Pi compacts in a run at 300k");
+  assert.equal(reserveTokens(128_000), 16_384, "Pi's own reserve where 1.5 budgets don't fit");
+  const model = (provider: string, id: string, contextWindow: number) => ({ provider, id, contextWindow }) as never;
+  assert.deepEqual(compactionOverrides([model("anthropic", "claude-opus-5-5", 1_000_000), model("local", "small", 32_000)]), {
+    "anthropic/claude-opus-5-5": { keepRecentTokens: 40_000, reserveTokens: 700_000 },
+    "local/small": { keepRecentTokens: 11_200, reserveTokens: 16_384 },
   });
 });
 
