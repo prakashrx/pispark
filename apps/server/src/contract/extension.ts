@@ -370,3 +370,23 @@ export interface Host {
   Conversation: unknown;
   App: unknown;
 }
+
+/**
+ * A section of the system prompt as the session's model last saw it since the session last
+ * compacted, from its entries (`ctx.sessionManager.getBranch()`); `undefined` when it wasn't sent
+ * since. Giving it back unchanged keeps the prompt the same when the session opens again, so Pi
+ * sends nothing new and the prompt cache holds.
+ */
+export function sectionSeen(entries: readonly { type: string; message?: unknown }[], name: string): string | undefined {
+  let seen: string | null | undefined;
+  for (const entry of entries) {
+    if (entry.type === "compaction") seen = undefined;
+    const message = entry.message as { role?: string; sections?: Record<string, string | null> } | undefined;
+    if (entry.type === "message" && message?.role === "system" && message.sections && name in message.sections)
+      seen = message.sections[name];
+  }
+  // Pi keeps each section wrapped in its name's tags.
+  const open = `<${name}>\n`;
+  const close = `\n</${name}>`;
+  return seen?.startsWith(open) && seen.endsWith(close) ? seen.slice(open.length, -close.length) : undefined;
+}

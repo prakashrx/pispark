@@ -3,6 +3,7 @@ import type { Component } from "svelte";
 import { HANDOVER, type Host as HostParts, type PiSpark, type Session } from "./contract/extension.js";
 
 export type * from "./contract/extension.js";
+export { sectionSeen } from "./contract/extension.js";
 
 /** What every component gets as `host` (`contract/extension.ts`), with PiSpark's own parts as Svelte components. */
 export interface Host extends Omit<HostParts, "Markdown" | "Conversation" | "App"> {
