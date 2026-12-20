@@ -18,6 +18,7 @@ test("kindsOf: what a model is for, from what its list says, in each list's own 
     "chat",
   );
   assert.equal(of({ id: "a/painter", endpoints: ["/api/v1/images"] }), "");
+  assert.equal(of({ id: "p", supported_endpoints: ["/v1/images/generations"] }), "image");
   // LiteLLM.
   assert.equal(of({ id: "e", supported_endpoints: ["/v1/embeddings"] }), "feature-extraction");
   assert.equal(of({ id: "s", mode: "audio_transcription" }), "automatic-speech-recognition");
@@ -35,12 +36,19 @@ test("kindsOf: what a model is for, from what its list says, in each list's own 
   // Outputs: a decision model that also writes text chats too, as in Pi.
   assert.equal(of({ id: "d", architecture: { output_modalities: ["decisions"] } }), "decision");
   assert.equal(of({ id: "d", architecture: { output_modalities: ["text", "decisions"] } }), "chat decision");
-  assert.equal(of({ id: "i", architecture: { output_modalities: ["image"] } }), "");
+  // Image models: by what they make, by the word for them, or a chat model that also draws.
+  assert.equal(of({ id: "i", architecture: { output_modalities: ["image"] } }), "image");
+  assert.equal(of({ id: "g", architecture: { output_modalities: ["text", "image"] } }), "chat image");
+  assert.equal(of({ id: "sd", meta: { llamaswap: { kind: "image-generation" } } }), "image");
+  assert.equal(of({ id: "m", type: "text-to-image" }), "image");
+  assert.equal(of({ id: "v", architecture: { output_modalities: ["video"] } }), "");
   // Lists that say nothing (OpenAI, Groq): the name, else chat.
   assert.equal(of({ id: "whisper-1", owned_by: "openai-internal" }), "automatic-speech-recognition");
   assert.equal(of({ id: "gpt-4o-transcribe" }), "automatic-speech-recognition");
   assert.equal(of({ id: "gpt-4o-mini-tts" }), "text-to-speech");
   assert.equal(of({ id: "text-embedding-3-small" }), "feature-extraction");
+  assert.equal(of({ id: "gpt-image-1" }), "image");
+  assert.equal(of({ id: "dall-e-3" }), "image");
   assert.equal(of({ id: "gpt-4o" }), "chat");
 });
 
