@@ -77,7 +77,8 @@ jobs:
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: chromium-${{ matrix.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - run: npx playwright install --with-deps chromium
+      # Linux needs Chromium's system libraries. On Windows --with-deps only adds Media Foundation (3 min), which no test uses.
+      - run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
         timeout-minutes: 10
       - run: npm run build
       # Each runner starts its own production server with an isolated home. Keep one worker per server.
