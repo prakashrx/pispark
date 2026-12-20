@@ -25,6 +25,8 @@ test("an edit's changes are one folded line with the path and counts, that opens
     item("toolResult", [{ type: "text", text: "ok" }], { callId: "c1", toolName: "edit", details: { patch, diff: "" } }),
   ];
   render(ResponseTurn, { turn: turn(items), sessionId: "s1" });
+  // The change is the edit's only line: no "Edited demo.ts" above it.
+  expect(screen.queryByText(/Edited/)).toBeNull();
   const card = screen.getByRole("figure", { name: "Changes to demo.ts" });
   expect(screen.getByLabelText("1 lines added").textContent).toBe("+1");
   expect(screen.getByLabelText("1 lines removed").textContent).toBe("−1");
