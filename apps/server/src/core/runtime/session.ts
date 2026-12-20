@@ -984,10 +984,16 @@ export class Session {
       views: (this.views?.view() ?? [])
         .filter(({ point }) => point === "session.view")
         .map(({ key, title }) => ({ key, title: title ?? key })),
-      errors: (this.ui?.view().notices ?? [])
-        .filter(({ kind }) => kind === "error")
-        .slice(-5)
-        .map(({ lines }) => lines.join(" ").slice(0, 500)),
+      // Notices raised while it opened, and what its views couldn't place or compile since (those notices are saved, not kept here).
+      errors: [
+        ...new Set([
+          ...(this.ui?.view().notices ?? [])
+            .filter(({ kind }) => kind === "error")
+            .slice(-5)
+            .map(({ lines }) => lines.join(" ").slice(0, 500)),
+          ...(this.views?.failures() ?? []),
+        ]),
+      ],
     };
   }
   /** The last run was cancelled or failed: what was asked for from inside it is not carried out. */

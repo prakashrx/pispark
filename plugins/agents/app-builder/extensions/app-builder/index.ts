@@ -188,7 +188,7 @@ export default extension((pi, pispark) => {
   };
 
   // Outside an app's folder there is no app to build: writing one into the data folder from here makes an app
-  // without its own conversation, preview or checks. The person starts one from Home.
+  // without its own conversation, preview or checks. The person starts one from Apps.
   pi.on("tool_call", (event, ctx) => {
     const path = (event.input as { path?: unknown }).path;
     const home = pispark.place.home;
@@ -198,7 +198,7 @@ export default extension((pi, pispark) => {
     return {
       block: true,
       reason:
-        "Not saved. An app is built in its own conversation, which Home opens: New app (or Change on an app's icon). Tell the person to start it there, with what they asked for.",
+        "Not saved. An app is built in its own conversation, which Apps opens: New app (or Change on an app's icon). Tell the person to start it there, with what they asked for.",
     };
   });
 
@@ -266,7 +266,7 @@ export default extension((pi, pispark) => {
     async execute() {
       if (!at)
         return said(
-          "This session does not build an app: there is nothing to check. An app is built from Home, with New app, or Change on an app.",
+          "This session does not build an app: there is nothing to check. An app is built from Apps, with New app, or Change on an app's icon.",
         );
       const seen = look(at);
       if (!seen.home)
@@ -355,7 +355,7 @@ export default extension((pi, pispark) => {
         ]
       : [
           "## No app here",
-          "Your working folder is not an app's folder, so there is nothing to preview from this session. An app is built from Home: New app, or Change on an app's icon. If the person asks for an app here, don't build it: tell them to start it from Home with what they want, and help shape the idea meanwhile.",
+          "Your working folder is not an app's folder, so there is nothing to preview from this session. An app is built from Apps: New app, or Change on an app's icon. If the person asks for an app here, don't build it: tell them to start it from Apps with what they want, and help shape the idea meanwhile.",
         ];
     return { systemPrompt: `${event.systemPrompt}\n\n${lines.join("\n")}` };
   });

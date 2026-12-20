@@ -281,6 +281,19 @@ test("an extension can ask how an app stands: loaded with its pages, or why it d
     assert.equal((await f.runtime.appStanding("feed")).ok, true);
     assert.equal(f.row(id)!.problem, undefined);
 
+    // A home view that does not compile: the compiler's words, not just a missing key.
+    await f.put("agents/feed/extensions/trial/Home.svelte", "<p>{plants.map(p => p.name) plants}</p>\n");
+    await f.put("agents/feed/extensions/trial/index.ts", page(5));
+    const unbuilt = await f.runtime.appStanding("feed");
+    assert.equal(unbuilt.ok, false);
+    assert.match(
+      unbuilt.text,
+      /^It loaded, but its home view "home" isn't there\. Its code reported: The view .*Home\.svelte could not be compiled: /,
+    );
+    await f.put("agents/feed/extensions/trial/Home.svelte", "<p>Trial</p>\n");
+    await f.put("agents/feed/extensions/trial/index.ts", page(6));
+    assert.equal((await f.runtime.appStanding("feed")).ok, true);
+
     // From the app's own code, on its bus.
     const asked = (await f.runtime.call(id, "session.view", "home", "stand", "plain" as never)) as { ok: boolean; text: string };
     assert.equal(asked.ok, false);
@@ -291,7 +304,7 @@ test("an extension can ask how an app stands: loaded with its pages, or why it d
     await f.agent("empty", { name: "Empty", home: "home" });
     const none = await f.runtime.appStanding("empty");
     assert.equal(none.ok, false);
-    assert.match(none.text, /nothing offers its home view "home"/);
+    assert.match(none.text, /its home view "home" isn't there: no extension placed a session\.view with that key/);
   } finally {
     await f.cleanup();
   }
@@ -460,7 +473,7 @@ test("allowed from App Builder's ask, an app that asked to stay awake is held", 
   }
 });
 
-test("App Builder outside an app's folder doesn't make an app in the data folder: the person starts one from Home", async () => {
+test("App Builder outside an app's folder doesn't make an app in the data folder: the person starts one from Apps", async () => {
   const f = await fixture();
   try {
     const folder = await f.folder("plain");
@@ -471,7 +484,7 @@ test("App Builder outside an app's folder doesn't make an app in the data folder
     await eventually(() => f.runtime.session(id).extensions.dialogs.length === 1);
     f.runtime.answer(id, f.runtime.session(id).extensions.dialogs[0]!.id, true);
     await run;
-    assert.match(JSON.stringify(f.runtime.items(id, {}).items), /An app is built in its own conversation, which Home opens: New app/);
+    assert.match(JSON.stringify(f.runtime.items(id, {}).items), /An app is built in its own conversation, which Apps opens: New app/);
     assert.equal(existsSync(target), false);
   } finally {
     await f.cleanup();
