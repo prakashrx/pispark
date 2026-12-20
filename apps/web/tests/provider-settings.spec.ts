@@ -236,7 +236,7 @@ for (const width of [1920, 3840, 390])
     });
     await expand(page, "Anthropic");
     await expect(signIn(page, "Anthropic")).toBeVisible();
-    await expect(signIn(page, "Anthropic").getByRole("alert")).toContainText("security-patched Node");
+    await expect(signIn(page, "Anthropic").getByRole("alert")).toContainText("known security problem");
     await page.screenshot({
       path: info.outputPath(`gate-dialog-${width}.png`),
     });
@@ -385,7 +385,7 @@ test("Your own server with no chat models: it connects without choosing any, and
     await steps.getByRole("textbox", { name: "What should PiSpark call it?" }).press("Enter");
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Connected to Ears")).toBeVisible();
-    await expect(dialog.getByText("Speech to text", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Its models: Speech to text", { exact: true })).toBeVisible();
     await expect(modelsOf(page)).toHaveCount(0);
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);

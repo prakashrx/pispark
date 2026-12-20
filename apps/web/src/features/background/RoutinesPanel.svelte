@@ -30,7 +30,7 @@
 
 <div class="space-y-3">
   {#if client.schedules.paused}<p role="status" class="text-sm text-muted-foreground">
-      Unattended runs are paused in Settings → Background.
+      Unattended runs are paused in Settings › Background.
     </p>{/if}
   {#if routines.length}
     <ul aria-label="Routines">

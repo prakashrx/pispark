@@ -14,7 +14,12 @@
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Input from "../../lib/ui/Input.svelte";
   import InputFrame from "../../lib/ui/InputFrame.svelte";
-  import { extensionIcon, type ExtensionCatalogEntry, type ExtensionSettingValue } from "../../../../server/src/contract/agent-protocol";
+  import {
+    extensionIcon,
+    missingSetting,
+    type ExtensionCatalogEntry,
+    type ExtensionSettingValue,
+  } from "../../../../server/src/contract/agent-protocol";
   import type { McpServerInfo, RegistryGroup, RegistryServer } from "../../../../server/src/contract/mcp-protocol";
   import { agentRequest } from "../agent/agent-client.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
@@ -63,9 +68,7 @@
   });
   const set = (extension: string, name: string, value: ExtensionSettingValue | undefined) =>
     load(() => agentRequest("extension/setting", { extension, name, value: value ?? null }));
-  /** A required secret that isn't chosen, or chosen and not in Secrets. */
-  const needsKey = (e: ExtensionCatalogEntry) =>
-    e.settings.some((s) => s.type === "secret" && s.required && (s.value === undefined || !secrets.list.some((k) => k.name === s.value)));
+  const missing = (e: ExtensionCatalogEntry) => missingSetting(e.settings, (name) => !secrets.loaded || secrets.has(name));
 
   /** What was typed is a server to add (an address or JSON), not words to find. */
   const pasted = $derived(/^https?:\/\/\S+$/i.test(query.trim()) || /^[[{]/.test(query.trim()));
@@ -121,13 +124,14 @@
     <ul class="rows">
       <McpServers bind:this={mcp} bind:servers bind:error={mcpError} query={words} />
       {#each shownExtensions as e (e.name)}
+        {@const need = missing(e)}
         <li class="row">
           <button type="button" class="open" aria-expanded={open === e.name} onclick={() => (open = open === e.name ? undefined : e.name)}>
             <span class="mark"><IdentityMark name={e.name} size="md" src={extensionIcon(e)} fill /></span>
             <span class="text">
               <span class="name">{e.name}<span class="kind">Extension</span></span>
               <span class="state">
-                {#if needsKey(e)}<span class="needs">Needs a key</span>{e.description ? " · " : ""}{/if}{e.description ?? ""}
+                {#if need}<span class="needs">Needs {need.label ?? need.name}</span>{e.description ? " · " : ""}{/if}{e.description ?? ""}
               </span>
             </span>
             {#if e.settings.length}<Icon name="chevronDown" class={`h-4 w-4 chevron${open === e.name ? " turned" : ""}`} />{/if}
@@ -157,7 +161,8 @@
     {:else if !yours}
       <p class="empty">Nothing yet. Add a server below, or paste one's address above.</p>
     {/if}
-    {#snippet footer()}Each one is on for every agent; an agent can turn it off for itself.{/snippet}
+    {#snippet footer()}A server is on for every agent, and an agent can turn it off for itself. An extension works for the agents that add
+      it on their Extensions tab; what you set here is where each of them starts.{/snippet}
   </Card>
 
   <Card title="Add more" note="Picked servers from the MCP Registry">

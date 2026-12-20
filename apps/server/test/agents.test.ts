@@ -15,6 +15,7 @@ import {
   viewAgent,
 } from "../src/core/agents/resolve.js";
 import { DEFAULT_TOOLS, frontmatter, AgentError, slug, validateDefinition } from "../src/core/agents/format.js";
+import { missingSetting } from "../src/contract/agent-protocol.js";
 import { testHome } from "./fixtures/home.js";
 
 const code = (expected: string) => (error: unknown) => error instanceof AgentError && error.code === expected;
@@ -388,6 +389,16 @@ test("extension settings: declared in package.json, set per agent, nearest layer
 
   assert.throws(() => validateDefinition({ name: "X", extensionSettings: { search: { "Bad Name": 1 } } }), code("invalid-definition"));
   assert.throws(() => validateDefinition({ name: "X", extensionSettings: { search: { key: { nested: 1 } } } }), code("invalid-definition"));
+});
+
+test("an extension needs the first required setting that is empty, or names a secret that isn't there", () => {
+  const key = { name: "key", type: "secret", label: "Tavily API key", required: true } as const;
+  const has = (name: string) => name === "TAVILY_API_KEY";
+  assert.equal(missingSetting([key], has)?.label, "Tavily API key");
+  assert.equal(missingSetting([{ ...key, value: "GONE" }], has)?.name, "key");
+  assert.equal(missingSetting([{ ...key, value: "TAVILY_API_KEY" }], has), undefined);
+  assert.equal(missingSetting([{ name: "model", type: "text" }], has), undefined);
+  assert.equal(missingSetting(undefined, has), undefined);
 });
 
 test("extension settings start from Settings: below Default, listed with their values, checked against the declaration", async (t) => {

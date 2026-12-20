@@ -7,7 +7,7 @@ import { ownAddress, proxyLines, type RemoteAction, type RemoteStatus } from "..
 /**
  * `pispark remote` and `pispark pair`: remote access from the command line, for a computer with no
  * browser of its own (a server). They call the running server's own `/api/remote` on loopback, as
- * Settings → Remote access does; nothing here is new authority.
+ * Settings › Remote access does; nothing here is new authority.
  */
 
 type Say = (line?: string) => void;
@@ -291,7 +291,7 @@ export async function pair(address: string, command: string, io: Io = plain): Pr
         const now = await call(address);
         const added = now.devices.find((d) => !known.has(d.id));
         if (added) {
-          say(`✓ Paired "${added.name}". It can manage PiSpark too: Settings → Remote access.`);
+          say(`✓ Paired "${added.name}". It can manage PiSpark too: Settings › Remote access.`);
           return true;
         }
         if (!now.pairing || now.pairing.code !== pairing.code) break;
