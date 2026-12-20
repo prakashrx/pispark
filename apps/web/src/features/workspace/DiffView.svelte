@@ -29,7 +29,7 @@
 </script>
 
 <figure class="diff" aria-label={`Changes to ${name}`}>
-  <LineToggle bind:open icon="file" controls={regionId}>
+  <LineToggle bind:open icon="pencil" controls={regionId}>
     <span class="diff-name" class:whole={open}>
       <!-- Open, the path breaks after a slash; folded, it is one line (Chrome breaks at <wbr> even then). -->
       <span dir="ltr">
