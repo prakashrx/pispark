@@ -26,10 +26,14 @@ Nothing else is needed: a Latest install offers the new build on its About page.
 ## Cutting a Stable release
 
 1. Read `docs/releases/<version>.md` through: it is what people will be told. Tidy it if several changes left it uneven.
-2. Push the tag `v<version>`, which must match `package.json`. The same workflow builds and publishes the release, with the notes file as its text.
-3. Raise the version in `package.json` (and `package-lock.json`) and start `docs/releases/<new version>.md`, in one pull request. Until the version is raised the workflow refuses to publish builds of main, so that they always sort after the newest Stable release.
+2. Run `node scripts/cut-stable.mjs` (`--dry-run` first shows what it would cut). From the newest commit on main, or `--commit <sha>`, it:
+   - checks the commit is on main, passed CI and is not released yet, and that its notes say something is new;
+   - pushes the tag `v<version>`, the version in that commit's `package.json`; the Release workflow checks the same again, then builds and publishes the release with the notes file as its text;
+   - opens the pull request that raises the version (to the next patch, or `--next <version>`) and starts its notes file;
+   - waits for the release and checks it is Stable, complete and built from the commit;
+   - merges the version pull request once its checks pass. Until then the workflow refuses to publish builds of main, so that they always sort after the newest Stable release.
 
-Pushing a tag publishes: it needs the owner's word like any other publication.
+Cutting a release publishes: it needs the owner's word like any other publication.
 
 ## Release notes
 

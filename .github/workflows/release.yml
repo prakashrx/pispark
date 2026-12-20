@@ -36,6 +36,10 @@ jobs:
   version:
     if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
+    # Reading CI's runs: Stable is cut only from a commit that passed.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.v.outputs.version }}
       base: ${{ steps.v.outputs.base }}
@@ -53,6 +57,12 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             version="${GITHUB_REF_NAME#v}"
             [ "$version" = "$base" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version $base"; exit 1; }
+            # Stable is a commit on main that passed CI (scripts/cut-stable.mjs checks the same before tagging).
+            sha=$(git rev-parse HEAD)
+            on_main=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status)
+            [ "$on_main" = ahead ] || [ "$on_main" = identical ] || { echo "$sha is not on main"; exit 1; }
+            ci=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$sha" --event push --limit 1 --json conclusion --jq '.[0].conclusion')
+            [ "$ci" = success ] || { echo "CI has not passed on $sha (${ci:-no run})"; exit 1; }
             channel=stable
           else
             # A build of main must sort after the newest Stable release: raise package.json after tagging.
