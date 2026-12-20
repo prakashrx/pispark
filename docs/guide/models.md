@@ -34,7 +34,7 @@ Run models on your own machine or server with Ollama, LM Studio, vLLM, llama.cpp
 Some models do more than chat. Agents and extensions use them without any setup:
 
 - **Speech to text, text to speech, embeddings:** from providers you connected with an API key, such as OpenAI, Groq or OpenRouter, and from your own servers. The **voice** extension uses speech to text.
-- **Pictures:** from providers that offer image models, such as OpenRouter. Ask an agent to make one.
+- **Pictures:** from providers that offer image models, such as OpenRouter, and from image models on your own servers. Ask an agent to make one.
 
 ## Costs
 

@@ -9,11 +9,11 @@ These come with PiSpark. Add one to an agent in **Agents** › the agent › **E
 | Extension | What it adds | What it needs |
 | --- | --- | --- |
 | **memory** | Remembers your preferences and its own notes across sessions. On in Default. | Nothing |
-| **web-research** | Searches the web and reads pages, with sources. | A [Tavily](https://tavily.com) API key |
+| **web-research** | Searches the web and reads pages, with sources. | A key for a search service, such as [Tavily](https://tavily.com), [Exa](https://exa.ai) or [Brave](https://brave.com/search/api/), or your own SearXNG |
 | **browser** | Opens pages, reads them, clicks and types, and checks how a page looks at phone and desktop size. You watch and use the same page in a **Browser** view beside the conversation. | Chrome, Edge or Chromium on the computer PiSpark runs on |
 | **voice** | A microphone beside Send: speak, and your words land in the message box. | A provider with speech to text, connected with an API key, such as OpenAI, Groq or OpenRouter |
 
-When an extension needs a key, it asks in the conversation the first time it's used. The key goes to **Settings › Secrets**, never into the conversation.
+An extension's settings, such as a key, are in **Settings › Extensions & MCP**: open the extension there. Keys go to **Settings › Secrets**, never into a conversation. If web research has no key yet, the agent tells you where to add one.
 
 ## On an agent
 

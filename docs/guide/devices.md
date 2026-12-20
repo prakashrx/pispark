@@ -24,14 +24,14 @@ Pick 3 to decide later. `pispark remote` asks the same question any time.
 
 ## Pair a device
 
-Once a way in is set up, **Settings › Remote access** shows **Pair a device**. Press it to get a QR code and a 6-digit code.
+Once a way in is set up, **Settings › Remote access** shows **Pair a device**; until then, it says what to set up first. Press it to get a QR code and a 6-digit code.
 
 - **Scan the QR code** with the phone's camera, or with the PiSpark Android app.
 - Or **open the address** on the device and type the code.
 
 Name the device and press **Pair**. A code works once and lasts 5 minutes. On a server, the installer shows the code itself, and `pispark pair` shows a new one.
 
-A paired device can do everything the computer can, including pairing the next device. To lock one out, such as a lost phone, press **Remove** beside it in **Settings › Remote access**. It works at once.
+A paired device can do everything the computer can, including pairing the next device. To lock one out, such as a lost phone, press **Remove** beside it in **Settings › Remote access** and confirm. It works at once.
 
 ## The Android app
 

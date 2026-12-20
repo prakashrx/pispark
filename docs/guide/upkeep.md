@@ -49,6 +49,6 @@ PiSpark has no backup feature. To keep a copy, stop PiSpark with `pispark stop`,
 pispark uninstall
 ```
 
-This removes PiSpark and keeps your data folder, in case you come back. To remove your data too, with every session, agent, app and key, use `pispark uninstall --purge`. It doesn't ask again, so be sure.
+This removes PiSpark and keeps your data folder, in case you come back. To remove your data too, with every session, agent, app and key, use `pispark uninstall --purge`. It asks before it deletes anything.
 
 Signing out of a provider in PiSpark doesn't cancel the access you gave it at the provider. Remove PiSpark there too if you want to.
