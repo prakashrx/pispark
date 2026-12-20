@@ -29,7 +29,7 @@ Every agent builds on **Default**, so what you give Default reaches all of them.
 
 4. Use it: press **New session** and pick your new agent.
 
-To improve an agent later, start Agent Builder again and name the agent: "make the support agent sign off with my name". It changes only that agent, and asks before it touches anything shared with other agents.
+To improve an agent later, start Agent Builder again and name the agent: "make the support agent sign off with my name". It asks before it changes an agent that already exists, and before it touches anything other agents share.
 
 Agent Builder writes files but doesn't run commands. It never puts keys or passwords into an agent: those go in **Settings › Secrets**.
 
