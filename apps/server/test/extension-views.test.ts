@@ -390,6 +390,40 @@ test("session.view takes offers: a key and a title each, six at most, requests t
     await offer({ key: "b", title: "Second" });
     await eventually(() => wide()[1] === undefined);
 
+    // A tool may keep its calls in the activity line, in words of its own; only a tool does.
+    const words = () => runtime.session(session.id).extensions.views.find((v) => v.point === "item.tool:look")?.activity;
+    await emit({
+      point: "item.tool:look",
+      activity: {
+        doing: " Looking up ",
+        done: "Looked up",
+        object: "query",
+        aside: "service",
+        summary: ["looked up", "looked up {n} times"],
+      },
+    });
+    await eventually(() => !!words());
+    assert.deepEqual(words(), {
+      doing: "Looking up",
+      done: "Looked up",
+      object: "query",
+      aside: "service",
+      summary: ["looked up", "looked up {n} times"],
+    });
+    await emit({ point: "session.input.below", activity: { doing: "a", done: "b" } });
+    await eventually(() => refused("session.input.below takes no activity: only a tool does") === 1);
+    for (const [activity, reason] of [
+      [{ done: "Looked" }, "activity.doing is 1 to 60 characters"],
+      [{ doing: "a", done: "b", object: "a b" }, "activity.object is a field's name"],
+      [{ doing: "a", done: "b", summary: ["one", "many"] }, "activity.summary's second phrase says {n}"],
+      [{ doing: "a", done: "b", more: 1 }, "unknown field activity.more"],
+    ] as const) {
+      await emit({ point: "item.tool:look", key: "other", activity });
+      await eventually(() => refused(reason) === 1);
+    }
+    await emit({ point: "item.tool:look", component: null });
+    await eventually(() => !words());
+
     // Each request to be shown counts once; an update that does not ask leaves the count.
     await offer({ key: "b", title: "Second", attention: true });
     await offer({ key: "b", title: "Second", attention: true });

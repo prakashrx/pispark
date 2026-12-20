@@ -2,9 +2,9 @@ import type { AppAnswer } from "./app.js";
 import type { LogLevel } from "./log.js";
 import type { Json } from "./stream-ops.js";
 import type { AgentDefinition } from "./agent-protocol.js";
-import type { ExtensionContribution, Item, SessionDoc, SessionInfo, ToolProgress } from "./protocol.js";
+import type { ExtensionContribution, Item, SessionDoc, SessionInfo, ToolProgress, ToolWords } from "./protocol.js";
 
-export type { AppAnswer, Json, LogLevel };
+export type { AppAnswer, Json, LogLevel, ToolWords };
 
 /**
  * What PiSpark gives an extension: `pispark`, beside Pi's own `pi`. An extension asks for it with
@@ -57,6 +57,12 @@ export interface Placement {
   badge?: string | number;
   /** At `session.view`: about half the screen beside the conversation, not a column. */
   wide?: boolean;
+  /**
+   * At `item.tool:<name>`: keep the tool's calls in the conversation's activity line, in these
+   * words, with the component as what a call's row shows once opened. Without it the component is
+   * the whole call.
+   */
+  activity?: ToolWords;
 }
 /** A placed component: change what it shows, ask for it to be shown (a view), or take it away. */
 export interface Placed {

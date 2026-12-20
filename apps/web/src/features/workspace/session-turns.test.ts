@@ -247,6 +247,40 @@ test("a tool an extension placed a component for is drawn by it alone; custom it
   expect(pointOf(plain[0]!.segments[0]!)).toBeUndefined();
 });
 
+test("a tool whose extension keeps it in the activity line joins the line, in the extension's words", () => {
+  n = 0;
+  const words = {
+    doing: "Searching the web for",
+    done: "Searched",
+    object: "query",
+    aside: "service",
+    summary: ["searched the web", "searched the web {n} times"] as [string, string],
+  };
+  const items = [
+    item("user", [text("go")]),
+    item("assistant", [call("c1", "web_search", { query: "pi pricing" }), call("c2", "web_search", { query: "exa" }), call("c3", "bash")]),
+    item("toolResult", [text("found")], { callId: "c1", details: { service: "Tavily" }, toolName: "web_search" }),
+    item("toolResult", [text("found")], { callId: "c2", details: { service: "Exa" }, toolName: "web_search" }),
+    result("c3"),
+  ];
+  const [turn] = buildTurns(items, {
+    running: false,
+    placed: (point) => point === "item.tool:web_search",
+    activity: (tool) => (tool === "web_search" ? words : undefined),
+  });
+  const segment = turn!.segments[0]!;
+  expect(turn!.segments.map((s) => s.kind)).toEqual(["activity"]);
+  if (segment.kind !== "activity") return;
+  expect(summarizeCalls(segment.calls)).toBe("Searched the web 2 times, ran 1 command");
+  expect(describeCall(segment.calls[0]!)).toEqual({
+    doing: "Searching the web for",
+    done: "Searched",
+    object: "pi pricing",
+    aside: "Tavily",
+  });
+  expect(summarizeCalls(segment.calls.slice(0, 1))).toBe("Searched the web");
+});
+
 test("a notice kept in the session's history is a notice where it happened", () => {
   n = 0;
   const [turn] = buildTurns(
