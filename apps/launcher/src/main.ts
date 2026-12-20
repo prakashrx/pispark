@@ -31,7 +31,7 @@ const HELP = `pispark: runs PiSpark in the background and keeps it up to date.
   pispark update      check for an update and install it now
   pispark install <version>
                       install that version (older or newer, any channel) and keep it there;
-                      resume updates in Settings → About
+                      resume updates in Settings › About
   pispark logs        where the logs are, and the end of the server log
   pispark remote      remote access: Tailscale, your own addresses and the paired devices
                       (numbered). With nothing set up, asks how you want to reach PiSpark.
@@ -338,7 +338,7 @@ async function main(args: string[]) {
         30 * 60_000,
       );
       if (!result) return void console.log("PiSpark is not running, or it restarted into another launcher. Check with: pispark status");
-      if (result.kept) console.log(`PiSpark ${result.kept} is running and kept there. Resume updates in Settings → About.`);
+      if (result.kept) console.log(`PiSpark ${result.kept} is running and kept there. Resume updates in Settings › About.`);
       else if (result.phase === "failed")
         console.log(`${version} did not start (${result.reason}). PiSpark went back to the version before.`);
       else console.log(`Install: ${result.phase}${result.message ? ` (${result.message})` : ""}`);

@@ -73,7 +73,7 @@ describe("agent and provider requests say what went wrong as before", () => {
 
   it("providers", async () => {
     answer(503, { error: "network-blocked" });
-    await expect(providerRequest("")).rejects.toThrow(/^Provider operations are disabled on this host: install an owner-approved/);
+    await expect(providerRequest("")).rejects.toThrow(/^PiSpark won't reach providers from here/);
     answer(400, { error: "something-new" });
     await expect(providerRequest("")).rejects.toThrow(
       /^Provider settings request failed\. Reload status before trying again; no successful change is confirmed\.$/,

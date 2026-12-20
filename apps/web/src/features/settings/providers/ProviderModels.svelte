@@ -78,13 +78,13 @@
       {/each}
     {/each}
     {#if !groups.some((g) => g.models.length)}<p class="empty">
-        {total ? "No model matches." : "No models supplied. Refreshing the catalogue may add some."}
+        {total ? "No model matches." : "No models yet. Refresh the list to ask the provider again."}
       </p>{/if}
   </div>
   <div class="foot">
     <p class="hint">Only the models you tick appear when you choose one.</p>
     {#if onrefresh}<Button size="compact" variant="ghost" unavailable={client.busy ? "Working…" : undefined} onclick={onrefresh}>
-        Refresh catalogue
+        Refresh the list
       </Button>{/if}
   </div>
 </section>

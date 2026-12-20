@@ -207,7 +207,7 @@ export class RemoteAccess {
 
   /** Whether `port` can be opened to the owner's devices now; if not, why, and what to do instead. */
   async ready(port: number): Promise<{ ok: true } | { ok: false; text: string }> {
-    if (!this.devices.forwarding) return { ok: false, text: "Opening ports is switched off in Settings → Remote access." };
+    if (!this.devices.forwarding) return { ok: false, text: "Opening ports is switched off in Settings › Remote access." };
     if (port === this.own) return { ok: false, text: "That is PiSpark itself: it reaches the person's devices through remote access." };
     const info = await this.cli.info();
     if (info.state.state !== "ready" || !info.dnsName)
@@ -221,7 +221,7 @@ export class RemoteAccess {
     if (await isPiSpark(port))
       return {
         ok: false,
-        text: "That is another PiSpark. It has remote access of its own: turn it on there (Settings → Remote access, or its pispark remote) and pair the device with it.",
+        text: "That is another PiSpark. It has remote access of its own: turn it on there (Settings › Remote access, or its pispark remote) and pair the device with it.",
       };
     return { ok: true };
   }
@@ -236,7 +236,7 @@ export class RemoteAccess {
     const ready = await this.ready(port);
     if (!ready.ok) return ready;
     if (this.opened.size >= MAX_OPEN)
-      return { ok: false, text: `${MAX_OPEN} ports are open already. Stop one in Settings → Remote access first.` };
+      return { ok: false, text: `${MAX_OPEN} ports are open already. Close one in Settings › Remote access first.` };
     const info = await this.cli.info();
     const account = info.state.state === "ready" ? info.state.account : "";
     const address = `https://${info.dnsName}:${port}`;

@@ -4,8 +4,8 @@
    * One sign-in, wherever one is needed (a model provider now, an MCP server next): the service's
    * mark, one line saying what happens, one action, other ways a quiet link away. It draws what the
    * server's sign-in runner sends, the same way for every service:
-   *  - a choice of methods: the one that suits where the browser is is the main action, marked
-   *    "recommended here"; the service's other methods keep their own names, a link away
+   *  - a choice of methods: the one that suits where the browser is is the main action; the
+   *    service's other methods keep their own names, a link away
    *  - a question with an obvious answer: carried on with it, the question a quiet link away
    *  - a link: "Continue with X ↗"; from another device the field for what comes back is there at
    *    once and goes on as soon as a paste holds a code
@@ -194,11 +194,15 @@
     <p class="status" role="status"><span class="dot" aria-hidden="true"></span>Starting…</p>
   {:else if view.state === "pending"}
     {#if choice}
-      {@const best = choice.options.find((o) => o.id === choice.recommended)!}
-      <button type="button" class="ui-button go" data-variant="primary" disabled={flow?.busy} onclick={() => void respond(best.id, true)}>
+      <button
+        type="button"
+        class="ui-button go"
+        data-variant="primary"
+        disabled={flow?.busy}
+        onclick={() => void respond(choice.recommended!, true)}
+      >
         Continue with {service} ↗
       </button>
-      <p class="meta">{best.label} · recommended here</p>
     {:else if quiet}
       {#if asking}
         <form class="wide answer" onsubmit={submit}>

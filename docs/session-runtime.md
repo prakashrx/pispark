@@ -58,7 +58,7 @@ Nobody opens or stops sessions by hand. A session loads when a client shows it (
 
 A change to what a session runs is applied only while the session is free (settled: nothing runs, waits for a slot, or waits for an answer). One asked for while it works waits, and its document carries `pending {model?, thinking?, reload?}` until it applies. Changes merge: the latest model and thinking win, and one staged extension revision waits at a time. They come from three places, all through `SetupChanges`:
 
-- **The person:** `configure` (Details → Model or Thinking) and `reload` (the session ⋯ menu, the "agent changed" notice, or closing the agent editor inside the session).
+- **The person:** `configure` (Details › Model or Thinking) and `reload` (the session ⋯ menu, the "agent changed" notice, or closing the agent editor inside the session).
 - **The agent:** `pispark_self` with `{action:"reload"}` asks for a reload of its own session, for example after editing its agent; `pispark_extension apply` and `unload` stage an extension revision and ask for a reload with it.
 - **An extension:** Pi's own `ctx.reload()` from one of its commands (quiet, like the person's: the person ran the command), or `pispark.self.reload()` (the same request as the agent's `pispark_self reload`).
 

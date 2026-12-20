@@ -171,7 +171,7 @@ export class Daemon {
       case "update":
         if (this.install.choices().kept)
           throw new Error(
-            `PiSpark is kept at ${this.install.choices().kept}. Resume updates in Settings → About, or install another version with: pispark install <version>`,
+            `PiSpark is kept at ${this.install.choices().kept}. Resume updates in Settings › About, or install another version with: pispark install <version>`,
           );
         await this.updateNow();
         return this.update;

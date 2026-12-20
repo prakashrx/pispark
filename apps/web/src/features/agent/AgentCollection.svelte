@@ -33,6 +33,7 @@
   ]);
   const kind = (item: AgentSummary) =>
     item.builtIn ? "Base" : item.bundled ? "Bundled" : item.home ? "App" : item.folder ? "Project" : "";
+  const nameOf = (id: string) => client.items.find((a) => a.id === id)?.name ?? id;
   const count = (item: AgentSummary) => {
     const n = sessions.sessions.filter((s) => s.agent.id === item.id).length;
     return n === 1 ? "1 session" : `${n} sessions`;
@@ -63,7 +64,7 @@
           <span class="what">
             {item.builtIn
               ? "The base of every agent."
-              : (item.description ?? (item.base.length ? `Builds on ${item.base.join(", ")}` : "Builds on Default"))}
+              : (item.description ?? (item.base.length ? `Builds on ${item.base.map(nameOf).join(", ")}` : "Builds on Default"))}
           </span>
           <span class="count">{count(item)}</span>
           {#if !item.valid}<span class="status">Needs attention</span>{/if}

@@ -440,7 +440,7 @@ export class SessionRequests {
     const handle = started.handle(id, "schedule", added.id);
     return {
       ok: true,
-      text: `Scheduled (${handle}): ${describeSchedule(added)}, ${where}. The person sees it under Details → Started here.`,
+      text: `Scheduled (${handle}): ${describeSchedule(added)}, ${where}. The person sees it under Details › Started here.`,
       details: { schedule: added },
       data: { id: handle },
     };

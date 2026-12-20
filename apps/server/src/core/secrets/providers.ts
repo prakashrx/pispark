@@ -27,9 +27,9 @@ interface Stored {
 
 /**
  * PiSpark's own secrets: one file, encrypted with AES-256-GCM, beside a key file only the person's
- * account can read. That protects copies and backups of the data folder; it does not protect against
- * code running as the person on the same computer, which can read the key too. Read from disk every
- * time, so what one request wrote the next one sees.
+ * account can read. That keeps values out of plain sight in the file; a copy of the data folder carries
+ * the key with it, and code running as the person can read both. Read from disk every time, so what
+ * one request wrote the next one sees.
  */
 export class PisparkSecrets implements SecretProvider {
   readonly id = "pispark" as const;
