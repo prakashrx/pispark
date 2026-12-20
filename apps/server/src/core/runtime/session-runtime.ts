@@ -986,7 +986,7 @@ export class SessionRuntime {
                 session: id,
                 pages,
                 errors,
-                text: `It loaded, but nothing offers its home view "${home}": no extension emitted a session.view with that key.${errors.length ? ` Its code reported: ${errors.join(" | ")}` : ""}`,
+                text: `It loaded, but its home view "${home}" isn't there${errors.length ? `. Its code reported: ${errors.join(" | ")}` : ": no extension placed a session.view with that key."}`,
               };
             return {
               ok: true,

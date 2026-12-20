@@ -226,7 +226,7 @@ An app that keeps a connection open (a chat bot's long poll, a watcher, a socket
 - **Stop it with the copy:** pass `pispark.signal` to the poll, and stop at `session_shutdown` with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
 - **When something is wrong, look first:** `app_status` says whether the app loads, what keeps it awake, and the newest lines of its log.
 
-1. `app_check` after every change. Fix what it reports before anything else.
+1. `app_check` after every change. Fix what it reports before anything else. When it says the home view isn't there, read what the code reported (a view that doesn't compile is said there) and fix that: don't rename the view or `home` unless they really differ.
 2. Open the app in the browser at `/#/app/<app id>` on PiSpark's own address, at phone size and at desktop size. Click through every page and every button you added. Read the problems the page reported.
 3. Try the empty state: what a person sees before there is any data.
 4. Tell the person what to try, and what you could not check (a clock, a real sign-in, a service you did not call).
