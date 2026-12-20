@@ -46,7 +46,10 @@ export class Pane {
   private at?: { url: string; size: Size };
   private steps: Step[] = [];
   private taken = 0;
+  /** The newest live picture the view shows. */
   private frame = 0;
+  /** Live pictures named so far: a write still under way never shares a name with the next one. */
+  private frames = 0;
   private latest?: Buffer;
   /** The newest step's picture, to tell whether the next one looks any different. */
   private shown?: Buffer;
@@ -177,10 +180,12 @@ export class Pane {
       const page = this.page;
       const picture = this.latest;
       if (!picture || !page) return;
-      const frame = this.frame + 1;
+      const frame = ++this.frames;
       void this.keep(page, `page-${frame}.jpg`, picture).then(
         (kept) => {
           if (!kept) return;
+          // A slow write can finish after a newer one: the view keeps the newer picture.
+          if (frame < this.frame) return this.drop(`page-${frame}.jpg`);
           this.drop(`page-${this.frame}.jpg`);
           this.frame = frame;
           this.offer();
