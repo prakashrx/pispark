@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Segment, ToolCall } from "./session-turns";
   import LineToggle from "./LineToggle.svelte";
+  import ContributionPoint from "./ContributionPoint.svelte";
   import ToolDetail from "./ToolDetail.svelte";
-  import { describeCall, summarizeCalls } from "./tool-views";
-  import { resolveToolView } from "./views.svelte";
+  import { describeCall, summarizeCalls, viewOf } from "./tool-views";
 
   /** Consecutive tool calls as one quiet line that opens into what each call did. */
   let { segment }: { segment: Extract<Segment, { kind: "activity" }> } = $props();
@@ -59,13 +59,18 @@
           >
             <span class="call-dot" aria-hidden="true"></span>
             <span class="call-label">{rowLabel(call)}</span>
+            {#if describeCall(call).aside}<span class="call-aside">{describeCall(call).aside}</span>{/if}
             {#if call.status === "error"}<span class="call-state">failed</span>{:else if call.status === "blocked"}<span class="call-state">
                 blocked
               </span>{:else if call.status === "unfinished"}<span class="call-state">didn’t finish</span>{/if}
           </button>
           {#if openCall === call.id}
-            {@const Detail = resolveToolView(call.name).detail ?? ToolDetail}
-            <Detail {call} />
+            {#if call.activity}
+              <ContributionPoint point={`item.tool:${call.name}`} data={call} />
+            {:else}
+              {@const Detail = viewOf(call).detail ?? ToolDetail}
+              <Detail {call} />
+            {/if}
           {/if}
         </li>
       {/each}
@@ -82,6 +87,7 @@
     min-width: 0;
   }
   .call-toggle {
+    width: 100%;
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
@@ -140,6 +146,19 @@
   }
   [data-status="unfinished"] .call-dot {
     background: var(--subtle-foreground);
+  }
+  .call-aside {
+    margin-left: auto;
+    padding-left: 0.75rem;
+    font-size: 0.75rem;
+    color: var(--subtle-foreground);
+    white-space: nowrap;
+  }
+  /* On a phone the row's words come first. */
+  @media (max-width: 640px) {
+    .call-aside {
+      display: none;
+    }
   }
   .call-state {
     font-size: 0.75rem;

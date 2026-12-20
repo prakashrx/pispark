@@ -1,4 +1,5 @@
 import type { Json } from "../../../../server/src/contract/stream-ops";
+import type { ToolWords } from "../../../../server/src/contract/protocol";
 import type { Schedule } from "../../../../server/src/contract/schedule-protocol";
 import { describeSchedule } from "../../../../server/src/contract/cron";
 import type { Segment, ToolCall } from "./session-turns";
@@ -258,12 +259,37 @@ const older = (row: (call: ToolCall) => Segment[]): ToolView => ({
 registerToolView("pispark_session", older(sessionRow));
 registerToolView("pispark_process", older(processRow));
 
+/** A tool an extension keeps in the activity line, said in the words it gave (`activity` at `item.tool:<name>`). */
+function extensionView(words: ToolWords): ToolView {
+  return {
+    describe: (call) => {
+      // An address reads without its scheme: "example.com/pricing".
+      const object = words.object && arg(call, words.object)?.replace(/^https?:\/\//, "");
+      const aside = words.aside && text(field(call.result?.details, words.aside));
+      return {
+        doing: words.doing,
+        done: words.done,
+        ...(object ? { object: short(object) } : {}),
+        ...(aside ? { aside: short(aside, 30) } : {}),
+      };
+    },
+    summarize: (calls) => {
+      const [one, many] = words.summary ?? [`used ${calls[0]!.name}`, `used ${calls[0]!.name} {n} times`];
+      return calls.length === 1 ? one : many.replace("{n}", String(calls.length));
+    },
+    artifacts: genericArtifacts,
+  };
+}
+
+/** How a call is drawn: by its extension's words when it gave some, else by the view registered for its tool. */
+export const viewOf = (call: ToolCall): ToolView => (call.activity ? extensionView(call.activity) : resolveToolView(call.name));
+
 /** What a call is doing, in words. */
-export const describeCall = (call: ToolCall): CallWords => resolveToolView(call.name).describe(call);
+export const describeCall = (call: ToolCall): CallWords => viewOf(call).describe(call);
 
 /** What a call puts in the message itself. A view that does not say gets the generic artifacts. */
 export function artifactsOf(call: ToolCall): Segment[] {
-  const view = resolveToolView(call.name);
+  const view = viewOf(call);
   return view.artifacts ? view.artifacts(call) : genericArtifacts(call);
 }
 
@@ -271,12 +297,12 @@ export function artifactsOf(call: ToolCall): Segment[] {
 export function summarizeCalls(calls: ToolCall[]): string {
   const groups = new Map<string, ToolCall[]>();
   for (const call of calls) {
-    const key = resolveToolView(call.name).group ?? `tool:${call.name}`;
+    const key = viewOf(call).group ?? `tool:${call.name}`;
     groups.set(key, [...(groups.get(key) ?? []), call]);
   }
   return [...groups.values()]
     .map((members) => {
-      const view = resolveToolView(members[0]!.name);
+      const view = viewOf(members[0]!);
       return view.summarize?.(members) ?? `used ${members[0]!.name}`;
     })
     .map((phrase, index) => (index === 0 ? phrase[0]!.toUpperCase() + phrase.slice(1) : phrase))

@@ -1,20 +1,50 @@
 {
   "name": "web-research",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Search the public web and read focused source passages with Tavily.",
+  "description": "Search the web and read pages through the search service you choose: Tavily, Exa, Brave, Parallel, Serper or your own SearXNG.",
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "typebox": "*"
   },
   "pispark": {
     "settings": {
+      "service": {
+        "type": "choice",
+        "label": "Search with",
+        "help": "The service to try first. When it fails, the next one below with a key answers.",
+        "default": "auto"
+      },
       "tavily-api-key": {
         "type": "secret",
         "label": "Tavily API key",
-        "help": "Search and reading run through Tavily.",
-        "required": true
+        "help": "Searches and reads pages · 1,000 free searches a month"
+      },
+      "exa-api-key": {
+        "type": "secret",
+        "label": "Exa API key",
+        "help": "Searches and reads pages · $10 free a month"
+      },
+      "brave-api-key": {
+        "type": "secret",
+        "label": "Brave Search API key",
+        "help": "Searches only · $5 free a month"
+      },
+      "parallel-api-key": {
+        "type": "secret",
+        "label": "Parallel API key",
+        "help": "Searches and reads pages · $5 free to start"
+      },
+      "serper-api-key": {
+        "type": "secret",
+        "label": "Serper API key",
+        "help": "Google results, searches only"
+      },
+      "searxng-address": {
+        "type": "text",
+        "label": "SearXNG address",
+        "help": "Your own SearXNG server, with JSON answers on · searches only"
       }
     }
   },

@@ -1,16 +1,20 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { extension } from "@pispark/extension";
 import { Type } from "typebox";
-import { SEARCH_RESULTS, Tavily, webUrl } from "./tavily.js";
+import { Chooser, type Skipped } from "./choose.js";
+import { SERVICES } from "./services/index.js";
+import { webUrl } from "./web-url.js";
 
 const SEARCH = "web_search";
 const READ = "web_read";
-const MAX_EVIDENCE_BYTES = 8 * 1024;
-const MAX_REQUESTS = 6;
+/** The setting that picks the service; anything but a service's id is Auto. */
+const SERVICE_FLAG = "service";
+/** A run of research: requests, and what all of their results may add to the context together. */
+const MAX_REQUESTS = 25;
+const MAX_EVIDENCE_BYTES = 64 * 1024;
+const MIN_EVIDENCE_BYTES = 256;
 const MAX_FOCUS = 400;
 const MAX_PAGE_BYTES = 2_500;
-const MIN_EVIDENCE_BYTES = 256;
-
-const result = (text: string) => ({ content: [{ type: "text" as const, text }], details: undefined });
+const RESULTS = 5;
 
 function clean(value: unknown, multiline = false): string {
   if (typeof value !== "string") return "";
@@ -31,25 +35,61 @@ function excerpt(value: string, bytes: number): string {
         .trimEnd() + "…";
 }
 
-/** The Pi flag PiSpark fills from the agent's settings (`pispark.settings` in package.json). */
-const KEY_FLAG = "tavily-api-key";
-const NO_KEY = "Web research needs a Tavily API key. Add one in the agent's settings for web-research, then try again.";
+/** Who answered and who failed first, for the conversation to show; the agent reads only the text. */
+interface Details {
+  service?: string;
+  skipped?: Skipped[];
+  /** What a search found. */
+  sources?: { title: string; url: string }[];
+}
+const result = (text: string, details?: Details) => ({ content: [{ type: "text" as const, text }], details });
 
-export default function webResearch(pi: ExtensionAPI, envKey = process.env.TAVILY_API_KEY?.trim()): void {
-  pi.registerFlag(KEY_FLAG, { type: "string", description: "Tavily API key" });
+/**
+ * Search the web and read pages, through whichever search service the person set up: the one
+ * chosen in settings first, then the others with a key. In the conversation each search and read
+ * stays in the activity line, and opens to what it found.
+ */
+export default extension((pi, pispark) => {
+  for (const service of SERVICES) pi.registerFlag(service.setting, { type: "string", description: `${service.name} key or address` });
+  pi.registerFlag(SERVICE_FLAG, { type: "string", description: "The search service to try first" });
+
+  pispark.settings.choices(SERVICE_FLAG, () => [
+    { value: "auto", label: "Auto" },
+    ...SERVICES.map((s) => ({ value: s.id, label: s.name })),
+  ]);
+
   /** Read when a tool runs, so a key added while the session is open is used at once. */
-  const key = () => {
-    const flag = pi.getFlag(KEY_FLAG);
-    return (typeof flag === "string" && flag.trim()) || envKey || undefined;
+  const flag = (name: string) => {
+    const value = pi.getFlag(name);
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
   };
-  const tavily = () => {
-    const k = key();
-    return k ? new Tavily(k) : undefined;
-  };
+  const chooser = new Chooser(
+    SERVICES,
+    (s) => flag(s.setting),
+    () => flag(SERVICE_FLAG),
+  );
+
+  pi.on("session_start", () => {
+    const component = new URL("./Found.svelte", import.meta.url);
+    pispark.ui.place(`item.tool:${SEARCH}`, {
+      component,
+      activity: {
+        doing: "Searching the web for",
+        done: "Searched",
+        object: "query",
+        aside: "service",
+        summary: ["searched the web", "searched the web {n} times"],
+      },
+    });
+    pispark.ui.place(`item.tool:${READ}`, {
+      component,
+      activity: { doing: "Reading", done: "Read", object: "url", aside: "service", summary: ["read a page", "read {n} pages"] },
+    });
+  });
+
   let requests = 0;
   let remaining = MAX_EVIDENCE_BYTES;
   const requested = new Set<string>();
-
   pi.on("agent_start", () => {
     requests = 0;
     remaining = MAX_EVIDENCE_BYTES;
@@ -63,10 +103,9 @@ export default function webResearch(pi: ExtensionAPI, envKey = process.env.TAVIL
     requested.add(id);
     requests += 1;
   }
-
-  function evidence(text: string) {
+  function evidence(text: string, details: Details) {
     remaining -= Buffer.byteLength(text);
-    return result(text);
+    return result(text, details);
   }
 
   pi.registerTool({
@@ -76,9 +115,7 @@ export default function webResearch(pi: ExtensionAPI, envKey = process.env.TAVIL
       "Find public web sources. Returns up to five titles, citation URLs and short previews. Read the relevant page for facts that need verification.",
     promptSnippet: "Find public sources and get short previews.",
     parameters: Type.Object(
-      {
-        query: Type.String({ minLength: 1, maxLength: MAX_FOCUS, description: "Public web search query." }),
-      },
+      { query: Type.String({ minLength: 1, maxLength: MAX_FOCUS, description: "Public web search query." }) },
       { additionalProperties: false },
     ),
     async execute(_id, { query }, signal) {
@@ -87,28 +124,26 @@ export default function webResearch(pi: ExtensionAPI, envKey = process.env.TAVIL
       const id = SEARCH + ":" + topic.toLowerCase().replace(/\s+/g, " ");
       const denied = reserve(id);
       if (denied) return result(denied);
+      const stop = signal ?? new AbortController().signal;
       try {
-        const client = tavily();
-        if (!client) return result(NO_KEY);
-        const matches = await client.search(topic, signal);
+        const done = await chooser.run(false, (service, key) => service.search(topic, key, stop), stop);
+        const details: Details = { service: done.service.name, ...(done.skipped.length ? { skipped: done.skipped } : {}), sources: [] };
         let text = "";
         let found = false;
-        const urls = new Set<string>();
-        for (const match of matches) {
+        for (const match of done.value) {
           const url = webUrl(match.url);
-          if (!url || urls.has(url)) continue;
+          if (!url || details.sources!.some((s) => s.url === url)) continue;
           found = true;
           const title = excerpt(clean(match.title), 160) || new URL(url).hostname;
-          const brief = excerpt(clean(match.content), 360);
-          const card = [title, url, brief].filter(Boolean).join("\n");
+          const card = [title, url, excerpt(clean(match.text), 360)].filter(Boolean).join("\n");
           const next = text ? text + "\n\n" + card : card;
           if (Buffer.byteLength(next) > remaining) continue;
           text = next;
-          urls.add(url);
-          if (urls.size === SEARCH_RESULTS) break;
+          details.sources!.push({ title, url });
+          if (details.sources!.length === RESULTS) break;
         }
-        if (text) return evidence(text);
-        return result(found ? "No search results fit the remaining budget." : "No usable public sources were returned.");
+        if (text) return evidence(text, details);
+        return result(found ? "No search results fit the remaining budget." : "No usable public sources were returned.", details);
       } catch (error) {
         requested.delete(id);
         throw error;
@@ -136,21 +171,19 @@ export default function webResearch(pi: ExtensionAPI, envKey = process.env.TAVIL
       const id = JSON.stringify([READ, url, focus.toLowerCase().replace(/\s+/g, " ")]);
       const denied = reserve(id);
       if (denied) return result(denied);
+      const stop = signal ?? new AbortController().signal;
       try {
-        const client = tavily();
-        if (!client) return result(NO_KEY);
-        const pages = await client.read(url, focus, signal);
-        const page = pages[0];
-        const source = webUrl(page?.url);
-        const pageText = clean(page?.raw_content, true);
-        if (!source || !pageText) return result("No page passages were available. Try another public source.");
-        const header = "Source: " + source + "\nRelevant passages:\n";
+        const done = await chooser.run(true, (service, key) => service.read!(url, focus, key, stop), stop);
+        const details: Details = { service: done.service.name, ...(done.skipped.length ? { skipped: done.skipped } : {}) };
+        const pageText = clean(done.value, true);
+        if (!pageText) return result("No page passages were available. Try another public source.", details);
+        const header = "Source: " + url + "\nRelevant passages:\n";
         const text = excerpt(pageText, Math.min(MAX_PAGE_BYTES, remaining - Buffer.byteLength(header)));
-        return text ? evidence(header + text) : result("The web research evidence budget for this run is used.");
+        return text ? evidence(header + text, details) : result("The web research evidence budget for this run is used.", details);
       } catch (error) {
         requested.delete(id);
         throw error;
       }
     },
   });
-}
+});

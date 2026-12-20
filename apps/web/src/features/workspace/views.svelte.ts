@@ -16,6 +16,8 @@ export interface CallWords {
   done: string;
   /** What it works on, when its arguments say. */
   object?: string;
+  /** Said quietly at the end of its row: who did it, say. */
+  aside?: string;
 }
 
 /** Everything a tool's calls contribute to the conversation. Every member but `describe` is optional. */
