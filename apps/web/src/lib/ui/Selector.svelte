@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { flushSync, tick, type Snippet } from "svelte";
   import AnchoredPanel from "./AnchoredPanel.svelte";
   import Button from "./Button.svelte";
   import Input from "./Input.svelte";
@@ -22,6 +22,7 @@
     class: className = "",
     children,
     footer,
+    actions,
     display = "compact",
     disabled = false,
     readonly = false,
@@ -39,11 +40,13 @@
     options: Option[];
     value?: string;
     native?: boolean;
-    searchable?: boolean;
+    searchable?: boolean | "on-demand";
     class?: string;
     children?: Snippet<[string]>;
-    /** Extra content under the options; receives `close` (returns focus to the trigger). */
-    footer?: Snippet<[() => void]>;
+    /** Extra content under the options. */
+    footer?: Snippet;
+    /** Actions under the footer, alongside the on-demand search button. */
+    actions?: Snippet;
     display?: "field" | "compact";
     disabled?: boolean;
     readonly?: boolean;
@@ -60,10 +63,16 @@
     "aria-describedby"?: string;
   } = $props();
   let open = $state(false);
+  let searching = $state(false);
   let query = $state("");
   let active = $state(0);
   let root = $state<HTMLDivElement>();
-  let search: HTMLInputElement | null = null;
+  let list = $state<HTMLDivElement>();
+  let search = $state<HTMLInputElement>();
+  const canToggleSearch = $derived(searchable === "on-demand" && options.length > 0);
+  const showSearch = $derived((searchable === true && options.length > 0) || (canToggleSearch && searching));
+  const hasActions = $derived(!!actions || canToggleSearch);
+  const hasFooter = $derived(!!footer || hasActions);
   const id = $props.id();
   let typed = "";
   let typedAt = 0;
@@ -77,18 +86,32 @@
     open = false;
     if (returnFocus) root?.querySelector("button")?.focus();
   }
-  async function show() {
-    if (disabled || readonly || loading) return;
+  function resetOptions() {
     query = "";
+    typed = "";
     active = Math.max(
       0,
       options.findIndex((option) => option.value === value),
     );
+  }
+  async function show() {
+    if (disabled || readonly || loading) return;
+    searching = false;
+    resetOptions();
     open = true;
     await tick();
-    search = root?.querySelector<HTMLInputElement>('input[role="combobox"]') ?? null;
-    if (search) search.focus();
-    else root?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
+    (search ?? list)?.focus({ preventScroll: true });
+  }
+  function toggleSearch() {
+    if (searching) {
+      list?.focus({ preventScroll: true });
+      searching = false;
+      resetOptions();
+      return;
+    }
+    // Focus in the tap handler so mobile browsers can open the keyboard for this explicit gesture.
+    flushSync(() => (searching = true));
+    search?.focus({ preventScroll: true });
   }
   function choose(option: Option) {
     if (option.disabled || disabled || readonly || loading) return;
@@ -100,7 +123,7 @@
       event.preventDefault();
       close(true);
     }
-    if (event.key === "Tab" && !footer) close();
+    if (event.key === "Tab" && !hasFooter) close();
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
       const enabled = filtered.map((option, index) => (option.disabled ? -1 : index)).filter((index) => index >= 0);
@@ -112,7 +135,7 @@
             ? enabled.at(-1)
             : enabled[Math.max(0, Math.min(enabled.length - 1, position + (event.key === "ArrowDown" ? 1 : -1)))]) ?? 0;
     }
-    if (!searchable && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (!showSearch && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       typed = Date.now() - typedAt > 700 ? event.key : typed + event.key;
       typedAt = Date.now();
       const index = filtered.findIndex((option) => !option.disabled && option.label.toLowerCase().startsWith(typed.toLowerCase()));
@@ -131,7 +154,7 @@
 
 <svelte:window
   onkeydown={(event) => {
-    if (open && footer && event.key === "Escape") {
+    if (open && hasFooter && event.key === "Escape" && !event.defaultPrevented) {
       event.preventDefault();
       close(true);
     }
@@ -195,9 +218,11 @@
     </Button>
     {#if open}
       <AnchoredPanel data-selector-popup class="min-w-56 text-sm" title={label} onclose={() => close()}>
-        {#if searchable && options.length}
+        {#if showSearch}
           <Input
+            id={`${id}-search`}
             label={`Search ${label}`}
+            bind:ref={search}
             placeholder="Search…"
             class="mb-1 w-full"
             bind:value={query}
@@ -213,10 +238,11 @@
           />
         {/if}
         <div
+          bind:this={list}
           id={`${id}-list`}
           role="listbox"
           aria-label={label}
-          tabindex={searchable && options.length ? -1 : 0}
+          tabindex={showSearch ? -1 : 0}
           aria-activedescendant={filtered.length ? optionId(filtered[active]) : undefined}
           onkeydown={keydown}
           class="max-h-56 overflow-auto outline-none"
@@ -244,9 +270,29 @@
               {loading ? "Loading…" : error ? "Options unavailable" : options.length ? "No matches" : emptyText}
             </p>{/each}
         </div>
-        {#if footer}<div class="border-t border-[var(--border)] mt-1.5 p-2.5">
-            {@render footer(() => close(true))}
-          </div>{/if}
+        {#if hasFooter}
+          <div class="border-t border-[var(--border)] mt-1.5">
+            {#if footer}<div class="px-2.5 pt-2.5" class:pb-2.5={!hasActions}>{@render footer()}</div>{/if}
+            {#if hasActions}
+              <div class="selector-actions">
+                {@render actions?.()}
+                {#if canToggleSearch}
+                  <Button
+                    size="icon"
+                    class="selector-search"
+                    aria-label={searching ? "Hide search" : `Search ${label}`}
+                    aria-controls={showSearch ? `${id}-search` : undefined}
+                    aria-expanded={showSearch}
+                    title={searching ? "Hide search" : "Search"}
+                    onclick={toggleSearch}
+                  >
+                    <Icon name={searching ? "close" : "search"} class="size-4" />
+                  </Button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/if}
       </AnchoredPanel>
     {/if}
   </div>
@@ -260,6 +306,24 @@
   </p>{/if}
 
 <style>
+  .selector-actions {
+    display: flex;
+    min-height: 2rem;
+    padding-left: 0.625rem;
+  }
+  :global(.ui-button.selector-search) {
+    margin-left: auto;
+    color: var(--muted-foreground);
+  }
+  @media (pointer: coarse) {
+    .selector-actions {
+      min-height: 2.75rem;
+    }
+    :global(.ui-button.selector-search) {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+  }
   .selector-group {
     padding: 0.5rem 0.625rem 0.125rem;
     font-size: var(--text-xs);

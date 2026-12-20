@@ -73,11 +73,24 @@
   };
 </script>
 
+{#snippet thinkingFooter()}
+  <div class="thinking">
+    <span class="thinking-label"><Icon name="thought" class="w-3.5 h-3.5" />Thinking</span>
+    <Segmented
+      label="Thinking"
+      options={levels.map((l) => ({ value: l, label: l === "xhigh" ? "X-high" : (THINKING_WORDS[l] ?? l) }))}
+      value={thinking ?? "off"}
+      onchange={(level) => onthinking?.(level as ThinkingLevel)}
+    />
+  </div>
+{/snippet}
+
 <Selector
   {label}
   {options}
   bind:value={selected.value}
-  searchable={options.length > 6}
+  searchable={options.length > 6 && "on-demand"}
+  footer={onthinking && levels.length ? thinkingFooter : undefined}
   {display}
   {disabled}
   class={className}
@@ -93,18 +106,7 @@
     {#if thinking && levels.length && thinking !== "off"}<span class="level">· {THINKING_WORDS[thinking] ?? thinking}</span>{/if}
     <Icon name="chevronDown" class="w-3 h-3 opacity-60 shrink-0" />
   {/snippet}
-  {#snippet footer()}
-    {#if onthinking && levels.length}
-      <div class="thinking">
-        <span class="thinking-label"><Icon name="thought" class="w-3.5 h-3.5" />Thinking</span>
-        <Segmented
-          label="Thinking"
-          options={levels.map((l) => ({ value: l, label: l === "xhigh" ? "X-high" : (THINKING_WORDS[l] ?? l) }))}
-          value={thinking ?? "off"}
-          onchange={(level) => onthinking(level as ThinkingLevel)}
-        />
-      </div>
-    {/if}
+  {#snippet actions()}
     <a class="manage" href="#/settings/providers">Manage models</a>
   {/snippet}
 </Selector>
@@ -118,7 +120,6 @@
     display: flex;
     flex-direction: column;
     gap: 0.375rem;
-    margin-bottom: 0.5rem;
   }
   /* One quiet row for up to seven levels. */
   .thinking :global(.segmented) {
@@ -142,6 +143,8 @@
     color: var(--muted-foreground);
   }
   .manage {
+    display: inline-flex;
+    align-items: center;
     font-size: var(--text-xs);
     font-weight: 500;
     color: var(--interactive-text);

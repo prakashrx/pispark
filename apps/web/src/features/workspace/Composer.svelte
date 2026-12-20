@@ -599,8 +599,8 @@
     gap: 0.25rem;
     padding: 0.375rem 0.125rem 0;
   }
-  /* Quiet until pointed at: the choices are read more often than changed. */
-  .composer-choices :global(.ui-button) {
+  /* Quiet until pointed at: the choices are read more often than changed. Only the triggers, not the buttons inside their popups. */
+  .composer-choices > :global(* > .ui-button) {
     gap: 0.3rem;
     height: 2rem;
     max-width: 100%;
@@ -613,13 +613,13 @@
     font-weight: 500;
     box-shadow: none;
   }
-  .composer-choices :global(.ui-button:hover:not([aria-disabled="true"])),
-  .composer-choices :global(.ui-button[aria-expanded="true"]) {
+  .composer-choices > :global(* > .ui-button:hover:not([aria-disabled="true"])),
+  .composer-choices > :global(* > .ui-button[aria-expanded="true"]) {
     background: var(--muted);
     color: var(--foreground);
   }
   @media (max-width: 599.98px) {
-    .composer-choices :global(.ui-button) {
+    .composer-choices > :global(* > .ui-button) {
       height: 2.5rem;
     }
   }

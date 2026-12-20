@@ -18,6 +18,7 @@ test("tapping the visible Thinking option selects it without closing the model p
   await page.goto("/#/new");
   const picker = page.getByRole("button", { name: /^Model: Deterministic/ });
   await picker.tap();
+  await expect(page.getByRole("button", { name: "Search Model" })).toHaveCount(0);
   const thinking = page.getByRole("radiogroup", { name: "Thinking" });
   await expect(thinking.getByRole("radio", { name: "Off" })).toBeChecked();
   const high = thinking.getByRole("radio", { name: "High" });
@@ -29,6 +30,52 @@ test("tapping the visible Thinking option selects it without closing the model p
   await expect(picker).toBeFocused();
   await picker.tap();
   await expect(high).toBeChecked();
+});
+
+test("model search opens and focuses a field only when asked", async ({ page }) => {
+  await page.route("**/api/providers?usable", async (route) => {
+    const response = await route.fetch();
+    const catalog: ProviderCatalog = await response.json();
+    const chosen = catalog.defaultModel!;
+    const provider = catalog.providers.find((p) => p.id === chosen.provider)!;
+    const model = provider.models.find((m) => m.id === chosen.id)!;
+    const extra = Array.from({ length: 6 }, (_, i) => ({ ...model, id: `extra-${i + 1}`, name: `Extra model ${i + 1}` }));
+    provider.models.push(...extra);
+    catalog.models = [chosen, ...extra.map(({ id }) => ({ provider: chosen.provider, id }))];
+    await route.fulfill({ response, json: catalog });
+  });
+  await page.goto("/#/new");
+  const picker = page.getByRole("button", { name: /^Model: Deterministic/ });
+  const searchButton = page.getByRole("button", { name: "Search Model" });
+  const search = page.getByRole("combobox", { name: "Search Model" });
+  const list = page.getByRole("listbox", { name: "Model" });
+  const choices = list.getByRole("option");
+  await picker.tap();
+  await expect(search).toHaveCount(0);
+  await expect(list).toBeFocused();
+  await expect(choices).toHaveCount(7);
+  const bounds = await searchButton.boundingBox();
+  expect(bounds!.width).toBeGreaterThanOrEqual(44);
+  expect(bounds!.height).toBeGreaterThanOrEqual(44);
+
+  await searchButton.tap();
+  await expect(search).toBeFocused();
+  await search.fill("extra model 5");
+  await expect(choices).toHaveText(["Extra model 5"]);
+  await page.getByRole("button", { name: "Hide search" }).tap();
+  await expect(search).toHaveCount(0);
+  await expect(list).toBeFocused();
+  await expect(choices).toHaveCount(7);
+
+  await searchButton.tap();
+  await search.fill("extra model 5");
+  await choices.first().tap();
+  const selected = page.getByRole("button", { name: "Model: Extra model 5" });
+  await expect(selected).toBeFocused();
+  await selected.tap();
+  await expect(search).toHaveCount(0);
+  await expect(choices).toHaveCount(7);
+  await expect(choices.filter({ hasText: "Extra model 5" })).toHaveAttribute("aria-selected", "true");
 });
 
 test("Return adds a line, one tap sends, and Details preserves the reading position", async ({ page }) => {
