@@ -14,7 +14,7 @@ const KINDS: { kind: Kind; path: RegExp; words: RegExp }[] = [
   {
     kind: "chat",
     path: /\/(chat\/completions|completions|messages|responses)$/,
-    words: /^(chat|completion|text|vision|llm|vlm|text-generation)$/,
+    words: /^(chat|completion|responses|text|language|code|tools|thinking|insert|vision|llm|vlm|text-generation)$/,
   },
   { kind: "decision", path: /\/decisions$/, words: /decision/ },
   { kind: "image", path: /\/images\/generations$/, words: /^(image|image-generation|text-to-image)$/ },
@@ -39,9 +39,9 @@ const strings = (value: unknown): string[] =>
  * What a model is for, from its entry in a provider's list of models, without ever calling it:
  * 1. the requests it serves (OpenRouter's `endpoints`, LiteLLM's `supported_endpoints`);
  * 2. else what it says it is: `type` (Together, LM Studio), `kind`, `mode` (LiteLLM), llama-swap's
- *    `meta.llamaswap.kind`, `capabilities` (Ollama), its outputs (`architecture.output_modalities`);
+ *    `meta.llamaswap.kind`, `capabilities` (Ollama); else its outputs (`architecture.output_modalities`);
  * 3. else its name; else chat. A model may serve several (a chat model that also makes images);
- *    one that serves none of these (video) has no kind here.
+ *    one that says what it is but serves none of these (video, reading documents) has no kind here.
  */
 export function kindsOf(entry: Record<string, unknown>): Kind[] {
   const served = [...strings(entry.endpoints), ...strings(entry.supported_endpoints)];
@@ -49,15 +49,15 @@ export function kindsOf(entry: Record<string, unknown>): Kind[] {
 
   const architecture = entry.architecture as { output_modalities?: unknown } | undefined;
   const meta = entry.meta as { llamaswap?: { kind?: unknown } } | undefined;
-  const said = [entry.type, entry.kind, entry.mode, meta?.llamaswap?.kind, entry.capabilities, architecture?.output_modalities]
-    .flatMap(strings)
-    .map((word) => word.toLowerCase());
+  // What it says it is wins over what it outputs: a document reader outputs text, but doesn't chat.
+  const declared = [entry.type, entry.kind, entry.mode, meta?.llamaswap?.kind, entry.capabilities].flatMap(strings);
+  const said = (declared.length ? declared : strings(architecture?.output_modalities)).map((word) => word.toLowerCase());
   const named = KINDS.filter((k) => said.some((word) => k.words.test(word))).map((k) => k.kind);
   // A kind of PiSpark's wins over chat named beside it; a decision or image model that also writes
   // text chats too, as in Pi.
   if (named.some((k) => !PI_KINDS.has(k))) return named.filter((k) => k !== "chat");
   if (named.length) return named;
-  if (said.length && architecture?.output_modalities) return [];
+  if (said.length) return [];
 
   const id = String(entry.id ?? "");
   return [NAMED.find(([, words]) => words.test(id))?.[0] ?? "chat"];
