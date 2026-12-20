@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify (${{ matrix.os }})
+    name: Checks (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -46,19 +46,66 @@ jobs:
         run: npm run build
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: npm run smoke
-      - id: browsers
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+
+  browser:
+    name: Browser (${{ matrix.os }}, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, shard: '1/2' }
+          - { os: ubuntu-24.04, shard: '2/2' }
+          - { os: windows-latest, shard: '1/3' }
+          - { os: windows-latest, shard: '2/3' }
+          - { os: windows-latest, shard: '3/3' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.4"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm audit signatures
+      - id: playwright
+        shell: bash
+        run: |
+          echo "version=$(node -p 'require("playwright/package.json").version')" >> "$GITHUB_OUTPUT"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/pispark-browsers" >> "$GITHUB_ENV"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: chromium-${{ matrix.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      # Linux needs Chromium's system libraries. On Windows --with-deps only adds Media Foundation (3 min), which no test uses.
+      - run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
         timeout-minutes: 10
-        run: npx playwright install --with-deps chromium
-      - if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
+      - run: npm run build
+      # Each runner starts its own production server with an isolated home. Keep one worker per server.
+      - run: npm run test:browser -w @pispark/web -- --shard=${{ matrix.shard }}
         timeout-minutes: 18
-        run: npm run test:browser -w @pispark/web
         env:
           PISPARK_TEST_PRODUCTION: '1'
           PISPARK_TEST_RESULTS: ${{ runner.temp }}/pispark-browser-results
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: browser-results-${{ matrix.os }}
+          name: browser-results-${{ strategy.job-index }}
           path: ${{ runner.temp }}/pispark-browser-results
           retention-days: 7
+
+  # Keep the existing required check names. A skipped, cancelled or failed job must not open the gate.
+  required:
+    name: Verify (${{ matrix.os }})
+    needs: [verify, browser]
+    if: ${{ always() }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require both platforms and all browser shards
+        env:
+          VERIFY: ${{ needs.verify.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: test "$VERIFY" = success && test "$BROWSER" = success
