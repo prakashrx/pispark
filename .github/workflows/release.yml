@@ -2,6 +2,7 @@ name: Release
 
 # Stable: pushing a tag v<version> (e.g. v0.2.0) publishes a release.
 # Latest: every push to main that passes CI publishes a prerelease <package version>-main.<run>.
+# Its archives build while CI runs; publishing waits for CI to pass on the same commit.
 # Each holds pispark-<version>-<os>-<arch>.tar.gz for Windows x64, Linux x64 and Linux arm64, and
 # SHA256SUMS. PiSpark's launcher and the install scripts read these (docs/install.md).
 # What a release says is docs/releases/<package version>.md, written with each change (docs/releasing.md).
@@ -10,9 +11,6 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
     branches: [main]
   pull_request:
     paths:
@@ -34,7 +32,6 @@ concurrency:
 
 jobs:
   version:
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     # Reading CI's runs: Stable is cut only from a commit that passed.
     permissions:
@@ -48,13 +45,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           base=$(node -p "require('./package.json').version")
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "${{ github.ref_type }}" = "tag" ]; then
             version="${GITHUB_REF_NAME#v}"
             [ "$version" = "$base" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version $base"; exit 1; }
             # Stable is a commit on main that passed CI (scripts/cut-stable.mjs checks the same before tagging).
@@ -136,9 +133,37 @@ jobs:
           done
           sha256sum *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS
 
+  # A build of main is published only once CI has passed on its commit. A failed CI already says so:
+  # this leaves the build unpublished without failing a second time.
+  ci:
+    if: github.event_name == 'push' && github.ref_type == 'branch'
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.ci.outputs.passed }}
+    steps:
+      - id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.version.outputs.sha }}
+        run: |
+          for _ in $(seq 1 30); do
+            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$SHA" --event push --limit 1 --json databaseId --jq '.[0].databaseId')
+            [ -n "$id" ] && break; sleep 10
+          done
+          [ -n "$id" ] || { echo "No CI run for $SHA"; exit 1; }
+          gh run watch "$id" --repo "$GITHUB_REPOSITORY" --interval 15 > /dev/null || true
+          conclusion=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
+          echo "CI on $SHA: $conclusion"
+          echo "passed=$([ "$conclusion" = success ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   publish:
-    if: github.event_name != 'pull_request'
-    needs: [version, build]
+    # A Stable tag was checked against CI by the version job; a build of main waits for the ci job.
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.ref_type == 'tag' || needs.ci.outputs.passed == 'true') }}
+    needs: [version, build, ci]
     runs-on: ubuntu-24.04
     permissions:
       # The release itself, and a signed statement that this workflow built its archives.
