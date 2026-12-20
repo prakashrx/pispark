@@ -158,3 +158,24 @@ test("Agent Builder started in any folder knows where agents are and names them 
   await handlers.get("tool_call")!({ toolName: "edit", input: { path: join(root, "agents", "shop", "agent.json") } }, ctx);
   assert.match(asked[0]!, /in the agent "shop"\. It and every agent built on it change too/);
 });
+
+test("Agent Builder makes a new agent's folder and keeps its memory without asking, and asks for an agent that exists", async (t) => {
+  const { root, put } = await fixture(t);
+  await put("agents/shop/agent.json", "{}");
+  const handlers = new Map<string, Handler>();
+  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root);
+  const asked: string[] = [];
+  // Started in a project, as people do: nothing below is in its working folder.
+  const ctx = { cwd: join(root, "shop"), ui: { confirm: async (_title: string, message: string) => (asked.push(message), true) } };
+  const write = (path: string) => handlers.get("tool_call")!({ toolName: "write", input: { path: join(root, "agents", path) } }, ctx);
+  assert.equal(await write("support/agent.json"), undefined);
+  await put("agents/support/agent.json", "{}");
+  // Still its own once the folder exists: the rest of the new agent goes in without asking.
+  assert.equal(await write("support/instructions/tone.md"), undefined);
+  // Its own memory is its own too.
+  await put("agents/agent-builder/memory/notes.md", "");
+  assert.equal(await write("agent-builder/memory/notes.md"), undefined);
+  assert.deepEqual(asked, []);
+  await write("shop/instructions/tone.md");
+  assert.equal(asked.length, 1);
+});
