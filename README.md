@@ -9,7 +9,7 @@ PiSpark is an open-source workspace for [Pi](https://github.com/earendil-works/p
 - **[Pi extensions](docs/extensions.md)** run as they are, and can add their own interface to a session, up to a whole app.
 - **Yours:** sessions, settings and sign-ins stay in one folder on your machine.
 
-Several sessions run at once; sessions can be scheduled, run background processes and hand work to other sessions. Use it from your phone too (through Tailscale), with notifications when a session needs you.
+Several sessions run at once; sessions can be scheduled, run background processes and hand work to other sessions. Use it from your phone and other devices you pair, with notifications when a session needs you.
 
 Pi runs the agent. PiSpark hosts the experience. Extensions make it their own. ([VISION.md](VISION.md))
 
@@ -18,13 +18,13 @@ Pi runs the agent. PiSpark hosts the experience. Extensions make it their own. (
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.ps1 | iex
+irm https://pispark.dev/install.ps1 | iex
 ```
 
 Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.sh | sh
+curl -fsSL https://pispark.dev/install | sh
 ```
 
 PiSpark opens in your browser. Sign in under **Settings › Providers & models**, pick a folder, and ask.
@@ -33,6 +33,7 @@ On a server, the same Linux line asks how you want to open PiSpark (Tailscale, y
 
 ## Docs
 
+- **[The guide](https://pispark.dev/docs/)**: setting up, sessions, building agents and apps, models, keeping it running ([source](docs/guide/README.md))
 - [Installing, running and updating](docs/install.md): options, a second install, servers, uninstalling
 - [Agents](docs/agents.md) · [Extensions](docs/extensions.md)
 - [Development](docs/development.md): building from source, checks and tests · [Architecture](docs/architecture.md) · [Releasing](docs/releasing.md)
