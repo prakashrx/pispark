@@ -151,7 +151,7 @@ The newest two versions are kept, so a failed update can switch straight back.
 - **Control channel:** the command line talks to the running launcher over a named pipe (Windows) or a socket in the program folder (Linux).
 
 ```text
-pispark start | open | status | stop | restart | update | logs | uninstall [--purge]
+pispark start | open | status | stop | restart | update | logs | uninstall [--purge [--yes]]
 pispark remote [on | off] | pair
 pispark install <version>
 ```
@@ -162,7 +162,7 @@ pispark install <version>
 
 Going back works within the same data layout. A version older than your data folder's layout refuses to start rather than misread your data, so it rolls back.
 
-`uninstall` keeps your data; `--purge` removes it too.
+`uninstall` keeps your data; `--purge` removes it too, once you say yes (`--yes` says it ahead, for a script).
 
 ## Updates
 

@@ -44,8 +44,8 @@
   }
   /** The proxy lines are open for this address. */
   let showing = $state<string>();
-  /** A change that would cut this device off, waiting to be confirmed. */
-  let asked = $state<{ action: RemoteAction; title: string; text: string; label: string }>();
+  /** A change that would cut a device off, waiting to be confirmed; `then` is where focus goes after. */
+  let asked = $state<{ action: RemoteAction; title: string; text: string; label: string; then?: string }>();
   const time = useNow();
 
   $effect(() => {
@@ -112,6 +112,18 @@
         label: "Remove address",
       };
     else void act({ action: "drop", address });
+  }
+  function removeDevice(device: RemoteDevice) {
+    asked = {
+      action: { action: "remove", device: device.id },
+      title: `Remove ${device.name}?`,
+      text:
+        device.id === status?.self
+          ? "This device is signed out at once. To use PiSpark here again, pair it again."
+          : "It's signed out at once, and can't open PiSpark until it's paired again.",
+      label: "Remove device",
+      then: "devices-card",
+    };
   }
   async function add(event: SubmitEvent) {
     event.preventDefault();
@@ -189,7 +201,7 @@
   </div>
 </Card>
 
-{#if status && (open || status.devices.length)}
+{#if status}
   <Card title="Devices" count={String(status.devices.length + 1)}>
     {#if open && status.pairing}
       <div class="pair" id="pairing" tabindex="-1" role="group" aria-labelledby="pair-title">
@@ -243,7 +255,7 @@
             class="text-action"
             aria-label={`Remove ${device.name}`}
             disabled={!!acting}
-            onclick={() => void actAndFocus({ action: "remove", device: device.id }, "devices-card")}
+            onclick={() => removeDevice(device)}
           >
             Remove
           </button>
@@ -262,6 +274,10 @@
         >
           Pair a device
         </Button>
+      </CardRow>
+    {:else if !open}
+      <CardRow>
+        <span class="text-muted-foreground">To pair a phone or laptop, turn on Tailscale or add an address of your own below.</span>
       </CardRow>
     {/if}
   </Card>
@@ -449,9 +465,9 @@
     action={asked.label}
     busy={!!acting}
     onconfirm={() => {
-      const action = asked!.action;
+      const { action, then } = asked!;
       asked = undefined;
-      void act(action);
+      void (then ? actAndFocus(action, then) : act(action));
     }}
     oncancel={() => (asked = undefined)}
   />
