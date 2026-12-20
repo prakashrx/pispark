@@ -30,7 +30,7 @@ test("kindsOf: what a model is for, from what its list says, in each list's own 
   assert.equal(of({ id: "m", type: "llm" }), "chat");
   assert.equal(of({ id: "m", type: "language" }), "chat");
   // A model that says what it is, in words for none of these, is none of them (not chat).
-  assert.equal(of({ id: "ocr", meta: { llamaswap: { kind: "image-to-text" } } }), "");
+  assert.equal(of({ id: "ocr", meta: { llamaswap: { kind: "image-to-text" } }, architecture: { output_modalities: ["text"] } }), "");
   assert.equal(of({ id: "m", type: "moderation" }), "");
   assert.equal(of({ id: "kokoro", meta: { llamaswap: { kind: "text-to-speech" } } }), "text-to-speech");
   assert.equal(of({ id: "w", meta: { llamaswap: { kind: "speech-to-text" } } }), "automatic-speech-recognition");
