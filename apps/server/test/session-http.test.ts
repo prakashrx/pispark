@@ -466,7 +466,8 @@ for (const boundary of ["retained", "pending"] as const) {
         text: "overflow",
       }),
     });
-    assert.equal(overflow.status, 429);
+    // Only commands still running fill the limit; settled ones never refuse the next.
+    assert.equal(overflow.status, boundary === "pending" ? 429 : 202);
     const cancel = await f.post({ type: "cancel", sessionId: ids[0] });
     const stop = await f.post({ type: "stop", sessionId: ids.at(-1) });
     release?.();
@@ -497,7 +498,14 @@ test("SessionHttp: repeated pending lifecycle controls share a retained canonica
   assert.equal(calls, 1);
   release();
   assert.equal((await f.settle(first)).outcome, "completed");
-  for (let i = 0; i < 31; i++) await f.settle(await f.post({ type: "stop", sessionId: randomUUID() }));
+  // Finished controls never count against the limit; only those still running do.
+  for (let i = 0; i < 40; i++) await f.settle(await f.post({ type: "stop", sessionId: randomUUID() }));
+  let open!: () => void;
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  t.mock.method(f.runtime, "stop", async () => held);
+  const pending = await Promise.all(Array.from({ length: 16 }, () => f.post({ type: "stop", sessionId: randomUUID() })));
   const response = await fetch(`${f.base}/api/commands`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -512,6 +520,14 @@ test("SessionHttp: repeated pending lifecycle controls share a retained canonica
   // Lifecycle flooding cannot consume ordinary admission or evict accepted receipts.
   await f.create("b");
   assert.equal((await fetch(`${f.base}/api/receipts/${first.commandId}`)).status, 200);
+  open();
+  for (const each of pending) await f.settle(each);
+});
+
+test("SessionHttp: finished commands never refuse the next", async (t) => {
+  const f = await fixture(t);
+  const id = await f.create("a");
+  for (let i = 0; i < 300; i++) assert.equal((await f.settle(await f.post({ type: "seen", sessionId: id }))).outcome, "completed");
 });
 
 test("SessionHttp: a create command for a project agent carries no folder", async (t) => {
