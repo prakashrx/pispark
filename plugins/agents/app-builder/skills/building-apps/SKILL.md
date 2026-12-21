@@ -187,7 +187,8 @@ Every app has one: it is how the person finds the app on Apps, in the phone app 
 - **Square art, background to the edge.** PiSpark rounds the corners, as a phone does: never draw your own rounded tile or a border.
 - **One bold symbol in the middle 70%,** no words, no thin lines: it must read at 20 px, where it marks a session in a list.
 - **Its colours are the app's own.** A gradient or one strong colour behind a white or dark symbol.
-- **Check it** before you say it's done: the file exists at that path, it is square, and it is under the size.
+- **It stands apart from the person's other apps.** Before you draw it, read the colours their icons already use: they sit beside this app's folder (`grep -o '#[0-9a-fA-F]\{6\}' ../*/icon.svg`). Pick a colour none of them is close to. Vivid colours and rich gradients read well on a dark phone screen; muted greys and sages look alike.
+- **Check it** before you say it's done: the file exists at that path, it is square, it is under the size, and its main colour is not close to another app's.
 
 ## What an app says outside its pages
 
