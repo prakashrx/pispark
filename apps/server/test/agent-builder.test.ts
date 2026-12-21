@@ -203,6 +203,9 @@ test("An agent built on Agent Builder keeps its own memory and fills the data of
 
   // Changing an app: its folder is the working folder, and its data is its own.
   const change = { ...ctx, cwd: join(root, "agents", "plants") };
-  assert.equal(await handlers.get("tool_call")!({ toolName: "write", input: { path: join(root, "apps", "plants", "plants.json") } }, change), undefined);
+  assert.equal(
+    await handlers.get("tool_call")!({ toolName: "write", input: { path: join(root, "apps", "plants", "plants.json") } }, change),
+    undefined,
+  );
   assert.equal(asked.length, 2);
 });
