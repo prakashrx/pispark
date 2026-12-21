@@ -7,13 +7,13 @@ PiSpark installs per user with one line, runs in the background, and updates its
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.ps1 | iex
+irm https://pispark.dev/install.ps1 | iex
 ```
 
 Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.sh | sh
+curl -fsSL https://pispark.dev/install | sh
 ```
 
 Options:
@@ -46,7 +46,7 @@ The installer:
 The same install line works on a server, as your own user (not root):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.sh | sh
+curl -fsSL https://pispark.dev/install | sh
 ```
 
 PiSpark keeps running after you log out (no password needed). It has no login of its own and listens only on the server itself; you open it from your own devices, which pair with a code. With no desktop to open, the installer asks how:
@@ -110,7 +110,7 @@ pispark remote remove 2              # a lost phone
 
 On a computer with a desktop, use Settings › Remote access. With Tailscale: install [Tailscale](https://tailscale.com/download) on that computer and on your phone, sign both in to the same account, and switch Tailscale on there: PiSpark asks Tailscale to serve it at `https://<computer>.<tailnet>.ts.net` (with the install's port, such as `:3100`, when it isn't on port 3000). Or add your own address, behind nginx or Caddy, as on a server.
 
-Press **Pair a device** and scan the QR code with the phone (or open the address on it and type the 6-digit code), name the device and press Pair. In the phone's browser menu, choose Add to Home screen to use PiSpark like an app. A paired device manages PiSpark like the computer itself: it can pair the next device, and rename or remove devices on the same page. [Security](../SECURITY.md) has the details. `pispark remote` and `pispark pair` do the same from a terminal.
+Press **Pair a device** and scan the QR code with the phone (or open the address on it and type the 6-digit code), name the device and press Pair. In the phone's browser menu, choose Add to Home screen to use PiSpark like an app. On Android you can use the [PiSpark app](guide/devices.md#the-android-app) instead: it scans the same code and keeps all your PiSpark computers in one place. A paired device manages PiSpark like the computer itself: it can pair the next device, and rename or remove devices on the same page. [Security](../SECURITY.md) has the details. `pispark remote` and `pispark pair` do the same from a terminal.
 
 Links to PiSpark itself that agents or extensions pass on (`http://127.0.0.1:3000/…`) open at the address you are using.
 
