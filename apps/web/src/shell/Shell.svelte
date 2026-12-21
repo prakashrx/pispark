@@ -61,8 +61,13 @@
   const Agents = later(() => import("../features/agent/AgentsScreen.svelte"));
   const Settings = later(() => import("../features/settings/SettingsScreen.svelte"));
   onMount(() => {
-    const idle = window.requestIdleCallback ?? ((then: () => void) => setTimeout(then, 2000));
-    idle(() => [Archived, Agents, Settings].forEach((screen) => void screen.start()));
+    const preload = () => [Archived, Agents, Settings].forEach((screen) => void screen.start());
+    if (!window.requestIdleCallback) {
+      const timer = setTimeout(preload, 2000);
+      return () => clearTimeout(timer);
+    }
+    const idle = requestIdleCallback(preload);
+    return () => cancelIdleCallback(idle);
   });
 
   const sessions = useSessions();
