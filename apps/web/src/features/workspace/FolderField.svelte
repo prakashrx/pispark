@@ -93,9 +93,17 @@
         .catch(() => (listings[path] = "failed"));
     }
   });
+  /** Enter pressed while the typed path was still being looked up: used once the answer says it is a folder. */
+  let entered = $state(false);
   $effect(() => {
     void typed;
     active = 0;
+    entered = false;
+  });
+  $effect(() => {
+    if (!entered || typeof wholeListing !== "object") return;
+    entered = false;
+    if (found) use(full || hostPath(typed, separator));
   });
   // Arrows move the highlight and the list follows it, so the chosen row is always in view.
   $effect(() => {
@@ -148,6 +156,7 @@
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (found) use(full || hostPath(typed, separator));
+      else if (browsing && whole && (wholeListing === undefined || wholeListing === "loading")) entered = true;
       else if (rows[active]) (rows[active]!.into ? into : use)(rows[active]!.path);
     }
   }
