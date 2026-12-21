@@ -117,6 +117,15 @@ function json(value: unknown, what: string): Json | undefined {
   return JSON.parse(text) as Json;
 }
 
+/** Props, which every component gets beside PiSpark's own `session`, `data` and `host`: none may take their names. */
+function propsOf(value: unknown): Json | undefined {
+  const props = json(value, "props");
+  const taken = props && typeof props === "object" && !Array.isArray(props) ? GIVEN.find((name) => name in props) : undefined;
+  if (taken) throw new Error(`props can't have ${taken}: PiSpark gives every component its own ${taken}. Use another name`);
+  return props;
+}
+const GIVEN = ["session", "data", "host"];
+
 function calls(value: unknown): Record<string, Call> {
   if (value === undefined) return {};
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("calls must be an object of functions");
@@ -290,7 +299,7 @@ export class ExtensionViews {
       point,
       key,
       file,
-      props: json(props, "props"),
+      props: propsOf(props),
       calls: calls(given),
       files: folder,
       ...(writable ? { writable } : {}),

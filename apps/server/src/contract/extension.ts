@@ -43,7 +43,7 @@ export interface Placement {
   component: URL | string;
   /** Tells several contributions to one point apart; a view needs one. */
   key?: string;
-  /** What the component is given besides `session` and `host`: JSON of at most 64 KiB. */
+  /** What the component is given besides `session`, `data` and `host` (names it can't use): JSON of at most 64 KiB. */
   props?: Record<string, unknown>;
   /** What the component may call (`host.call`). */
   calls?: Record<string, Call>;

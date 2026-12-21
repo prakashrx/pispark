@@ -75,7 +75,8 @@
 {#each contributions as contribution (contribution.key)}
   <div class="extension-view" data-point={point}>
     {#await loadView(contribution.url) then View}
-      <svelte:boundary>
+      <!-- Its error goes to the console, where whoever builds the view (a person, an agent's browser) looks. -->
+      <svelte:boundary onerror={(error) => console.error(`${contribution.key || point} stopped working:`, error)}>
         <View {...propsOf(contribution.props)} {data} {session} host={hostFor(contribution.key)} />
         {#snippet failed()}<span class="extension-view-failed" role="status">This extension view stopped working.</span>{/snippet}
       </svelte:boundary>
