@@ -81,6 +81,7 @@ export default extension((pi, pispark) => {
       placeOutside: () => show(pi, { point: "session.input.below", component: file("../Outside.svelte") }),
       placeBroken: () => show(pi, { point: "session.input.below", key: "broken", component: file("./Broken.svelte") }),
       placeNowhere: () => show(pi, { point: "side.panel", component: file("./Chip.svelte") }),
+      placeTakenProp: () => show(pi, { point: "session.input.below", component: file("./Chip.svelte"), props: { data: [] } }),
       // A renderer for one language of fenced Markdown blocks; a family point needs a language.
       placeFence: () => show(pi, { point: "markdown.fence:chart", component: file("./Chip.svelte") }),
       placeFenceWithoutLanguage: () => show(pi, { point: "markdown.fence:", component: file("./Chip.svelte") }),

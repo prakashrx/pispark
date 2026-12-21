@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
  * - `edit` and `write` inside that folder run as usual;
  * - in the session's own files folder (`sessions/<id>/files`), they run as usual too;
  * - so do they in a new agent's folder it makes in this session: nothing else is built on it yet;
- * - and in its own folder in the data folder, where its memory is;
+ * - and in the data of the app that agent or its working folder is (`apps/<id>`), when it is one;
+ * - and in the session's own agent's folder in the data folder, where its memory is;
  * - anywhere else (a shared resource, another agent, any other file), the person is asked first;
  * - files the app ships (`plugins/`) are refused: an update replaces them.
  * It also tells the model where the agent and the documentation are. It knows nothing about any
@@ -21,8 +22,6 @@ import { fileURLToPath } from "node:url";
 // <app>/plugins/agents/agent-builder/extensions/agent-builder/index.ts
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const PLUGINS = join(APP, "plugins");
-// Its own ID, its folder's name: <app>/plugins/agents/<id>.
-const SELF = basename(resolve(dirname(fileURLToPath(import.meta.url)), "../.."));
 const WRITES = new Set(["edit", "write"]);
 
 /** The real path, following links, for a file that may not exist yet. */
@@ -62,6 +61,13 @@ function agentFolder(path: string, cwd: string, data: string): string | undefine
   return agent ? join(agents, agent) : undefined;
 }
 
+/** The agent an app's data is of (`<data>/apps/<id>` is the app of `<data>/agents/<id>`), if the path is in some. */
+function appOf(path: string, cwd: string, data: string): string | undefined {
+  const home = real(dataFolder(cwd, data));
+  const [app] = inside(path, join(home, "apps")) ? relative(join(home, "apps"), path).split(sep) : [];
+  return app ? join(home, "agents", app) : undefined;
+}
+
 /** Where a file outside the agent sits, in the person's words. */
 function whereIs(path: string, cwd: string, data: string): string {
   const home = real(dataFolder(cwd, data));
@@ -77,6 +83,8 @@ function whereIs(path: string, cwd: string, data: string): string {
     const [agent] = relative(agents, path).split(sep);
     return `the agent "${agent}". It and every agent built on it change too.`;
   }
+  const app = appOf(path, cwd, data);
+  if (app) return `the data of the app "${basename(app)}".`;
   return "a folder outside this agent.";
 }
 
@@ -90,10 +98,10 @@ function ownFiles(manager: { getSessionDir(): string }): string {
   }
 }
 
-export default extension((pi, pispark) => agentBuilder(pi, pispark.place.home));
+export default extension((pi, pispark) => agentBuilder(pi, pispark.place.home, () => pispark.self.info().agent));
 
-/** Agent Builder, given PiSpark's data folder. */
-export function agentBuilder(pi: ExtensionAPI, home: string): void {
+/** Agent Builder, given PiSpark's data folder and the session's own agent: Agent Builder, or one built on it. */
+export function agentBuilder(pi: ExtensionAPI, home: string, own: () => string | undefined): void {
   /** Files the person has already allowed in this session. */
   const allowed = new Set<string>();
   /** Agent folders this session made: they are its own to fill. */
@@ -115,13 +123,15 @@ export function agentBuilder(pi: ExtensionAPI, home: string): void {
       };
     if (allowed.has(path)) return;
     const agent = agentFolder(path, cwd, home);
-    if (agent && (basename(agent) === SELF || made.has(agent) || !existsSync(agent))) {
+    if (agent && (basename(agent) === own() || made.has(agent) || !existsSync(agent))) {
       made.add(agent);
       return;
     }
+    const app = appOf(path, cwd, home);
+    if (app && (made.has(app) || app === cwd)) return;
     const ok = await ctx.ui.confirm(
       "Change a file outside this agent?",
-      `Agent Builder wants to ${event.toolName === "edit" ? "edit" : "write"} ${path}, in ${whereIs(path, cwd, home)}`,
+      `${event.toolName === "edit" ? "Edit" : "Write"} ${path}, in ${whereIs(path, cwd, home)}`,
     );
     if (ok) {
       allowed.add(path);

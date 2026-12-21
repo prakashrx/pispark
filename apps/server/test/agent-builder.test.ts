@@ -91,7 +91,7 @@ test("Agent Builder asks before writing outside the agent and never changes app 
   await put("agents/shop/agent.json", "{}");
   const shared = await put("resources/skills/review/SKILL.md", "x");
   const handlers = new Map<string, Handler>();
-  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root);
+  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root, () => "agent-builder");
   const asked: string[] = [];
   let answer = false;
   const ctx = {
@@ -115,14 +115,14 @@ test("Agent Builder asks before writing outside the agent and never changes app 
   assert.equal(await call(shared, "edit"), undefined);
   assert.equal(await call(shared), undefined);
   assert.equal(asked.length, 2, "an allowed file isn't asked about again");
-  assert.match(asked[1]!, /^Agent Builder wants to edit /);
+  assert.match(asked[1]!, /^Edit /);
 
   await put("agents/writer/agent.json", "{}");
   await call(join(root, "agents", "writer", "agent.json"));
   assert.match(asked[2]!, /the agent "writer"/);
   const note = join(root, "vault", "Progress.md");
   await call(note, "edit");
-  assert.equal(asked[3], `Agent Builder wants to edit ${note}, in a folder outside this agent.`);
+  assert.equal(asked[3], `Edit ${note}, in a folder outside this agent.`);
 
   const shipped = await call(join(AGENT_BUILDER, "agent.json"));
   assert.equal(shipped?.block, true);
@@ -149,7 +149,7 @@ test("Agent Builder started in any folder knows where agents are and names them 
   const vault = join(root, "vault");
   await mkdir(vault);
   const handlers = new Map<string, Handler>();
-  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root);
+  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root, () => "agent-builder");
   const asked: string[] = [];
   const ctx = { cwd: vault, ui: { confirm: async (_title: string, message: string) => (asked.push(message), true) } };
   const prompt = (await handlers.get("before_agent_start")!({ systemPrompt: "" }, ctx)) as { systemPrompt: string };
@@ -163,7 +163,7 @@ test("Agent Builder makes a new agent's folder and keeps its memory without aski
   const { root, put } = await fixture(t);
   await put("agents/shop/agent.json", "{}");
   const handlers = new Map<string, Handler>();
-  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root);
+  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root, () => "agent-builder");
   const asked: string[] = [];
   // Started in a project, as people do: nothing below is in its working folder.
   const ctx = { cwd: join(root, "shop"), ui: { confirm: async (_title: string, message: string) => (asked.push(message), true) } };
@@ -178,4 +178,31 @@ test("Agent Builder makes a new agent's folder and keeps its memory without aski
   assert.deepEqual(asked, []);
   await write("shop/instructions/tone.md");
   assert.equal(asked.length, 1);
+});
+
+test("An agent built on Agent Builder keeps its own memory and fills the data of the app it makes, and asks for the rest", async (t) => {
+  const { root, put } = await fixture(t);
+  await put("agents/plants/agent.json", "{}");
+  const handlers = new Map<string, Handler>();
+  agentBuilder({ on: (name: string, handler: Handler) => handlers.set(name, handler) } as never, root, () => "app-builder");
+  const asked: string[] = [];
+  const ctx = { cwd: join(root, "work"), ui: { confirm: async (_title: string, message: string) => (asked.push(message), false) } };
+  const write = (path: string) => handlers.get("tool_call")!({ toolName: "write", input: { path: join(root, path) } }, ctx);
+  // Its own memory, as App Builder: not Agent Builder's.
+  assert.equal(await write("agents/app-builder/memory/notes.md"), undefined);
+  // The app it makes, and that app's data.
+  assert.equal(await write("agents/spending/agent.json"), undefined);
+  assert.equal(await write("apps/spending/budget.json"), undefined);
+  assert.deepEqual(asked, []);
+  // Another app's data, and the agent it is built on, are asked about.
+  await write("apps/plants/plants.json");
+  assert.equal(asked[0], `Write ${join(root, "apps", "plants", "plants.json")}, in the data of the app "plants".`);
+  await put("agents/agent-builder/memory/notes.md", "");
+  await write("agents/agent-builder/memory/notes.md");
+  assert.equal(asked.length, 2);
+
+  // Changing an app: its folder is the working folder, and its data is its own.
+  const change = { ...ctx, cwd: join(root, "agents", "plants") };
+  assert.equal(await handlers.get("tool_call")!({ toolName: "write", input: { path: join(root, "apps", "plants", "plants.json") } }, change), undefined);
+  assert.equal(asked.length, 2);
 });
