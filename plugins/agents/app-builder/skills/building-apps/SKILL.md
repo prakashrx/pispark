@@ -224,6 +224,7 @@ An app that keeps a connection open (a chat bot's long poll, a watcher, a socket
 - **Ask to stay awake** when the connection must outlive the person looking: `pispark.self.keepAwake("app", reason, told)`, where `"app"` is the extension's folder name. The person is asked once: in this conversation, with its routines, when your turn ends (and at the app's foot if it asks while they use it); until they allow it, the app unloads a while after nobody looks at it. It returns how it stands now (`asked`, or `held` when already allowed), and `told(state)` hears their answer (`held` or `denied`): show what it last said, never ask again in a loop.
 - **One connection.** Start it once, and claim the slot before the first `await`, so a second start finds it taken.
 - **Retry, never give up for good.** A failed connection waits and tries again, and says on the page what is wrong in words.
+- **Wait longer after each failure.** Work on a timer that fails (a session it starts, a request) waits before trying again: a minute, doubling to an hour, reset by a success. Never try again on every tick: a model out of quota for a night would otherwise start a session every few seconds until morning.
 - **Stop it with the copy:** pass `pispark.signal` to the poll, and stop at `session_shutdown` with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
 - **When something is wrong, look first:** `app_status` says whether the app loads, what keeps it awake, and the newest lines of its log.
 
