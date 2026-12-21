@@ -1,19 +1,14 @@
 # PiSpark
 
-**Quiet by default. Powerful when you reach for it.**
+**One place for the work you do with AI.**
 
-PiSpark is an open-source workspace for [Pi](https://github.com/earendil-works/pi-mono) agents, in the browser. It runs on your computer or your own server. You start a session with an agent in a folder; it works there and carries on when the browser is closed.
+The models you already pay for, on your own computer, from any screen. Shaped to the way you work.
 
-- **Composable agents:** an agent is a reusable setup of instructions, skills, `/commands`, extensions and model, built on other agents. Give it a folder and it's a project agent; give it its own screen and it's an app.
-- **Any model Pi supports:** an API key or your Claude or ChatGPT subscription, chosen per session or agent.
-- **[Pi extensions](docs/extensions.md)** run as they are, and can add their own interface to a session, up to a whole app.
-- **Yours:** sessions, settings and sign-ins stay in one folder on your machine.
+**[pispark.dev](https://pispark.dev)** · [The guide](https://pispark.dev/docs/) · [Releases](https://github.com/prakashrx/pispark/releases/latest)
 
-Several sessions run at once; sessions can be scheduled, run background processes and hand work to other sessions. Use it from your phone and other devices you pair, with notifications when a session needs you.
+![PiSpark on a desktop and on a phone: sessions beside an app, and your apps on the phone](docs/images/pispark.webp)
 
-Pi runs the agent. PiSpark hosts the experience. Extensions make it their own. ([VISION.md](VISION.md))
-
-## Get it running
+## Install
 
 Windows (PowerShell):
 
@@ -27,9 +22,31 @@ Linux:
 curl -fsSL https://pispark.dev/install | sh
 ```
 
-PiSpark opens in your browser. Sign in under **Settings › Providers & models**, pick a folder, and ask.
+On a PC it opens in your browser: sign in under **Settings › Providers & models**, pick a folder, and ask. On a server it keeps running around the clock and shows a QR code to pair your phone ([on a server](docs/install.md#on-a-server-vps)). Then use it from any browser, or from the [Android app](https://github.com/prakashrx/pispark-mobile/releases/latest).
 
-On a server, the same Linux line asks how you want to open PiSpark (Tailscale, your own domain, or only through SSH for now) and shows a QR code to scan with your phone: see [on a server](docs/install.md#on-a-server-vps).
+Runs on Linux (x64, arm64) and Windows 10 or 11 (x64). Bring a subscription you already have (Claude, ChatGPT and others) or an API key.
+
+## What it's for
+
+- **Chat:** every model you pay for, in one place. Sign in with your subscriptions or use a key, and switch models whenever you like.
+- **Code:** it works in your project and you see every change. Point it at a folder and it reads, edits, runs and tests.
+- **Automate:** it keeps working when you leave. Run several at once, put them on a schedule, let one hand work to another. It tells you when it needs you.
+- **Apps:** ask for an app and use it every day. App Builder makes it, checks it and adds it to your apps.
+- **Phone:** pick up where you left off. The same sessions and apps on your phone, in the Android app or any browser.
+- **Make it yours:** give agents their own instructions, skills and models. Add extensions that bring their own panels and views, or write your own.
+
+![A session editing a project, with the diff open and the tests run](docs/images/code.webp)
+
+![An app made by App Builder: spending by category against a monthly budget](docs/images/spending.webp)
+
+![Sessions at work, beside the list: one waiting for you, one on a schedule](docs/images/sessions.webp)
+
+## Yours
+
+- **Your machine:** it runs on your computer or your own server. Sessions, settings and sign-ins stay in one folder.
+- **Your models:** your keys or subscriptions. No PiSpark account.
+- **Open source:** [MIT licensed](LICENSE). Read it, change it, run it.
+- **Built on [Pi](https://github.com/earendil-works/pi-mono):** Pi runs the agent, and Pi's extensions work here as they are. PiSpark hosts the experience ([VISION.md](VISION.md)).
 
 ## Docs
 
@@ -37,4 +54,4 @@ On a server, the same Linux line asks how you want to open PiSpark (Tailscale, y
 - [Installing, running and updating](docs/install.md): options, a second install, servers, uninstalling
 - [Agents](docs/agents.md) · [Extensions](docs/extensions.md)
 - [Development](docs/development.md): building from source, checks and tests · [Architecture](docs/architecture.md) · [Releasing](docs/releasing.md)
-- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
