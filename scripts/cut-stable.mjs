@@ -128,8 +128,11 @@ const tagged = git("ls-remote", "origin", `refs/tags/${tag}^{}`).split(/\s/)[0];
 if (published.isPrerelease || published.assets.length !== 4 || tagged !== commit) fail(`${tag} is not as cut: ${published.url}`);
 console.log(`Published ${published.url}`);
 
-// The version pull request: merged once its checks pass.
-await until(`checks on ${pr}`, () => gh("pr", "checks", pr, "--json", "name", "--jq", "length") !== "0");
+// The version pull request: merged once its checks pass. Its required checks start a little after
+// the others, and gh refuses to watch them until one has reported.
+const requiredReported = () =>
+  Number(spawnSync("gh", ["pr", "checks", pr, "--required", "--json", "name", "--jq", "length"], { encoding: "utf8" }).stdout) > 0;
+await until(`the required checks on ${pr}`, requiredReported);
 gh("pr", "checks", pr, "--watch", "--required", "--interval", "20");
 gh("pr", "merge", pr, "--squash", "--delete-branch");
 console.log(`Merged ${pr}: builds of main are ${next}-main.<n>.`);
