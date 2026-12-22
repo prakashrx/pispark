@@ -480,7 +480,7 @@ export class SessionClient {
       await this.select(id);
       // Ask's files go to the new session now, then the first message names them.
       if (placed.length && !(await this.askAttachments.uploadAll(placed, id)))
-        throw new Error("An attachment could not be uploaded. Remove it, or try again.");
+        throw new Error(`An attachment could not be uploaded: ${this.askAttachments.why(placed)}.`);
       const outgoing = placed.length ? this.askAttachments.outgoing(text) : { text, attachments: [] };
       const receipt = await this.transport.submit({
         type: "start",
