@@ -53,8 +53,8 @@ export interface Setup {
     filePath: string;
   }[];
   extensionPaths: string[];
-  /** Pi flag values from the extensions' declared settings; a secret's holds the secret's name, resolved at session start. */
-  flags?: { name: string; value: string | boolean; secret?: true }[];
+  /** Pi flag values from the extensions' declared settings; secrets are not among them (see secretSettings). */
+  flags?: { name: string; value: string | boolean }[];
   /**
    * Its extensions' secret settings: which flag, the secret it points to (if any) and whether the
    * extension needs it. Read when one of the extension's tools runs, so a secret chosen while a
@@ -321,7 +321,7 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
   const flags = of("extensions").flatMap((e) =>
     (e.resolved.settings ?? [])
       .filter((s) => s.value !== undefined && s.type !== "secret")
-      .map((s) => ({ name: s.name, value: flagValue(s.value!), ...(s.type === "secret" ? { secret: true as const } : {}) })),
+      .map((s) => ({ name: s.name, value: flagValue(s.value!) })),
   );
   const mcpServers = Object.fromEntries(of("mcp").map((e) => [e.item.name, e.item.config!]));
   // Built-in tools in Pi's order, then extension tools by name.
