@@ -6,7 +6,7 @@ An optional Pi package that gives an agent a browser of its own: it opens a web 
 
 In PiSpark, open an agent's **Extensions** section and add **browser** from Bundled. The agent records `bundled:browser`. The extension and its companion skill load together at session start or reload.
 
-It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, then a `chromium` on the path. Windows has Edge. A Linux server needs Chrome or Chromium installed once. PiSpark downloads no browser, and without one the tools say so and the session carries on. To choose one yourself, set **Browser** to its path in the agent's Extensions › browser settings (`PISPARK_BROWSER` in the server's environment works too).
+It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, then a `chromium` on the path, then the Chromium Playwright downloads for itself (`npx playwright install chromium`; the version it expects, else the newest one in its cache). Windows has Edge. A Linux server needs Chrome or Chromium installed once. PiSpark downloads no browser, and without one the tools say so and the session carries on. To choose one yourself, set **Browser** to its path in the agent's Extensions › browser settings (`PISPARK_BROWSER` in the server's environment works too).
 
 ## Tools
 
