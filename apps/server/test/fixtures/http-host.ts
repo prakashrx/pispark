@@ -6,11 +6,17 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { SessionRuntime, type RuntimeConfiguration } from "../../src/core/runtime/session-runtime.js";
 import { SessionHttp } from "../../src/http/session-http.js";
+import type { SafeLogger } from "../../src/core/logger.js";
 import { createAppServer } from "../../src/http/server.js";
 import type { Receipt } from "../../src/contract/protocol.js";
 import { testHome } from "./home.js";
 
-export async function httpFixture(t: TestContext, extensions: Record<string, string> = {}, options: Partial<RuntimeConfiguration> = {}) {
+export async function httpFixture(
+  t: TestContext,
+  extensions: Record<string, string> = {},
+  options: Partial<RuntimeConfiguration> = {},
+  logger?: SafeLogger,
+) {
   const h = await testHome("pispark-http-");
   const root = h.root;
   const folders = { a: await h.folder("a"), b: await h.folder("b") };
@@ -18,7 +24,7 @@ export async function httpFixture(t: TestContext, extensions: Record<string, str
   const provider = h.provider;
   const configuration = { ...h.configuration, ...options };
   const runtime = new SessionRuntime(configuration);
-  const http = new SessionHttp(runtime);
+  const http = new SessionHttp(runtime, undefined, undefined, logger);
   const server = createAppServer({ sessions: http });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

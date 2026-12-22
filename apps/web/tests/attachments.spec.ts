@@ -77,3 +77,25 @@ test("attachments sit in the text where they were added, go with the message, an
   await expect(reply.getByRole("img", { name: /huge\.bin.*over 100 MB/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Send message" })).toHaveAttribute("aria-disabled", "true");
 });
+
+test("an attachment that can't be uploaded says why, on its chip and in the new session's error", async ({ page }) => {
+  await page.route("**/api/sessions/*/attachments", (route) =>
+    route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"limit"}' }),
+  );
+  await page.goto("/");
+  const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
+  await expect(page.getByRole("button", { name: "Start session" })).not.toHaveAttribute("aria-disabled", "true");
+  await ask.click();
+  await ask.pressSequentially("See ");
+  await page
+    .locator('form[aria-label="New session"] input[type="file"]')
+    .setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: PNG });
+  await ask.press("Enter");
+
+  // The session was made; its error names the reason, and the draft keeps the chip with it.
+  await expect(page.getByRole("alert")).toContainText("An attachment could not be uploaded: server busy, try again.");
+  await page.goBack();
+  await expect(
+    page.getByRole("textbox", { name: "Ask anything", exact: true }).getByRole("img", { name: "shot.png, 79 B: server busy, try again" }),
+  ).toBeVisible();
+});
