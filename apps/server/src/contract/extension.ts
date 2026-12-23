@@ -259,7 +259,8 @@ export interface PiSpark {
     place(point: Point, placement: Placement): Placed;
   };
   sessions: {
-    start(start: SessionStart): Promise<StartedSession>;
+    /** Resolves with it; `session` is its real id, for the page (`session.open`, `host.openSession`). */
+    start(start: SessionStart): Promise<StartedSession & { readonly session: string }>;
     /** Starts a conversation for the person; resolves with its id. */
     startForPerson(start: PersonStart): Promise<string>;
     /** One this session started (`session-1`), or another session by its link (`/#/s/<id>`): look and send. */

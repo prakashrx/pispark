@@ -62,7 +62,8 @@ export default extension((pi, pispark) => {
         helpers ??= await Promise.all(
           question.angles.map(async (angle) => {
             const helper = await pispark.sessions.start({ brief: brief(question.question, angle), title: angle.title, agent: RESEARCHER });
-            angle.session = helper.id;
+            angle.helper = helper.id;
+            angle.session = helper.session;
             angle.state = "working";
             commit();
             return helper;
@@ -144,10 +145,10 @@ export default extension((pi, pispark) => {
     show();
     // A question under way when the app last closed goes on: its helpers are found again by their ids.
     for (const question of store.data.questions) {
-      if (question.status === "researching" && question.angles.every((angle) => angle.session))
+      if (question.status === "researching" && question.angles.every((angle) => angle.helper))
         void run(
           question,
-          question.angles.map((angle) => pispark.sessions.get(angle.session!)),
+          question.angles.map((angle) => pispark.sessions.get(angle.helper!)),
         );
       else if (question.status === "planning" || question.status === "writing") void run(question);
     }

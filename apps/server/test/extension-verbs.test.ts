@@ -105,7 +105,7 @@ export default extension((pi, pispark) => {
   pispark.self.onArrival((arrival) => {
     if (arrival.word !== "ask") return;
     const subject = arrival.data.subject;
-    pispark.self.setResult({ reviewed: subject, askedBy: arrival.from.title, verdict: Array.isArray(subject) ? "both read" : "fine" });
+    pispark.self.setResult({ reviewed: subject, askedBy: arrival.from.title, verdict: Array.isArray(subject) ? "both read" : "fine", self: pispark.self.info().session });
     return { skip: true };
   });
 });
@@ -130,7 +130,7 @@ export default extension((pi, pispark) => {
       const last = await c.wait();
       await pispark.note("The pipeline is done");
       const refused = await pispark.sessions.start({ brief: "Review nothing", agent: "nobody" }).catch((error) => ({ message: error.message, data: error.data }));
-      writeFileSync(join(ctx.cwd, "pipeline.json"), JSON.stringify({ ids: [a.id, b.id, c.id], found, final: last.answers[c.id], open: last.open, refused }));
+      writeFileSync(join(ctx.cwd, "pipeline.json"), JSON.stringify({ ids: [a.id, b.id, c.id], sessions: [a.session, b.session, c.session], found, final: last.answers[c.id], open: last.open, refused }));
     }, 50);
   });
 });
@@ -146,12 +146,16 @@ test("an extension runs a two-reviewer pipeline in code: the same verbs, data bo
     await eventually(() => existsSync(result), 20_000);
     const done = JSON.parse(readFileSync(result, "utf8"));
     assert.deepEqual(done.ids, ["session-1", "session-2", "session-3"]);
+    // Each start also gave the session's real id: the one the reviewer knows itself by.
+    const [parser, lexer, both] = done.sessions;
+    assert.equal(new Set(done.sessions).size, 3);
+    assert.ok(!done.sessions.includes(parent.id));
     // Data went down with each ask and came back up with each answer.
     assert.deepEqual(done.found, [
-      { reviewed: "parser", askedBy: "a session", verdict: "fine" },
-      { reviewed: "lexer", askedBy: "a session", verdict: "fine" },
+      { reviewed: "parser", askedBy: "a session", verdict: "fine", self: parser },
+      { reviewed: "lexer", askedBy: "a session", verdict: "fine", self: lexer },
     ]);
-    assert.deepEqual(done.final.data, { reviewed: done.found, askedBy: "a session", verdict: "both read" });
+    assert.deepEqual(done.final.data, { reviewed: done.found, askedBy: "a session", verdict: "both read", self: both });
     assert.equal(done.final.how, "finished");
     assert.deepEqual(done.open, []);
     // A start refused over its agent throws, and says which agents there are, as data for code.
