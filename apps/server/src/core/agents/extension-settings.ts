@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ExtensionSetting, ExtensionSettingValue } from "../../contract/agent-protocol.js";
+import { isFolderExtension } from "./resources.js";
 
 /** A Pi flag's name, as `pi.registerFlag` takes it and `package.json` keys it. */
 export const FLAG_NAME = /^[a-z][a-z0-9-]{0,63}$/;
@@ -17,7 +18,7 @@ const short = (value: unknown, max: number) => typeof value === "string" && valu
  */
 export function declaredSettings(location: string): ExtensionSetting[] {
   // A single-file extension has no package.json of its own.
-  if (!/^index\.(ts|js|mjs)$/.test(basename(location))) return [];
+  if (!isFolderExtension(location)) return [];
   let manifest: unknown;
   try {
     manifest = JSON.parse(readFileSync(join(dirname(location), "package.json"), "utf8"));
