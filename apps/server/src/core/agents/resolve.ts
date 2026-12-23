@@ -1,6 +1,6 @@
 import { declaredSettings, fits, flagValue } from "./extension-settings.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, extname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type {
   DiscoveredTool,
   ItemType,
@@ -19,6 +19,7 @@ import type {
 import { BUILTIN_TOOLS, DEFAULT_AGENT, digest, fail, frontmatter, parseSwitch, AgentError } from "./format.js";
 import type { LayerItem, AgentStore } from "./store.js";
 import { iconIn, type Icon } from "./icon.js";
+import { extensionName, isFolderExtension } from "./resources.js";
 
 const MAX_LAYERS = 16;
 
@@ -253,7 +254,7 @@ function treeIdentity(dir: string, main: string): string {
 }
 /** An extension folder (`extensions/<name>/index.ts`) is all of its files; a single-file extension is that file. */
 export const extensionIdentity = (location: string): string =>
-  /^index\.(ts|js|mjs)$/.test(basename(location)) ? treeIdentity(dirname(location), location) : digest(readFileSync(location));
+  isFolderExtension(location) ? treeIdentity(dirname(location), location) : digest(readFileSync(location));
 
 /**
  * What may run unattended, read from the layers alone: the routines it offers (the nearest layer's
@@ -494,12 +495,6 @@ export function choiceExtension(store: AgentStore, name: string, setting: string
   return location && declaredSettings(location).some((s) => s.name === setting && s.supplied) ? location : undefined;
 }
 
-/** An extension's name as an agent lists it: its folder, or its file without the extension. */
-export function extensionName(path: string): string {
-  const file = basename(path);
-  return /^index\.[cm]?[jt]s$/.test(file) ? basename(dirname(path)) : basename(file, extname(file));
-}
-
 /** The icon of an extension Settings › Extensions lists, by its name. */
 export function catalogIcon(store: AgentStore, name: string): Icon | undefined {
   const found = extensionsWithSettings(store).get(name);
@@ -508,7 +503,7 @@ export function catalogIcon(store: AgentStore, name: string): Icon | undefined {
 
 /** A folder extension's own icon, beside its entry file; a single-file extension has none. */
 function extensionIcon(item: LayerItem): Icon | undefined {
-  return item.location && /^index\.(ts|js|mjs)$/.test(basename(item.location)) ? iconIn(dirname(item.location)) : undefined;
+  return item.location && isFolderExtension(item.location) ? iconIn(dirname(item.location)) : undefined;
 }
 
 /** The extensions that declare settings, by name, the first found of each name: what agents use, then the libraries. */

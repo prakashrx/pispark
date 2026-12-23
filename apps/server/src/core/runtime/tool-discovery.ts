@@ -1,7 +1,8 @@
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import type { DiscoveredTool } from "../../contract/agent-protocol.js";
 import { HANDOVER } from "../../contract/extension.js";
-import { extensionName, type Setup } from "../agents/resolve.js";
+import type { Setup } from "../agents/resolve.js";
+import { extensionName } from "../agents/resources.js";
 import { pispark } from "../extensions/pispark.js";
 import type { ModelKinds } from "./model-kinds.js";
 import { loadExplicitExtensions } from "./pi-boundary.js";

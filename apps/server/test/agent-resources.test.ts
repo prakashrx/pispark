@@ -3,7 +3,8 @@ import { test, type TestContext } from "node:test";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { AgentStore } from "../src/core/agents/store.js";
+import { AgentStore, withoutPackages } from "../src/core/agents/store.js";
+import { extensionName, isFolderExtension } from "../src/core/agents/resources.js";
 import { resolveSetup } from "../src/core/agents/resolve.js";
 
 async function fixture(t: TestContext) {
@@ -81,4 +82,22 @@ test("the inventory spans three sources; only explicit declarations and their co
   store.select(research, "extensions", "shared:research", false, store.read(research).revision);
   assert.deepEqual(resolveSetup(store, research).extensionPaths, []);
   assert.ok(await readFile(shared, "utf8"));
+});
+
+test("an extension's name and kind come from one list of entry files; the copy filter skips packages on every system", () => {
+  for (const [path, name, folder] of [
+    ["/a/extensions/notes.ts", "notes", false],
+    ["/a/extensions/notes.mjs", "notes", false],
+    ["/a/extensions/notes/index.ts", "notes", true],
+    ["/a/extensions/notes/index.mjs", "notes", true],
+    ["/a/extensions/notes/index.js", "notes", true],
+    ["/a/extensions/notes/index.mts", "index", false],
+  ] as const) {
+    assert.equal(extensionName(path), name, path);
+    assert.equal(isFolderExtension(path), folder, path);
+  }
+  for (const path of ["/a/ext/node_modules", "/a/ext/node_modules/x/index.js", "C:\\a\\ext\\node_modules", "C:\\a\\ext\\node_modules\\x"])
+    assert.equal(withoutPackages(path), false, path);
+  for (const path of ["/a/ext/index.ts", "C:\\a\\ext\\index.ts", "C:\\a\\ext\\node_modules_notes.ts"])
+    assert.equal(withoutPackages(path), true, path);
 });
