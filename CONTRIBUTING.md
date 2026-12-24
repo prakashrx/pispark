@@ -1,6 +1,16 @@
 # Contributing
 
-Small, readable changes with clear boundaries are welcome.
+## How this project runs
+
+- PiSpark is made by one person, part time.
+- Bugs, ideas and pull requests are welcome, through [issues](https://github.com/prakashrx/pispark/issues/new/choose) and PRs, for the phone app too. I read them all, but replies and reviews come when I have time; there is no timeline.
+- Small fixes and docs: open a PR. Bigger changes: open an issue first, so we agree before you build.
+- A PR is merged when its checks pass and it fits [VISION.md](VISION.md). I may rework it, or say no and explain why.
+- Made with AI is fine, if you have read it, tested it and can answer for it.
+
+## Making a change
+
+Small, readable changes with clear boundaries.
 
 **Read [VISION.md](VISION.md) first.** It is the product direction, not a list of what is built. [AGENTS.md](AGENTS.md) has the working rules. Pi runs the agent; PiSpark hosts the experience; extensions make it their own.
 

@@ -55,8 +55,9 @@ test("model search opens and focuses a field only when asked", async ({ page }) 
   await expect(list).toBeFocused();
   await expect(choices).toHaveCount(7);
   const bounds = await searchButton.boundingBox();
-  expect(bounds!.width).toBeGreaterThanOrEqual(44);
-  expect(bounds!.height).toBeGreaterThanOrEqual(44);
+  // A 44px target can lay out a hair under 44 (43.9999 on Windows): compare whole pixels.
+  expect(Math.round(bounds!.width)).toBeGreaterThanOrEqual(44);
+  expect(Math.round(bounds!.height)).toBeGreaterThanOrEqual(44);
 
   await searchButton.tap();
   await expect(search).toBeFocused();

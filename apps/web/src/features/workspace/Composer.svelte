@@ -18,6 +18,7 @@
   import { useSession, useSessions } from "./session-client.svelte";
   import { OWN_COMMANDS, ownCommand } from "./own-commands";
   import { attention } from "../../shell/attention.svelte";
+  import { APP_BUILDER } from "../apps/app-builder";
   const sessions = useSessions();
   // The reply box belongs to a session; a new session's box has none yet.
   const session: Session | undefined = useSession();
@@ -61,8 +62,8 @@
           },
         ]
       : []),
-    // An app is opened, not talked to.
-    ...sessions.agents.items.filter((p) => p.valid && !p.home).map((p) => ({ value: p.id, label: p.name })),
+    // An app is opened, not talked to; App Builder builds one from Apps, in the app's own folder.
+    ...sessions.agents.items.filter((p) => p.valid && !p.home && p.id !== APP_BUILDER).map((p) => ({ value: p.id, label: p.name })),
   ]);
   // The model a new session runs: picked here, or the agent's own, or the default. One that can't be
   // used is said before Send, never swapped for another.

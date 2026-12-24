@@ -110,6 +110,21 @@ export default extension((pi, pispark) => {
   expect(errors).toEqual([]);
 });
 
+test("App Builder isn't offered under New session; its own page leads to Apps, where apps are built", async ({ page }) => {
+  await page.goto("/#/new");
+  await page.getByRole("button", { name: /^Agent: / }).click();
+  await expect(page.getByRole("option", { name: "Default", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "App Builder", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.goto("/#/agents/app-builder");
+  const start = page.getByRole("link", { name: "New app" });
+  await expect(start).toBeVisible();
+  await expect(start.locator("xpath=..").getByRole("link", { name: "New session" })).toHaveCount(0);
+  await start.click();
+  await expect(apps(page).getByRole("button", { name: "New app" })).toBeVisible();
+});
+
 test("an app is changed in place: what changed shows at once, and a turn's change is undone in one click", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

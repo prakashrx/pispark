@@ -7,13 +7,13 @@ PiSpark installs per user with one line, runs in the background, and updates its
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.ps1 | iex
+irm https://pispark.dev/install.ps1 | iex
 ```
 
 Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.sh | sh
+curl -fsSL https://pispark.dev/install | sh
 ```
 
 Options:
@@ -46,7 +46,7 @@ The installer:
 The same install line works on a server, as your own user (not root):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/prakashrx/pispark/main/install/install.sh | sh
+curl -fsSL https://pispark.dev/install | sh
 ```
 
 PiSpark keeps running after you log out (no password needed). It has no login of its own and listens only on the server itself; you open it from your own devices, which pair with a code. With no desktop to open, the installer asks how:
@@ -58,7 +58,7 @@ How will you open PiSpark from your phone or laptop?
   3  Only from this computer for now, through SSH
 ```
 
-It then shows a 6-digit code and a QR code. Scan it with your phone (or open the address and type the code), give the device a name and press **Pair**. In the phone's browser menu, choose **Add to Home screen** to use PiSpark like an app. Every paired device can manage PiSpark: pair the next one, rename or remove devices, under Settings → Remote access.
+It then shows a 6-digit code and a QR code. Scan it with your phone (or open the address and type the code), give the device a name and press **Pair**. In the phone's browser menu, choose **Add to Home screen** to use PiSpark like an app. Every paired device can manage PiSpark: pair the next one, rename or remove devices, under Settings › Remote access.
 
 If Tailscale is already set up and lets you serve, the installer skips the question and goes straight to the code.
 
@@ -91,7 +91,7 @@ The address must be HTTPS. The proxy must pass the address on (`Host`) and mark 
 ssh -N -L 3300:127.0.0.1:3000 you@your-server
 ```
 
-Through the tunnel you are the server itself, with Settings → Remote access too. Set up Tailscale or a domain later with `pispark remote`, which asks the same question.
+Through the tunnel you are the server itself, with Settings › Remote access too. Set up Tailscale or a domain later with `pispark remote`, which asks the same question.
 
 **From the server's terminal:**
 
@@ -108,9 +108,9 @@ pispark remote remove 2              # a lost phone
 
 ## On your phone or another computer
 
-On a computer with a desktop, use Settings → Remote access. With Tailscale: install [Tailscale](https://tailscale.com/download) on that computer and on your phone, sign both in to the same account, and switch Tailscale on there: PiSpark asks Tailscale to serve it at `https://<computer>.<tailnet>.ts.net` (with the install's port, such as `:3100`, when it isn't on port 3000). Or add your own address, behind nginx or Caddy, as on a server.
+On a computer with a desktop, use Settings › Remote access. With Tailscale: install [Tailscale](https://tailscale.com/download) on that computer and on your phone, sign both in to the same account, and switch Tailscale on there: PiSpark asks Tailscale to serve it at `https://<computer>.<tailnet>.ts.net` (with the install's port, such as `:3100`, when it isn't on port 3000). Or add your own address, behind nginx or Caddy, as on a server.
 
-Press **Pair a device** and scan the QR code with the phone (or open the address on it and type the 6-digit code), name the device and press Pair. In the phone's browser menu, choose Add to Home screen to use PiSpark like an app. A paired device manages PiSpark like the computer itself: it can pair the next device, and rename or remove devices on the same page. [Security](../SECURITY.md) has the details. `pispark remote` and `pispark pair` do the same from a terminal.
+Press **Pair a device** and scan the QR code with the phone (or open the address on it and type the 6-digit code), name the device and press Pair. In the phone's browser menu, choose Add to Home screen to use PiSpark like an app. On Android you can use the [PiSpark app](guide/devices.md#the-android-app) instead: it scans the same code and keeps all your PiSpark computers in one place. A paired device manages PiSpark like the computer itself: it can pair the next device, and rename or remove devices on the same page. [Security](../SECURITY.md) has the details. `pispark remote` and `pispark pair` do the same from a terminal.
 
 Links to PiSpark itself that agents or extensions pass on (`http://127.0.0.1:3000/…`) open at the address you are using.
 
@@ -118,7 +118,7 @@ Links to PiSpark itself that agents or extensions pass on (`http://127.0.0.1:300
 
 When an agent starts something for you to try, such as a website it is building at `localhost:5173`, it can open that port to your own devices, so it opens in your own browser on your phone or another computer. It asks you first, every time (_Open port 5173 to your devices?_), and opening it is up to you. With Tailscale, the port opens at `https://<server>.<tailnet>.ts.net:5173`, for your devices only. A link to `localhost:5173` in a reply does the same when you follow it from another device: PiSpark asks, then opens it.
 
-Open ports are listed in Settings → Remote access, each with **Close**. One also closes by itself when nothing listens on it any more (its server stopped), when the session that opened it is archived, or after two hours unused; all of them close when PiSpark stops. Something started later on the same port is asked about again. The same page switches this off. Without Tailscale (your own domain only, or SSH), the agent tells you the SSH line for the port instead. Another PiSpark, such as a test copy, isn't opened this way: turn on its own remote access.
+Open ports are listed in Settings › Remote access, each with **Close**. One also closes by itself when nothing listens on it any more (its server stopped), when the session that opened it is archived, or after two hours unused; all of them close when PiSpark stops. Something started later on the same port is asked about again. The same page switches this off. Without Tailscale (your own domain only, or SSH), the agent tells you the SSH line for the port instead. Another PiSpark, such as a test copy, isn't opened this way: turn on its own remote access.
 
 ## Server environment
 
@@ -151,27 +151,27 @@ The newest two versions are kept, so a failed update can switch straight back.
 - **Control channel:** the command line talks to the running launcher over a named pipe (Windows) or a socket in the program folder (Linux).
 
 ```text
-pispark start | open | status | stop | restart | update | logs | uninstall [--purge]
+pispark start | open | status | stop | restart | update | logs | uninstall [--purge [--yes]]
 pispark remote [on | off] | pair
 pispark install <version>
 ```
 
 ## A specific version
 
-`pispark install <version>` installs that version, older or newer, from either channel, then keeps PiSpark there: no update checks until you press **Resume updates** in Settings → About. A version that doesn't start rolls back like any update and is not kept. Asking for a version by name clears its earlier failure.
+`pispark install <version>` installs that version, older or newer, from either channel, then keeps PiSpark there: no update checks until you press **Resume updates** in Settings › About. A version that doesn't start rolls back like any update and is not kept. Asking for a version by name clears its earlier failure.
 
 Going back works within the same data layout. A version older than your data folder's layout refuses to start rather than misread your data, so it rolls back.
 
-`uninstall` keeps your data; `--purge` removes it too.
+`uninstall` keeps your data; `--purge` removes it too, once you say yes (`--yes` says it ahead, for a script).
 
 ## Updates
 
-The launcher checks your channel once a day, and whenever you press **Check now** in Settings → About.
+The launcher checks your channel once a day, and whenever you press **Check now** in Settings › About.
 
-1. **Available:** a check only reads the release list. When there is a newer release, Settings → About, the sessions sidebar and the tray show **Update available**, and checks go on, so a newer build that comes out meanwhile replaces it.
+1. **Available:** a check only reads the release list. When there is a newer release, Settings › About says it is available, Now in the sidebar shows "PiSpark <version> is ready" and the tray offers "Update to <version>", and checks go on, so a newer build that comes out meanwhile replaces it.
 2. **Update:** when you press **Update** (or automatic install finds nothing running), the launcher reads the list again and downloads the newest release there is then, checks it against `SHA256SUMS` and unpacks it. Nothing running is touched until it restarts. A failed download changes nothing.
 3. **Something running:** if a reply or a background process is running, About says what, and offers **Update when idle** or **Update now**. Background processes end with the server; their agents are told.
-4. **Restart:** the launcher stops the server gracefully and starts the new version's server. If it answers within 60 seconds, `current` points at it. If not, the previous version starts again, and the new one is marked failed with the reason (unless the port was in use by another program, which isn't the version's fault: it is offered again) (`update/failed` and `update/failed.json`). Updates skip it, and Settings → About says which version didn’t start and why, until you press **Try again**: that clears the failure and installs the newest release, with updates on.
+4. **Restart:** the launcher stops the server gracefully and starts the new version's server. If it answers within 60 seconds, `current` points at it. If not, the previous version starts again, and the new one is marked failed with the reason (unless the port was in use by another program, which isn't the version's fault: it is offered again) (`update/failed` and `update/failed.json`). Updates skip it, and Settings › About says which version didn’t start and why, until you press **Try again**: that clears the failure and installs the newest release, with updates on.
 5. **Your windows:** open windows show "Updating PiSpark…" and reconnect by themselves.
 
 When a release changes the launcher itself (`LAUNCHER_VERSION` in `apps/launcher/src/install.ts`), the launchers are switched in the same restart:

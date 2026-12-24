@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { readStoredCredential } from "@earendil-works/pi-coding-agent";
 import { ProviderAuth, safeAuthUrl } from "../src/core/runtime/provider-auth.js";
-import { recommended } from "../src/core/sign-in/sign-in.js";
+import { methodName, recommended } from "../src/core/sign-in/sign-in.js";
 import { quietAnswer } from "../src/core/sign-in/services.js";
 import { hasDesktop } from "../src/core/sign-in/where.js";
 import { ProviderSettings } from "../src/core/runtime/provider-settings.js";
@@ -138,7 +138,7 @@ test("ProviderAuth: finite no-client lease, whole deadline, capacity and termina
   await assert.rejects(auth.start(id, "api_key"), /auth-limit/);
 });
 
-test("sign-in: a new sign-in to the same provider ends the running one; questions read as sentences; the method that suits where the browser is is recommended", async (t) => {
+test("sign-in: a new sign-in to the same provider ends the running one; questions read as sentences; the method that suits where the browser is is recommended; method names lose the notes Pi adds for a terminal", async (t) => {
   const f = await fixture(t);
   const first = await f.auth.start(id, "api_key");
   await current(f.auth, first, "secret");
@@ -150,6 +150,9 @@ test("sign-in: a new sign-in to the same provider ends the running one; question
   assert.equal(recommended([{ id: "browser" }, { id: "copy_code" }], "here"), "browser");
   assert.equal(recommended([{ id: "browser" }, { id: "copy_code" }], "elsewhere"), "copy_code");
   assert.equal(recommended([{ id: "a" }, { id: "b" }], "elsewhere"), undefined);
+  assert.equal(methodName("Copy code login (headless)"), "Copy code login");
+  assert.equal(methodName("Sign in with device code (when signing in from another device)"), "Sign in with device code");
+  assert.equal(methodName("(default)"), "(default)");
   assert.deepEqual(quietAnswer("github-copilot", "GitHub Enterprise URL/domain (blank for github.com)"), {
     link: "Using GitHub Enterprise?",
     answer: "",

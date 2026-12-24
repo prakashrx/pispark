@@ -117,6 +117,15 @@ function json(value: unknown, what: string): Json | undefined {
   return JSON.parse(text) as Json;
 }
 
+/** Props, which every component gets beside PiSpark's own `session`, `data` and `host`: none may take their names. */
+function propsOf(value: unknown): Json | undefined {
+  const props = json(value, "props");
+  const taken = props && typeof props === "object" && !Array.isArray(props) ? GIVEN.find((name) => name in props) : undefined;
+  if (taken) throw new Error(`props can't have ${taken}: PiSpark gives every component its own ${taken}. Use another name`);
+  return props;
+}
+const GIVEN = ["session", "data", "host"];
+
 function calls(value: unknown): Record<string, Call> {
   if (value === undefined) return {};
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("calls must be an object of functions");
@@ -141,6 +150,8 @@ export class ExtensionViews {
   private readonly points: ReadonlySet<string>;
   private closed = false;
   private initial?: { root: string; compiling: Set<Promise<string>> };
+  /** The last few things that could not be placed or compiled, each one line: kept for the app check. */
+  private problems: string[] = [];
 
   constructor(
     extensionFolders: string[],
@@ -220,8 +231,17 @@ export class ExtensionViews {
     try {
       this.placeOrThrow(data);
     } catch (error) {
-      this.host.failed(`A view was not placed: ${(error as Error).message}`);
+      this.fail(`A view was not placed: ${(error as Error).message}`);
     }
+  }
+  /** Says it in the session, and keeps it for `failures()`: a saved notice is not read back. */
+  private fail(message: string): void {
+    this.problems = [...this.problems, message.replace(/\s+/g, " ").slice(0, 500)].slice(-5);
+    this.host.failed(message);
+  }
+  /** What could not be placed or compiled lately, for whoever checks the session's views. */
+  failures(): readonly string[] {
+    return this.problems;
   }
   private placeOrThrow(data: unknown): void {
     if (this.closed) return;
@@ -279,7 +299,7 @@ export class ExtensionViews {
       point,
       key,
       file,
-      props: json(props, "props"),
+      props: propsOf(props),
       calls: calls(given),
       files: folder,
       ...(writable ? { writable } : {}),
@@ -309,7 +329,7 @@ export class ExtensionViews {
         this.compiled.delete(file);
         if (this.closed || this.placed.get(id) !== entry) return;
         this.placed.delete(id);
-        this.host.failed(`The view ${file} could not be compiled: ${error.message.slice(0, 500)}`);
+        this.fail(`The view ${file} could not be compiled: ${error.message.slice(0, 500)}`);
         this.host.changed();
       },
     );

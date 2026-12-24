@@ -31,7 +31,7 @@ const HELP = `pispark: runs PiSpark in the background and keeps it up to date.
   pispark update      check for an update and install it now
   pispark install <version>
                       install that version (older or newer, any channel) and keep it there;
-                      resume updates in Settings → About
+                      resume updates in Settings › About
   pispark logs        where the logs are, and the end of the server log
   pispark remote      remote access: Tailscale, your own addresses and the paired devices
                       (numbered). With nothing set up, asks how you want to reach PiSpark.
@@ -42,7 +42,8 @@ const HELP = `pispark: runs PiSpark in the background and keeps it up to date.
   pispark remote rename <n> <name> | remove <n>
                       a paired device, by its number in the list
   pispark pair        pair a phone or laptop: shows a code and a QR code, and waits
-  pispark uninstall   remove PiSpark (keeps your data; --purge removes it too)
+  pispark uninstall   remove PiSpark (keeps your data; --purge removes it too, after asking;
+                      --purge --yes without asking)
 
   pispark setup       used by the installer: --channel stable|latest --port <n> [--home <folder>]
                       [--name <name>] [--keep] [--no-autostart] [--no-start] [--no-open]
@@ -234,9 +235,22 @@ function purgeable(folder: string): string {
   return data;
 }
 
+/** Whether to delete the data folder too: asked in the terminal, or said with --yes where there is none to ask in. */
+async function purgeAgreed(data: string, args: string[]): Promise<boolean> {
+  if (flag(args, "yes")) return true;
+  const ask = terminal();
+  if (!ask) throw new Error("Deleting your data needs a yes: run it in a terminal, or add --yes");
+  const answer = await ask(`Delete your data in ${data} too: every session, agent, app, sign-in and key? This can't be undone. [y/N] `);
+  return /^y(es)?$/i.test(answer?.trim() ?? "");
+}
+
 async function uninstall(args: string[]) {
   const { install } = located();
   const data = flag(args, "purge") ? purgeable(install.choices().home ?? join(homedir(), ".pispark")) : undefined;
+  if (data && !(await purgeAgreed(data, args))) {
+    console.log("Nothing removed.");
+    return;
+  }
   // Remote access first, while PiSpark still runs: otherwise Tailscale keeps serving an address with nothing behind it.
   const now = await status(install);
   if (now?.server === "running") {
@@ -338,7 +352,7 @@ async function main(args: string[]) {
         30 * 60_000,
       );
       if (!result) return void console.log("PiSpark is not running, or it restarted into another launcher. Check with: pispark status");
-      if (result.kept) console.log(`PiSpark ${result.kept} is running and kept there. Resume updates in Settings → About.`);
+      if (result.kept) console.log(`PiSpark ${result.kept} is running and kept there. Resume updates in Settings › About.`);
       else if (result.phase === "failed")
         console.log(`${version} did not start (${result.reason}). PiSpark went back to the version before.`);
       else console.log(`Install: ${result.phase}${result.message ? ` (${result.message})` : ""}`);

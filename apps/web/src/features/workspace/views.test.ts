@@ -4,7 +4,6 @@ import { afterEach, expect, test } from "vitest";
 import type { Item } from "../../../../server/src/contract/protocol";
 import { buildTurns } from "./session-turns";
 import ResponseTurn from "./ResponseTurn.svelte";
-import { artifactsOf } from "./tool-views";
 import BarView from "./testing/BarView.svelte";
 import OtherDiff from "./testing/OtherDiff.svelte";
 import { registerSegmentView, registerToolView, resolveSegmentView, resolveToolView } from "./views.svelte";
@@ -72,9 +71,7 @@ test("a view that does not say what it contributes still gets the generic diff a
   keep(registerToolView("hello", { describe: () => ({ doing: "Greeting", done: "Greeted" }) }));
   const patch = ["--- a", "+++ a", "@@ -1 +1 @@", "-x", "+y", ""].join(String.fromCharCode(10));
   const turn = turnWithHello({ patch });
-  expect(turn.segments.map((s) => s.kind)).toEqual(["activity", "diff"]);
-  const call = (turn.segments[0] as { calls: Parameters<typeof artifactsOf>[0][] }).calls[0]!;
-  expect(artifactsOf(call).map((s) => s.kind)).toEqual(["diff"]);
+  expect(turn.segments.map((s) => s.kind)).toEqual(["diff"]);
 });
 
 test("a replacement view for a built-in kind takes over its segments", async () => {

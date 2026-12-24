@@ -130,7 +130,7 @@
       </p>{/if}
     {#if client.error && !open && !adding}<div class="error">
         <p class="inline-note flex-1" data-tone="danger" role="alert">{client.error}</p>
-        <Button variant="ghost" unavailable={client.loading ? "Loading catalog" : undefined} onclick={() => void client.refresh()}>
+        <Button variant="ghost" unavailable={client.loading ? "Loading providers" : undefined} onclick={() => void client.refresh()}>
           Reload status
         </Button>
       </div>{/if}
@@ -202,11 +202,11 @@
         ? "Loading…"
         : providers.length
           ? "None yet. Connect one to use its models."
-          : "No provider catalog loaded. Reload status to try again."}
+          : "The providers didn't load. Press Reload status to try again."}
     </p>
   {/each}
 </Card>
-<p class="sr-only" role="status">{client.loading ? "Loading provider catalog…" : `${yours.length} providers set up`}</p>
+<p class="sr-only" role="status">{client.loading ? "Loading providers…" : `${yours.length} providers set up`}</p>
 
 {#if opened}
   <Modal label={opened.name} title={opened.name} size="wide" onclose={() => (open = undefined)}>
@@ -242,7 +242,7 @@
     {:else}
       <div class="search">
         <div class="flex-1"><Input label="Search providers" bind:value={query} placeholder={`Search ${others.length} providers…`} /></div>
-        <Button variant="ghost" unavailable={client.loading ? "Loading catalog" : undefined} onclick={() => void client.refresh()}>
+        <Button variant="ghost" unavailable={client.loading ? "Loading providers" : undefined} onclick={() => void client.refresh()}>
           Reload status
         </Button>
       </div>

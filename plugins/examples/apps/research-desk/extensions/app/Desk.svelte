@@ -2,7 +2,7 @@
   import type { Host, Session } from "@pispark/extension";
   import Nav from "./Nav.svelte";
   import Theme from "./Theme.svelte";
-  import type { Question } from "./store.js";
+  import type { Angle, Question } from "./store.js";
 
   let { question, working, host, session }: { question?: Question; working: boolean; host: Host; session: Session } = $props();
 
@@ -30,11 +30,11 @@
           failed: question.error ?? "Something went wrong.",
         }[question.status],
   );
-  /** A helper's own session, while it works: matched by the title it was started with. */
-  const row = (title: string) => session.started.find((each) => each.title === title && each.ask?.state === "working");
-  const words = (state: string, title: string) => {
-    if (state === "working") return row(title)?.ask?.note ?? "Reading";
-    return { waiting: "Waiting", done: "Done", failed: "Failed" }[state] ?? state;
+  /** A helper's own session, while it works. */
+  const row = (angle: Angle) => (angle.state === "working" ? session.started.find((each) => each.id === angle.session) : undefined);
+  const words = (angle: Angle) => {
+    if (angle.state === "working") return row(angle)?.ask?.note ?? "Reading";
+    return { waiting: "Waiting", done: "Done", failed: "Failed" }[angle.state] ?? angle.state;
   };
 
   async function submit(event: Event) {
@@ -92,10 +92,10 @@
       {#if question.angles.length}
         <div class="team">
           {#each question.angles as angle, index (angle.title)}
-            {@const live = angle.state === "working" ? row(angle.title) : undefined}
+            {@const live = row(angle)}
             <section class="helper" style:--c={COLORS[index % 3]} aria-label={angle.title}>
               <h2><span class="dot" class:busy={angle.state === "working"}></span>{angle.title}</h2>
-              <p class="state"><b>{words(angle.state, angle.title)}</b> · {angle.focus}</p>
+              <p class="state"><b>{words(angle)}</b> · {angle.focus}</p>
               <div class="feed" class:live>
                 {#if live}
                   <host.Conversation session={session.open(live.id)} reply={false} />

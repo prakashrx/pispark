@@ -187,7 +187,8 @@ Every app has one: it is how the person finds the app on Apps, in the phone app 
 - **Square art, background to the edge.** PiSpark rounds the corners, as a phone does: never draw your own rounded tile or a border.
 - **One bold symbol in the middle 70%,** no words, no thin lines: it must read at 20 px, where it marks a session in a list.
 - **Its colours are the app's own.** A gradient or one strong colour behind a white or dark symbol.
-- **Check it** before you say it's done: the file exists at that path, it is square, and it is under the size.
+- **It stands apart from the person's other apps.** Before you draw it, read the colours their icons already use: they sit beside this app's folder (`grep -o '#[0-9a-fA-F]\{6\}' ../*/icon.svg`). Pick a colour none of them is close to. Vivid colours and rich gradients read well on a dark phone screen; muted greys and sages look alike.
+- **Check it** before you say it's done: the file exists at that path, it is square, it is under the size, and its main colour is not close to another app's.
 
 ## What an app says outside its pages
 
@@ -223,10 +224,11 @@ An app that keeps a connection open (a chat bot's long poll, a watcher, a socket
 - **Ask to stay awake** when the connection must outlive the person looking: `pispark.self.keepAwake("app", reason, told)`, where `"app"` is the extension's folder name. The person is asked once: in this conversation, with its routines, when your turn ends (and at the app's foot if it asks while they use it); until they allow it, the app unloads a while after nobody looks at it. It returns how it stands now (`asked`, or `held` when already allowed), and `told(state)` hears their answer (`held` or `denied`): show what it last said, never ask again in a loop.
 - **One connection.** Start it once, and claim the slot before the first `await`, so a second start finds it taken.
 - **Retry, never give up for good.** A failed connection waits and tries again, and says on the page what is wrong in words.
+- **Wait longer after each failure.** Work on a timer that fails (a session it starts, a request) waits before trying again: a minute, doubling to an hour, reset by a success. Never try again on every tick: a model out of quota for a night would otherwise start a session every few seconds until morning.
 - **Stop it with the copy:** pass `pispark.signal` to the poll, and stop at `session_shutdown` with everything else that runs on its own (see above). A reload, a change and a restart each close the old copy.
 - **When something is wrong, look first:** `app_status` says whether the app loads, what keeps it awake, and the newest lines of its log.
 
-1. `app_check` after every change. Fix what it reports before anything else.
+1. `app_check` after every change. Fix what it reports before anything else. When it says the home view isn't there, read what the code reported (a view that doesn't compile is said there) and fix that: don't rename the view or `home` unless they really differ.
 2. Open the app in the browser at `/#/app/<app id>` on PiSpark's own address, at phone size and at desktop size. Click through every page and every button you added. Read the problems the page reported.
 3. Try the empty state: what a person sees before there is any data.
 4. Tell the person what to try, and what you could not check (a clock, a real sign-in, a service you did not call).

@@ -7,6 +7,7 @@
   import { agentIcon } from "../../../../server/src/contract/agent-protocol";
   import { tick } from "svelte";
   import { href } from "../../routes";
+  import { APP_BUILDER } from "../apps/app-builder";
   import Icon from "../../lib/ui/Icon.svelte";
   import IdentityMark from "../../lib/ui/IdentityMark.svelte";
   import Tabs from "../../lib/ui/Tabs.svelte";
@@ -223,6 +224,7 @@
     </div>
     <div class="start">
       {#if view?.home}<a class="ui-button" data-variant="primary" href={href({ name: "app", id })}>Open app</a>
+      {:else if id === APP_BUILDER}<a class="ui-button" data-variant="primary" href={href({ name: "apps" })}>New app</a>
       {:else}<a class="ui-button" data-variant="primary" href="#/new" onclick={() => (client.selected = id)}>New session</a>{/if}
     </div>
   </header>

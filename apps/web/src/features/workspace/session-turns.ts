@@ -381,6 +381,12 @@ export function buildTurns(
           }
           const last = turn.segments.at(-1);
           const artifacts = artifactsOf(call);
+          // A call that changed a file is said by the change itself: one line with the file and its
+          // counts, not an activity line as well.
+          if (artifacts.some((artifact) => artifact.kind === "diff")) {
+            for (const artifact of artifacts) emit(turn, artifact);
+            return;
+          }
           // Sessions or processes started one after another make one list under one activity line.
           const rows = (segment?: Segment) => segment?.kind === "session" || segment?.kind === "process";
           let start = turn.segments.length;

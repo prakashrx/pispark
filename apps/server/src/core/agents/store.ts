@@ -53,6 +53,8 @@ const isFolder = (path: string): boolean => {
     return false;
   }
 };
+/** A copy filter that leaves out downloaded packages (`node_modules`), with either path separator. */
+export const withoutPackages = (path: string): boolean => !/[\\/]node_modules([\\/]|$)/.test(path);
 
 /**
  * Agent folders live in `<home>/agents/<id>/`; a session's own layer in `<home>/sessions/<id>/agent/`.
@@ -281,21 +283,14 @@ export class AgentStore {
   }
 
   create(input: { name: string; description?: string; base?: string[] }): { id: string; revision: string } {
-    const definition = validateDefinition({
-      name: input.name,
-      resources: {},
-      ...(input.description ? { description: input.description } : {}),
-      ...(input.base?.length ? { base: input.base } : {}),
-    });
-    const id = slug(definition.name!, (candidate) => existsSync(join(this.agentsDir, candidate)) || this.bundled(candidate));
-    for (const parent of definition.base ?? []) if (!this.exists({ agent: parent })) fail("missing-parent", 400, parent);
-    const dir = join(this.agentsDir, id);
-    mkdirSync(dir, { mode: 0o700 });
-    const content = JSON.stringify(definition, null, 2) + "\n";
-    writeAtomic(join(dir, "agent.json"), content);
-    this.logger.event("agent.save", { agentId: id, outcome: "completed" });
-    this.changed({ agent: id });
-    return { id, revision: digest(content) };
+    return this.addAgent(
+      validateDefinition({
+        name: input.name,
+        resources: {},
+        ...(input.description ? { description: input.description } : {}),
+        ...(input.base?.length ? { base: input.base } : {}),
+      }),
+    );
   }
 
   /**
@@ -304,14 +299,24 @@ export class AgentStore {
    * builder's work.
    */
   createApp(name: string): string {
-    const taken = (candidate: string) => existsSync(join(this.agentsDir, candidate)) || this.bundled(candidate);
-    const definition = validateDefinition({ name, resources: {} });
-    const id = slug(name, taken);
-    mkdirSync(join(this.agentsDir, id), { mode: 0o700 });
-    writeAtomic(join(this.agentsDir, id, "agent.json"), JSON.stringify(definition, null, 2) + "\n");
+    return this.create({ name }).id;
+  }
+
+  /**
+   * A new agent of the person's own, in a folder named from its name (a number after it when that
+   * is taken). `fill` puts what else belongs in the folder there before its agent.json is written.
+   */
+  private addAgent(definition: AgentDefinition, fill?: (dir: string) => void): { id: string; revision: string } {
+    const id = slug(definition.name!, (candidate) => existsSync(join(this.agentsDir, candidate)) || this.bundled(candidate));
+    for (const parent of definition.base ?? []) if (!this.exists({ agent: parent })) fail("missing-parent", 400, parent);
+    const dir = join(this.agentsDir, id);
+    mkdirSync(dir, { mode: 0o700 });
+    fill?.(dir);
+    const content = JSON.stringify(definition, null, 2) + "\n";
+    writeAtomic(join(dir, "agent.json"), content);
     this.logger.event("agent.save", { agentId: id, outcome: "completed" });
     this.changed({ agent: id });
-    return id;
+    return { id, revision: digest(content) };
   }
 
   /** Where the examples PiSpark ships are: each an app's whole folder, as an agent's. */
@@ -354,13 +359,7 @@ export class AgentStore {
   addExample(id: string): string {
     const source = this.exampleDir(id) ?? fail("not-found", 404);
     const definition = validateDefinition({ ...JSON.parse(readText(join(source, "agent.json"))), example: id });
-    const agent = slug(definition.name!, (candidate) => existsSync(join(this.agentsDir, candidate)) || this.bundled(candidate));
-    const destination = join(this.agentsDir, agent);
-    cpSync(source, destination, { recursive: true, filter: (path) => !/[\\/]node_modules([\\/]|$)/.test(path) });
-    writeAtomic(join(destination, "agent.json"), JSON.stringify(definition, null, 2) + "\n");
-    this.logger.event("agent.save", { agentId: agent, outcome: "completed" });
-    this.changed({ agent });
-    return agent;
+    return this.addAgent(definition, (dir) => cpSync(source, dir, { recursive: true, filter: withoutPackages })).id;
   }
 
   /**
@@ -579,7 +578,7 @@ export class AgentStore {
     if (revision !== expectedRevision) return fail("revision-conflict", 409);
     if (!this.exists(target)) this.save(target, "", this.read(target).definition);
     mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
-    cpSync(source, destination, { recursive: true, filter: (path) => !/[\/]node_modules([\/]|$)/.test(path) });
+    cpSync(source, destination, { recursive: true, filter: withoutPackages });
     try {
       return this.select(target, type, `local:${name}`, true, this.read(target).revision);
     } catch (error) {

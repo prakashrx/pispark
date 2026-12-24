@@ -29,6 +29,10 @@ test("an app needs you when it asks or raised something, and says what; that com
   const asking = appStanding("feed", [own({ status: "running", waiting: true, question: "Refresh now?", note: "10 new stories" })]);
   expect(asking).toMatchObject({ state: "needs-you", line: "Needs you: Refresh now?" });
   expect(appStanding("feed", [own({ raised: "Which sources should I drop?" })]).line).toBe("Needs you: Which sources should I drop?");
+  // A helper waiting on its question to the idle app needs you, and says what; while the app runs, it is working.
+  const waiting = session("helper", { parent: "own", ask: { state: "asked", question: "Report ready" } });
+  expect(appStanding("feed", [own({ note: "idle" }), waiting])).toMatchObject({ state: "needs-you", line: "Needs you: Report ready" });
+  expect(appStanding("feed", [own({ status: "running" }), waiting]).state).toBe("working");
   // A question with no words of its own still says that it needs you.
   expect(appStanding("feed", [own({ status: "running", waiting: true })]).line).toBe("Needs you");
 });

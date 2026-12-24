@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { McpHome } from "./mcp.js";
 import type { Forwarding } from "../remote/remote-access.js";
 import type { LogLevel } from "../../contract/log.js";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AgentSession, SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -25,6 +25,7 @@ import { ExtensionViews } from "../extensions/views.js";
 import type { Json } from "../../contract/stream-ops.js";
 import type { SafeLogger } from "../logger.js";
 import type { Setup } from "../agents/resolve.js";
+import { extensionName } from "../agents/resources.js";
 import type { SessionAgent, ThinkingLevel } from "../../contract/agent-protocol.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { sessionTitle } from "../../contract/session-title.js";
@@ -284,11 +285,6 @@ const BRANCH_ENTRY = "pispark:branch";
 /** What waits to change, for the session's document; nothing when nothing waits. */
 const pendingOf = (pending: PendingSetup | undefined) => (pending && Object.keys(pending).length ? { pending } : {});
 
-/** "extensions/notes.ts" and "extensions/notes/index.ts" are both "notes". */
-export function extensionName(path: string): string {
-  const name = basename(path).replace(/\.[^.]+$/, "");
-  return name === "index" ? basename(dirname(path)) : name;
-}
 export function validateText(text: string): void {
   if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text, "utf8") > 64 * 1024) throw new RuntimeError("invalid-input");
 }
@@ -984,10 +980,16 @@ export class Session {
       views: (this.views?.view() ?? [])
         .filter(({ point }) => point === "session.view")
         .map(({ key, title }) => ({ key, title: title ?? key })),
-      errors: (this.ui?.view().notices ?? [])
-        .filter(({ kind }) => kind === "error")
-        .slice(-5)
-        .map(({ lines }) => lines.join(" ").slice(0, 500)),
+      // Notices raised while it opened, and what its views couldn't place or compile since (those notices are saved, not kept here).
+      errors: [
+        ...new Set([
+          ...(this.ui?.view().notices ?? [])
+            .filter(({ kind }) => kind === "error")
+            .slice(-5)
+            .map(({ lines }) => lines.join(" ").slice(0, 500)),
+          ...(this.views?.failures() ?? []),
+        ]),
+      ],
     };
   }
   /** The last run was cancelled or failed: what was asked for from inside it is not carried out. */

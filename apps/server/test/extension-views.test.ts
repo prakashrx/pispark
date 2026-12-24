@@ -128,6 +128,9 @@ test("extensions show components with Pi's bus: points, props, calls back, entri
     // A point is an item of the history or one this host's client draws; anything else is refused.
     await runtime.call(session.id, "session.header", "", "placeNowhere");
     await eventually(() => notices().some((n) => /unknown point side\.panel/.test(n)));
+    // Props can't take the names of what PiSpark gives every component: the view would never see its own.
+    await runtime.call(session.id, "session.header", "", "placeTakenProp");
+    await eventually(() => notices().some((n) => /props can't have data: PiSpark gives every component its own data/.test(n)));
     assert.equal(runtime.session(session.id).error, undefined);
     // Fenced Markdown blocks: a family of points, one per language.
     await runtime.call(session.id, "session.header", "", "placeFence");

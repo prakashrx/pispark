@@ -1,6 +1,6 @@
 import { declaredSettings, fits, flagValue } from "./extension-settings.js";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, extname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type {
   DiscoveredTool,
   ItemType,
@@ -19,6 +19,7 @@ import type {
 import { BUILTIN_TOOLS, DEFAULT_AGENT, digest, fail, frontmatter, parseSwitch, AgentError } from "./format.js";
 import type { LayerItem, AgentStore } from "./store.js";
 import { iconIn, type Icon } from "./icon.js";
+import { extensionName, isFolderExtension } from "./resources.js";
 
 const MAX_LAYERS = 16;
 
@@ -53,8 +54,8 @@ export interface Setup {
     filePath: string;
   }[];
   extensionPaths: string[];
-  /** Pi flag values from the extensions' declared settings; a secret's holds the secret's name, resolved at session start. */
-  flags?: { name: string; value: string | boolean; secret?: true }[];
+  /** Pi flag values from the extensions' declared settings; secrets are not among them (see secretSettings). */
+  flags?: { name: string; value: string | boolean }[];
   /**
    * Its extensions' secret settings: which flag, the secret it points to (if any) and whether the
    * extension needs it. Read when one of the extension's tools runs, so a secret chosen while a
@@ -253,7 +254,7 @@ function treeIdentity(dir: string, main: string): string {
 }
 /** An extension folder (`extensions/<name>/index.ts`) is all of its files; a single-file extension is that file. */
 export const extensionIdentity = (location: string): string =>
-  /^index\.(ts|js|mjs)$/.test(basename(location)) ? treeIdentity(dirname(location), location) : digest(readFileSync(location));
+  isFolderExtension(location) ? treeIdentity(dirname(location), location) : digest(readFileSync(location));
 
 /**
  * What may run unattended, read from the layers alone: the routines it offers (the nearest layer's
@@ -321,7 +322,7 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
   const flags = of("extensions").flatMap((e) =>
     (e.resolved.settings ?? [])
       .filter((s) => s.value !== undefined && s.type !== "secret")
-      .map((s) => ({ name: s.name, value: flagValue(s.value!), ...(s.type === "secret" ? { secret: true as const } : {}) })),
+      .map((s) => ({ name: s.name, value: flagValue(s.value!) })),
   );
   const mcpServers = Object.fromEntries(of("mcp").map((e) => [e.item.name, e.item.config!]));
   // Built-in tools in Pi's order, then extension tools by name.
@@ -494,12 +495,6 @@ export function choiceExtension(store: AgentStore, name: string, setting: string
   return location && declaredSettings(location).some((s) => s.name === setting && s.supplied) ? location : undefined;
 }
 
-/** An extension's name as an agent lists it: its folder, or its file without the extension. */
-export function extensionName(path: string): string {
-  const file = basename(path);
-  return /^index\.[cm]?[jt]s$/.test(file) ? basename(dirname(path)) : basename(file, extname(file));
-}
-
 /** The icon of an extension Settings › Extensions lists, by its name. */
 export function catalogIcon(store: AgentStore, name: string): Icon | undefined {
   const found = extensionsWithSettings(store).get(name);
@@ -508,7 +503,7 @@ export function catalogIcon(store: AgentStore, name: string): Icon | undefined {
 
 /** A folder extension's own icon, beside its entry file; a single-file extension has none. */
 function extensionIcon(item: LayerItem): Icon | undefined {
-  return item.location && /^index\.(ts|js|mjs)$/.test(basename(item.location)) ? iconIn(dirname(item.location)) : undefined;
+  return item.location && isFolderExtension(item.location) ? iconIn(dirname(item.location)) : undefined;
 }
 
 /** The extensions that declare settings, by name, the first found of each name: what agents use, then the libraries. */

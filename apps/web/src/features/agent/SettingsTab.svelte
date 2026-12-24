@@ -79,7 +79,7 @@
     <section class="setting">
       <div class="setting-text">
         <h2 class="setting-title">Delete this agent</h2>
-        <p class="setting-sub">Sessions that used it keep their messages. Shared resources stay in the library.</p>
+        <p class="setting-sub">Sessions that used it keep their messages, but can’t be continued. Shared resources stay in the library.</p>
       </div>
       <button type="button" class="ui-button" data-variant="destructive" data-size="compact" onclick={() => (askingDelete = true)}>
         Delete agent
@@ -91,7 +91,7 @@
 {#if askingDelete}
   <ConfirmDialog
     title={`Delete ${name}?`}
-    text="Sessions that used it keep their messages. Shared resources stay in the library."
+    text="Sessions that used it keep their messages, but can’t be continued. Shared resources stay in the library."
     action="Delete agent"
     busy={client.busy}
     onconfirm={() => void client.remove(id).then(() => (askingDelete = false))}

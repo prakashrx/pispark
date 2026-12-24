@@ -78,6 +78,10 @@ export interface ExtensionSetting {
   supplied?: true;
 }
 export type ExtensionSettingValue = string | number | boolean;
+/** The first required setting that is empty, or names a secret that isn't there: what an extension needs before it can do its work. */
+export function missingSetting(settings: ResolvedSetting[] | undefined, hasSecret: (name: string) => boolean): ResolvedSetting | undefined {
+  return settings?.find((s) => s.required && (s.value === undefined || (s.type === "secret" && !hasSecret(String(s.value)))));
+}
 /** An extension with settings, as Settings › Extensions lists it: the values every agent starts from. */
 export interface ExtensionCatalogEntry {
   name: string;
@@ -204,12 +208,6 @@ export interface ResolvedItem {
   usedBy?: number;
   /** For an extension: the settings it declares, each with the value it has here and where that comes from. */
   settings?: ResolvedSetting[];
-}
-
-export interface ResolvedSetting extends ExtensionSetting {
-  value?: ExtensionSettingValue;
-  /** The layer that set the value; absent when it is the declared default or unset. */
-  setBy?: LayerRef;
 }
 
 /**

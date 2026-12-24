@@ -148,7 +148,7 @@ test("custom entries, summaries and clipped parts keep their identity", () => {
   expect(itemText(item("user", [text("a"), text("b")]))).toBe("a\nb");
 });
 
-test("a call's diff and images come out of its activity into the message, in order", () => {
+test("a call that changed a file is its diff alone, with its images after; the calls around it stay in activity lines", () => {
   n = 0;
   const details = { patch: ["--- a.ts", "+++ a.ts", "@@ -1 +1 @@", "-a", "+b", ""].join(String.fromCharCode(10)), diff: "x" };
   const turns = buildTurns(
@@ -171,7 +171,7 @@ test("a call's diff and images come out of its activity into the message, in ord
   const image = turns[0]!.segments[2]!;
   expect(image.kind === "image" && [image.part, image.mimeType, image.itemId]).toEqual([1, "image/png", expect.any(String)]);
   const first = turns[0]!.segments[0]!;
-  expect(first.kind === "activity" && first.calls.map((c) => c.name)).toEqual(["read", "edit"]);
+  expect(first.kind === "activity" && first.calls.map((c) => c.name)).toEqual(["read"]);
 });
 
 test("an SVG a tool wrote is drawn from its arguments once the write is done", () => {
@@ -237,7 +237,7 @@ test("a tool an extension placed a component for is drawn by it alone; custom it
     item("custom", [text("saved")], { customType: "note" }),
   ];
   const plain = buildTurns(items, { running: false });
-  expect(plain[0]!.segments.map((s) => s.kind)).toEqual(["activity", "diff", "custom"]);
+  expect(plain[0]!.segments.map((s) => s.kind)).toEqual(["diff", "custom"]);
   const placed = buildTurns(items, { running: false, placed: (point) => point === "item.tool:edit" });
   // The component is the whole call: no activity line, no default diff.
   expect(placed[0]!.segments.map((s) => s.kind)).toEqual(["view", "custom"]);

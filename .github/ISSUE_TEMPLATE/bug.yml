@@ -1,0 +1,35 @@
+name: Something's broken
+description: PiSpark, its install or the phone app doesn't do what it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, and what you saw. A screenshot helps. Leave out keys, passwords and anything private.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PiSpark version
+      description: In Settings › About, such as v0.30.2.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it runs
+      multiple: true
+      options:
+        - Windows
+        - Linux
+        - The phone app
+    validations:
+      required: true

@@ -87,6 +87,7 @@ async function modelServer(
       response.end("data: [DONE]\n\n");
       return;
     }
+    if (path === `${prefix}/images/generations`) return json(response, 200, { created: 1, data: [{ b64_json: "iVBORw0KGgo=" }] });
     json(response, 404, { error: "not found" });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -163,6 +164,7 @@ test("readServer: all the models a server lists and what each is for; Ollama's a
     }),
     swapped("whisper-large-v3-turbo", "speech-to-text"),
     { id: "decider", object: "model", architecture: { output_modalities: ["decisions"] } },
+    swapped("sdxl-turbo", "image-generation"),
   ];
   const fromSwap = await readServer(swap.origin, undefined, AbortSignal.timeout(5000));
   assert.equal(fromSwap.kind, "llamaswap");
@@ -173,13 +175,15 @@ test("readServer: all the models a server lists and what each is for; Ollama's a
     ["qwen2.5-vl-3b", "chat", 8192, true],
     ["whisper-large-v3-turbo", "automatic-speech-recognition", 0, false],
     ["decider", "decision", 0, false],
+    ["sdxl-turbo", "image", 0, false],
   ]);
-  // Pi runs the chat and decision models; the rest reach extensions by kind.
+  // Pi runs the chat, decision and image models; the rest reach extensions by kind.
   assert.deepEqual(
     forPi(fromSwap.models).map((m) => [m.id, m.kinds]),
     [
       ["qwen2.5-vl-3b", ["chat"]],
       ["decider", ["decision"]],
+      ["sdxl-turbo", ["image"]],
     ],
   );
 
@@ -229,6 +233,28 @@ test("serverProvider: Pi takes a server as its own provider: chat models with wh
   const judge = runtime.getAllModels(server.id).find((m) => m.id === "judge")!;
   assert.deepEqual([judge.type, judge.api, judge.baseUrl], ["classifier", "typesafe-system-one", "http://127.0.0.1:9/v1"]);
   assert.equal(typeof runtime.getProvider(server.id)?.classify, "function");
+});
+
+test("serverProvider: a server's image models are Pi's image models, made over the OpenAI format, not chat", async (t) => {
+  const swap = await modelServer(t);
+  const runtime = await ModelRuntime.create({
+    credentials: { read: async () => undefined, list: async () => [], modify: async () => {}, delete: async () => {} } as never,
+  });
+  const server = { id: "server-box", name: "Box", address: `${swap.origin}/v1`, models: [{ id: "sdxl", kinds: ["image" as const] }] };
+  runtime.registerProvider(server.id, serverProvider(server));
+  await runtime.refresh({ allowNetwork: false });
+  // Not offered for chat.
+  assert.deepEqual(
+    (await runtime.getAvailable(server.id)).map((m) => m.id),
+    [],
+  );
+  const sdxl = runtime.getAllModels(server.id).find((m) => m.id === "sdxl")!;
+  assert.deepEqual([sdxl.type, sdxl.api], ["image", "openai-images"]);
+  const made = await runtime.generateImages(sdxl as never, { input: [{ type: "text", text: "a lighthouse" }] });
+  assert.equal(made.stopReason, "stop", made.errorMessage);
+  assert.deepEqual(made.output, [{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }]);
+  const sent = swap.seen.find((s) => s.path === "/v1/images/generations")!;
+  assert.deepEqual([sent.body?.model, sent.body?.prompt, sent.body?.response_format], ["sdxl", "a lighthouse", "b64_json"]);
 });
 
 async function settingsFixture(t: { after: (fn: () => unknown) => void }) {

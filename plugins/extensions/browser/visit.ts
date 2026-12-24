@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import {
   chromium,
@@ -94,15 +95,65 @@ function onPath(): string[] {
   });
 }
 
+/** Where Playwright keeps the browsers it downloads, as Playwright itself decides it. */
+function playwrightCache(): string {
+  const given = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (given && given !== "0") return given;
+  const home = homedir();
+  const caches =
+    process.platform === "win32"
+      ? process.env.LOCALAPPDATA || join(home, "AppData", "Local")
+      : process.platform === "darwin"
+        ? join(home, "Library", "Caches")
+        : process.env.XDG_CACHE_HOME || join(home, ".cache");
+  return join(caches, "ms-playwright");
+}
+
+/** The program in each kind of Chromium Playwright downloads, inside its one platform folder. */
+const CHROMIUM_PROGRAMS = [
+  "chrome-headless-shell",
+  "chrome-headless-shell.exe",
+  "chrome",
+  "chrome.exe",
+  join("Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"),
+];
+
+/** The Chromiums `playwright install` has put in Playwright's cache, newest first, whatever version this Playwright expects. */
+export function cached(folder = playwrightCache()): string[] {
+  const list = (dir: string) => {
+    try {
+      return readdirSync(dir);
+    } catch {
+      return [];
+    }
+  };
+  return list(folder)
+    .map((name) => ({ name, revision: Number(/^chromium(?:_headless_shell)?-(\d+)$/.exec(name)?.[1]) }))
+    .filter(({ revision }) => revision > 0)
+    .sort((a, b) => b.revision - a.revision)
+    .flatMap(({ name }) =>
+      list(join(folder, name)).flatMap((platform) => CHROMIUM_PROGRAMS.map((program) => join(folder, name, platform, program))),
+    )
+    .filter((file) => existsSync(file));
+}
+
 /**
  * Starts a browser this machine already has: the one the agent's Browser setting names (or
- * `PISPARK_BROWSER`), else Edge, then Chrome, then a Chromium on the path. None is downloaded.
+ * `PISPARK_BROWSER`), else Edge, then Chrome, then a Chromium on the path, then the Chromium
+ * Playwright downloaded for itself (the version it expects, else the newest in its cache). None is
+ * downloaded.
  */
 export async function launch(chosen?: string): Promise<Browser> {
   const own = chosen?.trim() || process.env.PISPARK_BROWSER?.trim();
   const ways = own
     ? [{ executablePath: own }]
-    : [{ channel: "msedge" }, { channel: "chrome" }, ...onPath().map((executablePath) => ({ executablePath }))];
+    : [
+        { channel: "msedge" },
+        { channel: "chrome" },
+        ...onPath().map((executablePath) => ({ executablePath })),
+        {}, // Playwright's own Chromium, the version it expects
+        ...cached().map((executablePath) => ({ executablePath })),
+      ];
   for (const way of ways) {
     try {
       return await chromium.launch({ ...way, headless: true });
@@ -113,7 +164,7 @@ export async function launch(chosen?: string): Promise<Browser> {
   throw new Error(
     own
       ? `The browser at ${own} could not be started. Check the Browser setting (or PISPARK_BROWSER), or leave it empty to use Edge or Chrome.`
-      : "No browser could be started on this machine. Install Chrome or Chromium to use the browser tools.",
+      : "No browser could be started on this machine. Install Chrome or Chromium (or run `npx playwright install chromium`) to use the browser tools.",
   );
 }
 

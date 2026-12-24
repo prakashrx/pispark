@@ -9,7 +9,7 @@
   import { tick } from "svelte";
   import Icon from "../../lib/ui/Icon.svelte";
   import Toggle from "../../lib/ui/Toggle.svelte";
-  import type { ResolvedItem, ResolvedTool } from "../../../../server/src/contract/agent-protocol";
+  import { missingSetting, type ResolvedItem, type ResolvedTool } from "../../../../server/src/contract/agent-protocol";
   import TabIntro from "./TabIntro.svelte";
   import DetailHead from "./DetailHead.svelte";
   import Pane from "./Pane.svelte";
@@ -63,11 +63,9 @@
     if (exts.some((ext) => ext.settings?.some((s) => s.type === "secret")) && !secrets.loaded) void secrets.refresh();
   });
   /** A required setting with nothing in it, or a secret that isn't there: the extension can't work yet. */
-  const needs = (ext: ResolvedItem) =>
-    ext.on &&
-    !!ext.settings?.some(
-      (s) => s.required && (s.value === undefined || (s.type === "secret" && secrets.loaded && !secrets.has(String(s.value)))),
-    );
+  /** What an extension that is on still needs before it can work. */
+  const missing = (ext: ResolvedItem) =>
+    ext.on ? missingSetting(ext.settings, (name) => !secrets.loaded || secrets.has(name)) : undefined;
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const summary = (list: ResolvedTool[]) => {
     if (!list.length) return "Adds no tools";
@@ -160,11 +158,14 @@
       </button>
     </li>
     {#each exts as ext (keyOf(ext))}
+      {@const need = missing(ext)}
       <li class="ext" data-off={!ext.on || undefined}>
         <span class="tile" aria-hidden="true">{ext.name[0]?.toUpperCase()}</span>
         <button type="button" class="open" data-key={keyOf(ext)} onclick={() => void show(ext)}>
           <span class="ename">
-            {ext.name}{#if needs(ext)}<span class="needs"><span class="needs-dot" aria-hidden="true"></span>Needs a setting</span>{/if}
+            {ext.name}{#if need}<span class="needs">
+                <span class="needs-dot" aria-hidden="true"></span>Needs {need.label ?? need.name}
+              </span>{/if}
           </span>
           {#if ext.description}<span class="edesc">{ext.description}</span>{/if}
           <span class="meta">{from(ext)}<span class="dot">·</span>{ext.unavailable ? "Unavailable" : summary(toolsOf(ext.name))}</span>

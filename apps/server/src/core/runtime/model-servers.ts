@@ -7,6 +7,7 @@ import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-
 import { ProviderError } from "./provider-errors.js";
 import { SERVER_PREFIX, type ServerKind } from "../../contract/provider-protocol.js";
 import { ListError, readList, type Fetch, type Listed } from "../models/listing.js";
+import { OPENAI_IMAGES, openAiImagesApi } from "../models/images.js";
 
 /**
  * The person's own model servers: anything that speaks the OpenAI format at an address (Ollama,
@@ -24,13 +25,16 @@ export interface ModelServer {
   kind?: ServerKind;
   models: ServerModel[];
 }
+/** The kinds of model Pi runs: chat, decision (classifier) and image. */
+type PiKind = "chat" | "decision" | "image";
+const isPiKind = (kind: unknown): kind is PiKind => kind === "chat" || kind === "decision" || kind === "image";
 /**
- * One of a server's models Pi runs: a chat model, a decision model, or one that is both. Its other
- * models (speech, embeddings, reranking) reach extensions by kind (`pispark.models`).
+ * One of a server's models Pi runs: a chat, decision or image model, or one that is several. Its
+ * other models (speech, embeddings, reranking) reach extensions by kind (`pispark.models`).
  */
 export interface ServerModel {
   id: string;
-  kinds: ("chat" | "decision")[];
+  kinds: PiKind[];
   contextWindow?: number;
   images?: true;
 }
@@ -41,10 +45,12 @@ const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 /**
  * The server as Pi's provider: its chat models over the OpenAI format, sent the way every such
- * server takes, and its decision models through Pi's own System One call (llama.cpp's `/v1/systemone`).
+ * server takes, its decision models through Pi's own System One call (llama.cpp's `/v1/systemone`),
+ * and its image models through the OpenAI format's `/images/generations`.
  */
 export function serverProvider(server: ModelServer): ProviderConfig {
   const decides = server.models.some((m) => m.kinds.includes("decision"));
+  const draws = server.models.some((m) => m.kinds.includes("image"));
   return {
     name: server.name,
     baseUrl: server.address,
@@ -53,6 +59,7 @@ export function serverProvider(server: ModelServer): ProviderConfig {
     // this stand-in, as Pi's docs give Ollama, so its models can be used.
     apiKey: "none",
     ...(decides ? { classifiers: { "typesafe-system-one": typesafeSystemOneApi() } } : {}),
+    ...(draws ? { images: { [OPENAI_IMAGES]: openAiImagesApi() } } : {}),
     models: server.models.flatMap((m) => {
       const contextWindow = m.contextWindow ?? CONTEXT;
       const input: ("text" | "image")[] = m.images ? ["text", "image"] : ["text"];
@@ -68,7 +75,20 @@ export function serverProvider(server: ModelServer): ProviderConfig {
         compat: { supportsStore: false, supportsDeveloperRole: false, maxTokensField: "max_tokens" as const },
       };
       const decision = { id: m.id, name: m.id, input, cost: ZERO, type: "classifier" as const, api: "typesafe-system-one", contextWindow };
-      return [...(m.kinds.includes("chat") ? [chat] : []), ...(m.kinds.includes("decision") ? [decision] : [])];
+      const image = {
+        id: m.id,
+        name: m.id,
+        input: ["text" as const],
+        output: ["image" as const],
+        cost: ZERO,
+        type: "image" as const,
+        api: OPENAI_IMAGES,
+      };
+      return [
+        ...(m.kinds.includes("chat") ? [chat] : []),
+        ...(m.kinds.includes("decision") ? [decision] : []),
+        ...(m.kinds.includes("image") ? [image] : []),
+      ];
     }),
   };
 }
@@ -94,10 +114,10 @@ export function addressesOf(input: string): string[] {
   return url.pathname === "/" ? [`${base}/v1`, base] : [base];
 }
 
-/** The models of a server Pi runs, from all it lists: its chat and decision models. */
+/** The models of a server Pi runs, from all it lists: its chat, decision and image models. */
 export const forPi = (models: Listed[]): ServerModel[] =>
   models.flatMap((m) => {
-    const kinds = m.kinds.filter((k): k is "chat" | "decision" => k === "chat" || k === "decision");
+    const kinds = m.kinds.filter(isPiKind);
     if (!kinds.length) return [];
     return [{ id: m.id, kinds, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}), ...(m.images ? { images: m.images } : {}) }];
   });
@@ -166,7 +186,7 @@ export function troubleWords(error: ListError, address: string): string {
 function savedModel(value: unknown): ServerModel | undefined {
   const m = value as Partial<ServerModel> | undefined;
   if (typeof m?.id !== "string" || !m.id || m.id.length > 256) return undefined;
-  const kinds = Array.isArray(m.kinds) ? m.kinds.filter((k) => k === "chat" || k === "decision") : ["chat" as const];
+  const kinds = Array.isArray(m.kinds) ? m.kinds.filter(isPiKind) : ["chat" as const];
   const contextWindow = Number.isSafeInteger(m.contextWindow) && m.contextWindow! > 0 ? m.contextWindow : undefined;
   return { id: m.id, kinds, ...(contextWindow ? { contextWindow } : {}), ...(m.images === true ? { images: true } : {}) };
 }

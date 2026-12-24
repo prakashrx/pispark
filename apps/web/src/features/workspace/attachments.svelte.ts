@@ -15,14 +15,38 @@ export interface Attachment {
   name?: string;
   state: "waiting" | "uploading" | "done" | "failed";
   progress: number;
-  /** Why it failed: too big to send, or the upload did not work. */
-  problem?: "too-big" | "failed";
+  /** Why it failed: too big to send, or why the upload did not work. */
+  problem?: Problem;
+  /** The server's answer when it failed with an error of its own. */
+  status?: number;
   /** An image's picture, for the chip. */
   thumbnail?: string;
 }
 
-/** Why an attachment failed, in words. */
-const PROBLEM: Record<NonNullable<Attachment["problem"]>, string> = { "too-big": "over 100 MB", failed: "upload failed" };
+/** Why an attachment failed. */
+export type Problem = "too-big" | "offline" | "busy" | "signed-out" | "gone" | "failed";
+const PROBLEM: Record<Problem, string> = {
+  "too-big": "over 100 MB",
+  offline: "no connection",
+  busy: "server busy, try again",
+  "signed-out": "signed out",
+  gone: "session not found",
+  failed: "server error",
+};
+/** Why an attachment failed, in words: "server error (500)" names the server's answer. */
+export function problemWords(item: Pick<Attachment, "problem" | "status">): string {
+  const words = PROBLEM[item.problem ?? "failed"];
+  return item.problem === "failed" && item.status ? `${words} (${item.status})` : words;
+}
+/** What a failed upload's answer means; 0 is no answer at all. */
+export function problemOf(status: number): Problem {
+  if (status === 0) return "offline";
+  if (status === 413) return "too-big";
+  if (status === 429 || status === 503) return "busy";
+  if (status === 401 || status === 403) return "signed-out";
+  if (status === 404) return "gone";
+  return "failed";
+}
 /** Why a message cannot go yet: an attachment failed, or is still uploading. */
 export type AttachmentsBlock = "failed" | "uploading";
 export const BLOCKED: Record<AttachmentsBlock, string> = {
@@ -88,6 +112,7 @@ export class Attachments {
     item.state = "uploading";
     item.progress = 0;
     item.problem = undefined;
+    item.status = undefined;
     return new Promise((done) => {
       const xhr = new XMLHttpRequest();
       this.uploads.set(id, xhr);
@@ -97,12 +122,13 @@ export class Attachments {
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && this.items[id]) this.items[id].progress = event.loaded / event.total;
       };
-      const finish = (problem?: Attachment["problem"], name?: string) => {
+      const finish = (problem?: Problem, name?: string) => {
         this.uploads.delete(id);
         const current = this.items[id];
         if (current) {
           current.state = problem ? "failed" : "done";
           current.problem = problem;
+          current.status = problem === "failed" && xhr.status >= 400 ? xhr.status : undefined;
           current.name = name;
           current.progress = problem ? 0 : 1;
         }
@@ -116,9 +142,9 @@ export class Attachments {
             return finish("failed");
           }
         }
-        finish(xhr.status === 413 ? "too-big" : "failed");
+        finish(problemOf(xhr.status));
       };
-      xhr.onerror = () => finish("failed");
+      xhr.onerror = () => finish("offline");
       xhr.onabort = () => done();
       xhr.send(item.file);
     });
@@ -131,19 +157,20 @@ export class Attachments {
       const words = `${item.file.name}, ${formatBytes(item.file.size)}`;
       out[item.id] = {
         label: item.file.name,
-        detail: item.problem ? PROBLEM[item.problem] : formatBytes(item.file.size),
+        detail: item.problem ? problemWords(item) : formatBytes(item.file.size),
         ...(item.thumbnail && !item.problem ? { thumbnail: item.thumbnail } : {}),
         ...(item.state === "uploading" ? { state: "working" as const, progress: item.progress } : {}),
         ...(item.state === "failed" ? { state: "failed" as const } : {}),
         description:
-          item.state === "failed"
-            ? `${words}: ${PROBLEM[item.problem ?? "failed"]}`
-            : item.state === "uploading"
-              ? `${words}, uploading`
-              : words,
+          item.state === "failed" ? `${words}: ${problemWords(item)}` : item.state === "uploading" ? `${words}, uploading` : words,
       };
     }
     return out;
+  }
+  /** Why the first of `ids` that failed did, in words. */
+  why(ids: string[]): string | undefined {
+    const failed = ids.map((id) => this.items[id]).find((item) => item?.state === "failed");
+    return failed && problemWords(failed);
   }
   /** Some chip failed, or is still uploading: the message cannot go yet (`BLOCKED` says it in words). */
   get blocked(): AttachmentsBlock | undefined {

@@ -211,8 +211,8 @@
   {/each}
   <p class="foot">
     A secret's value is never shown again, and stays out of conversations and the model. Settings point to one by name, like
-    <code>{"${GITHUB_TOKEN}"}</code> or <code>{"${SHOP_DB.password}"}</code>. Encryption protects copies and backups of your data, not this
-    computer: an extension you install runs with your access.
+    <code>{"${GITHUB_TOKEN}"}</code> or <code>{"${SHOP_DB.password}"}</code>. Secrets are encrypted with a key kept beside them, so anything
+    running as you on this computer can read them, extensions you install included. Keep copies of your data as safe as your passwords.
   </p>
 </div>
 

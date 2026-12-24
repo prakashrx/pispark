@@ -4,7 +4,9 @@ import { join } from "node:path";
 export interface Angle {
   title: string;
   focus: string;
-  /** The helper session researching it. */
+  /** The helper researching it: its handle (`session-1`), to find it again after a reload. */
+  helper?: string;
+  /** The helper's real id, for the page to show it. */
   session?: string;
   state: "waiting" | "working" | "done" | "failed";
   findings?: string;

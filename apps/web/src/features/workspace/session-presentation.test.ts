@@ -65,7 +65,7 @@ test("normal status is quiet and cancellation/agent errors remain distinct", () 
   expect(foremostState(["queued", "needs-you", "failed"])).toBe("needs-you");
   expect(foremostState(["", ""])).toBe("");
 });
-test("a session's mark speaks for the sessions it started: it needs you when one does, and works while any ask is open", () => {
+test("a session's mark speaks for the sessions it started: it needs you when one does or waits on it idle, and works while one works", () => {
   const idle = { status: "idle", interrupted: false };
   const child = (state: "working" | "waiting" | "asked" | "answered" | "stopped" | "failed", extra: object = {}) => ({
     ...idle,
@@ -79,8 +79,11 @@ test("a session's mark speaks for the sessions it started: it needs you when one
   // Something it raised with you needs you, whatever else it does.
   expect(sessionState({ ...idle, raised: "Ship it today?" })).toBe("needs-you");
   expect(parentState({ status: "running", interrupted: false, raised: "Ship it today?" }, [])).toBe("needs-you");
-  // Idle itself, it is still working while a child works, waits or has a question for it.
-  for (const open of ["working", "waiting", "asked"] as const) expect(parentState(idle, [child("answered"), child(open)])).toBe("working");
+  // Idle itself, it is still working while a child works or waits.
+  for (const open of ["working", "waiting"] as const) expect(parentState(idle, [child("answered"), child(open)])).toBe("working");
+  // A child's question to it needs you while it is idle: nothing else will answer. Running, it answers itself.
+  expect(parentState(idle, [child("working"), child("asked")])).toBe("needs-you");
+  expect(parentState({ status: "running", interrupted: false }, [child("asked")])).toBe("working");
   for (const done of ["answered", "stopped", "failed"] as const) expect(parentState(idle, [child(done)])).toBe("");
 });
 
