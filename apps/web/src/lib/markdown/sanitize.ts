@@ -188,7 +188,8 @@ function scopeIds(fragment: DocumentFragment, scope: string): void {
 
 /** Rendered Markdown as safe DOM. */
 export function sanitize(html: string, options: { files?: FileSource; scope: string }): DocumentFragment {
-  const fragment = DOMPurify.sanitize(html, OPTIONS);
+  // null only when the input can't be parsed (XHTML); HTML always parses.
+  const fragment = DOMPurify.sanitize(html, OPTIONS) ?? document.createDocumentFragment();
   placeLinks(fragment, options.files);
   placeEmbeds(fragment, options.files);
   scopeIds(fragment, options.scope);
