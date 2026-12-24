@@ -6,7 +6,7 @@ An optional Pi package that gives an agent a browser of its own: it opens a web 
 
 In PiSpark, open an agent's **Extensions** section and add **browser** from Bundled. The agent records `bundled:browser`. The extension and its companion skill load together at session start or reload.
 
-It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, then a `chromium` on the path. Windows has Edge. A Linux server needs Chrome or Chromium installed once. PiSpark downloads no browser, and without one the tools say so and the session carries on. To choose one yourself, set **Browser** to its path in the agent's Extensions › browser settings (`PISPARK_BROWSER` in the server's environment works too).
+It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, then a `chromium` on the path, then the Chromium Playwright downloads for itself (`npx playwright install chromium`; the version it expects, else the newest one in its cache). Windows has Edge. A Linux server needs Chrome or Chromium installed once. PiSpark downloads no browser, and without one the tools say so and the session carries on. To choose one yourself, set **Browser** to its path in the agent's Extensions › browser settings (`PISPARK_BROWSER` in the server's environment works too).
 
 ## Tools
 
@@ -32,7 +32,7 @@ From the first page a session opens, it has a view called **Browser** (an ordina
 
 - from one line above the reply box (`session.input.above`), which says where the browser is and whether it is live or asleep;
 - from the "Opened …" line in the conversation (a component at `item.tool:browser_open`);
-- by typing `/browser`, or `/browser localhost:5173` to open an address themselves. The command also shows under ⋯ → Commands.
+- by typing `/browser`, or `/browser localhost:5173` to open an address themselves. The command also shows under ⋯ › Commands.
 
 **What the person sees.** One row of controls in the panel's bar (`host.bar`): back a page, reload, the address (which they can type in), point, and open in their own browser. Under the page, one line says whether it is live, with the page's size (phone, tablet, desktop), the steps, and sleep. Each thing done to the page is kept as a step, up to thirty: what was done, the page afterwards, a mark where it happened, and what the page reported. A wait or a script is a step only when the page looks different afterwards, a change of size or colour scheme is one, and a picture that did not change is stored once. The newest step's mark also shows on the live page for a moment.
 

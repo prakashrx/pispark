@@ -255,6 +255,24 @@ export interface ExtensionContribution {
   badge?: string;
   /** At `session.view`: the view asks for about half the screen beside the conversation (a page, a preview) instead of a column. */
   wide?: true;
+  /** At `item.tool:<name>`: the calls stay in the activity line, in these words, and the component is a call's opened row. */
+  activity?: ToolWords;
+}
+/**
+ * How a tool's calls read in the conversation's activity line: "Searching the web for pi" while a
+ * call runs, "Searched pi" once done, "searched the web 3 times" for several together.
+ */
+export interface ToolWords {
+  /** Before what it works on, while it runs: "Searching the web for". */
+  doing: string;
+  /** Before what it works on, once it finished: "Searched". */
+  done: string;
+  /** The argument that names what it works on: "query". */
+  object?: string;
+  /** A field of the result's `details` said quietly at the end of its row: "service". */
+  aside?: string;
+  /** The activity line's phrase for one call and for several, `{n}` for how many: "searched the web", "searched the web {n} times". */
+  summary?: [one: string, many: string];
 }
 export interface ExtensionView {
   /** Components extensions contributed to the session's points. */

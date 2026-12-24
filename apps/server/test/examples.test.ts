@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { AgentStore } from "../src/core/agents/store.js";
 import { AgentError } from "../src/core/agents/format.js";
@@ -45,6 +45,8 @@ test("adding an example makes the person's own app, marked as the example it cam
   assert.equal(saved.home, "month");
   assert.ok(existsSync(join(home, "agents", id, "extensions", "app", "index.ts")), "its code comes with it");
   assert.ok(existsSync(join(home, "agents", id, "icon.svg")), "and its icon");
+  if (process.platform !== "win32")
+    assert.equal(statSync(join(home, "agents", id)).mode & 0o777, 0o700, "private to the person, as any agent of theirs");
   // Its own: writable, unlike an agent PiSpark ships.
   assert.equal(s.bundled(id), false);
   const summary = listAgents(s).find((agent) => agent.id === id)!;

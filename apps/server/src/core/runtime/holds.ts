@@ -1,7 +1,8 @@
 import { switchName } from "../../contract/agent-protocol.js";
 import { resolveSetup, unattendedOf } from "../agents/resolve.js";
 import { validateId, type SessionMetadata } from "./storage.js";
-import { extensionName, type Session } from "./session.js";
+import type { Session } from "./session.js";
+import { extensionName } from "../agents/resources.js";
 import { RuntimeError, runtimeError } from "./errors.js";
 import { targetOf, type SessionAccess } from "./session-access.js";
 

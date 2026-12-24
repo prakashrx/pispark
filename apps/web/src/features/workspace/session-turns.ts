@@ -7,6 +7,7 @@ import {
   type ReplyFailure,
   type StyledLine,
   type ToolProgress,
+  type ToolWords,
 } from "../../../../server/src/contract/protocol";
 import type { Json } from "../../../../server/src/contract/stream-ops";
 import { STATUS_ENTRY, WOKEN_ENTRY, type WakeSource, type WokenCard } from "../../../../server/src/contract/wake-protocol";
@@ -47,6 +48,8 @@ export interface ToolCall {
   clipped?: true;
   /** While it runs: the end of what it has output so far. */
   progress?: ToolProgress;
+  /** Its extension's words for the activity line; its component is the call's opened row. */
+  activity?: ToolWords;
 }
 
 /** One thing in a response, in the order it happened. */
@@ -236,6 +239,8 @@ export function buildTurns(
     progress?: Record<string, ToolProgress>;
     /** Whether an extension placed a component at a point (`item.tool:<name>`). */
     placed?: (point: string) => boolean;
+    /** A tool's words, when its extension keeps its calls in the activity line. */
+    activity?: (tool: string) => ToolWords | undefined;
   },
 ): Turn[] {
   const results = new Map<string, Item>();
@@ -365,14 +370,23 @@ export function buildTurns(
           // Naming the session is housekeeping, not the agent's work: the title says it.
           if (call.name === TITLE_TOOL && call.status === "done") return;
           // A tool an extension placed a component for is drawn by that component alone: no activity
-          // line, no default output. The next call then starts a new activity.
+          // line, no default output. The next call then starts a new activity. Unless the extension
+          // keeps it in the activity line: then its words say it, and the component is its opened row.
           const point = `item.tool:${call.name}`;
-          if (options.placed?.(point)) {
+          const words = options.activity?.(call.name);
+          if (words) call.activity = words;
+          else if (options.placed?.(point)) {
             emit(turn, { kind: "view", key: `view.${call.id}`, point, call });
             return;
           }
           const last = turn.segments.at(-1);
           const artifacts = artifactsOf(call);
+          // A call that changed a file is said by the change itself: one line with the file and its
+          // counts, not an activity line as well.
+          if (artifacts.some((artifact) => artifact.kind === "diff")) {
+            for (const artifact of artifacts) emit(turn, artifact);
+            return;
+          }
           // Sessions or processes started one after another make one list under one activity line.
           const rows = (segment?: Segment) => segment?.kind === "session" || segment?.kind === "process";
           let start = turn.segments.length;

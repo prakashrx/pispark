@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { appendFile, open, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { getShellConfig } from "@earendil-works/pi-coding-agent";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding-agent";
 import { UUID } from "../../contract/ids.js";
 import type { ProcessInfo, ProcessOutput } from "../../contract/process-protocol.js";
 import { silentLogger, type SafeLogger } from "../logger.js";
@@ -223,10 +223,14 @@ export class Processes {
     // it starts belongs to, so Stop can find them all (see `descendants`).
     const group = join(dir, `${id}.group`);
     const command = gitBash(shell) ? `echo $$ > ${quote(group.replace(/\\/g, "/"))}; ${input.command}` : input.command;
+    // Where the command goes, as Pi's own bash tool sends it: after the arguments, on standard input
+    // (WSL's bash), or in an environment variable (Git Bash, whose arguments mangle long commands).
     const stdin = commandTransport === "stdin";
-    const child = spawn(shell, stdin ? args : [...args, command], {
+    const viaEnv = commandTransport === "env";
+    const env = commandEnv(process.env, this.host.env?.(sessionId));
+    const child = spawn(shell, stdin || viaEnv ? args : [...args, command], {
       cwd: input.folder,
-      env: commandEnv(process.env, this.host.env?.(sessionId)),
+      env: viaEnv ? { ...env, [SHELL_COMMAND_ENV_VAR]: command } : env,
       windowsHide: true,
       // Its own process group off Windows, so Stop ends everything it started.
       detached: process.platform !== "win32",

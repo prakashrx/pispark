@@ -1,18 +1,31 @@
 # Web Research
 
-An optional Pi package with Tavily search, focused page reading, and a skill that explains when to use them.
+Search the web and read pages, with a skill that explains when to use them. Bundled with PiSpark.
 
-## Installation
+## Setting it up
 
-In PiSpark, open an agent's **Extensions** section and add **web-research** from Bundled. The agent records `bundled:web-research`. The extension and its companion skill load together at session start or reload.
+Add **web-research** to an agent from Bundled in its **Extensions** section, or turn it on for every agent in **Settings › Extensions & MCP**. Then add a key for at least one search service there:
 
-Add a Tavily API key in the agent's Extensions › web-research settings: paste it, and PiSpark keeps it with your secrets. The extension reads it through its `tavily-api-key` flag, declared in `package.json` under `pispark.settings`. A `TAVILY_API_KEY` in the server's environment still works when no key is set. Without either, the tools say a key is needed.
+| Service | What it does | Free |
+|---|---|---|
+| Tavily | Searches and reads pages | 1,000 searches a month |
+| Exa | Searches and reads pages | $10 a month |
+| Brave | Searches | $5 a month |
+| Parallel | Searches and reads pages | $5 to start |
+| Serper | Google results | on sign-up |
+| SearXNG | Your own server (with JSON answers on) | free |
+
+**Search with** picks the service to try first. On Auto, the services are tried in the order above. When one fails, the next with a key is tried; it rests for a minute, or for 15 minutes when it refused its key or ran out of credit. Reading a page uses a service that reads pages, even when the chosen one only searches.
+
+Keys stay on the server, in your Secrets; they never enter the conversation.
 
 ## Tools
 
-- `web_search` takes a query and returns up to five source URLs with short previews.
-- `web_read` takes a public URL and a focused question. It returns up to three relevant passages, capped at 2,500 bytes of excerpt text, together with the source URL.
+- `web_search` takes a query and returns up to five sources with short previews.
+- `web_read` takes a public address and a focused question, and returns the passages that answer it (at most 2,500 bytes).
 
-A run shares a budget of six outbound requests and 8 KiB of evidence. Tavily receives queries, public URLs, and reading questions. The API key stays on the server: the extension gets it from your Secrets, and it never enters the conversation. [Tavily documentation](https://docs.tavily.com/documentation/api-reference/introduction)
+A run of research may make 25 requests and add 64 KiB of results to the context. In the conversation, searches and reads stay in the activity line ("Searched the web 3 times, read 2 pages"); opened, each shows the service that answered and the pages it found.
 
-From the repository root, run `node --import tsx --test plugins/extensions/web-research/test/web-research.test.ts` to verify the package against the local tool and provider fixtures.
+## Adding a service
+
+Each service is a file in `services/` that turns a search, and a page read when it can, into the service's own request. Add the file, add it to `SERVICES` in `services/index.ts`, and declare its key in `package.json` under `pispark.settings`.

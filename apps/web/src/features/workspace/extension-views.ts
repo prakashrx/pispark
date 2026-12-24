@@ -1,5 +1,5 @@
 import type { Component } from "svelte";
-import type { ExtensionContribution, ExtensionView } from "../../../../server/src/contract/protocol";
+import type { ExtensionContribution, ExtensionView, ToolWords } from "../../../../server/src/contract/protocol";
 import type { Segment } from "./session-turns";
 
 /**
@@ -35,6 +35,14 @@ export function loadView(url: string): Promise<ExtensionComponent> {
 /** What extensions contributed to one point, in the order they did. */
 export const contributionsFor = (view: ExtensionView | undefined, point: string): ExtensionContribution[] =>
   view?.views.filter((contribution) => contribution.point === point) ?? [];
+
+/** The words of each tool whose extension keeps its calls in the activity line (`activity` at `item.tool:<name>`). */
+export const activityWords = (view: ExtensionView | undefined): Map<string, ToolWords> =>
+  new Map(
+    view?.views.flatMap((c) =>
+      c.activity && c.point.startsWith("item.tool:") ? [[c.point.slice("item.tool:".length), c.activity] as const] : [],
+    ) ?? [],
+  );
 
 /** The points that have at least one contribution. */
 export const placedPoints = (view: ExtensionView | undefined): Set<string> =>

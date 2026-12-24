@@ -99,23 +99,23 @@ export interface AuthView {
 }
 export const providerErrorMessages: Record<string, string> = {
   "network-blocked":
-    "Provider operations are disabled on this host: install an owner-approved security-patched Node runtime bundling undici >=6.29.1 <7, >=7.30.1 <8, or >=8.12.2. No credentials were requested.",
+    "PiSpark won't reach providers from here: the Node it runs on has a known security problem. Update PiSpark, which brings a safe one. Nothing was sent.",
   "provider-configuration":
-    "Native model configuration or catalog restoration failed. Ask the host owner to check its configuration and cache, then refresh or restart. Model selection is disabled; private error details are not returned.",
+    "PiSpark couldn't load its providers and models. Restart PiSpark; if it happens again, its log says why. Until then models can't be chosen.",
   "provider-storage":
-    "PiSpark could not read or save its private settings. Check host storage permissions; no successful save is confirmed.",
+    "PiSpark couldn't read or save its settings in its data folder. Check that it can write there. This may not have been saved.",
   "provider-unavailable":
-    "This model or provider is unavailable. Connect its provider or ask the host owner to review configuration. The saved choice was not replaced.",
+    "This model or provider isn't available. Connect its provider in Settings › Providers & models. Your choice wasn't changed.",
   "no-default-model": "There's no default model yet. Choose your models in Settings › Providers & models.",
   "default-unavailable":
     "Your default model isn't available: its provider may be signed out, or the model is gone. Choose another model, or sign in again in Settings › Providers & models.",
   "agent-model-unavailable":
     "This agent's model isn't available: its provider may be signed out, or the model is gone. Choose another model, or sign in again in Settings › Providers & models.",
-  "provider-busy": "Another provider operation is still running. Wait for it to finish.",
-  "auth-invalid": "This sign-in prompt is no longer current or is owned by another client. Close and start again.",
-  "auth-limit": "Sign-in capacity or time limit reached. Close this dialog and try again later.",
+  "provider-busy": "Another sign-in or change is still running. Wait for it to finish.",
+  "auth-invalid": "This sign-in has ended, or belongs to another window. Close it and start again.",
+  "auth-limit": "Too many sign-ins at once, or this one took too long. Close it and try again in a moment.",
   "provider-failed":
-    "The native provider operation failed. It may require a host-local browser or callback port; use Pi's manual prompt when offered. No successful save is confirmed.",
+    "The sign-in didn't finish. If the provider's page can't come back to PiSpark, choose another way to sign in when one is offered. This may not have been saved.",
   "server-unreachable":
     "PiSpark couldn't reach this server. Check that it's running and that its address works from the computer PiSpark runs on.",
   "server-needs-key": "This server asks for a key. Choose its key from your Secrets.",
@@ -124,5 +124,5 @@ export const providerErrorMessages: Record<string, string> = {
   "server-refused": "The server refused to list its models.",
   "server-address": "That isn't a server address. It looks like http://localhost:11434.",
   "removed-sync-failed":
-    "Stored credentials were removed, but local synchronization failed. Reload status before continuing. Provider grants and host configuration are unchanged.",
+    "Signed out, but PiSpark couldn't refresh its list. Press Reload status before carrying on. Access you gave at the provider is unchanged.",
 };

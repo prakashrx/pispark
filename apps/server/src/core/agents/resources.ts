@@ -1,11 +1,19 @@
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { ItemType, ResourceReference } from "../../contract/agent-protocol.js";
 import { fail, frontmatter, validItemName } from "./format.js";
 
 const MAX_FILE = 256 * 1024;
 const MAX_ITEMS = 64;
-const EXTENSIONS = [".ts", ".mjs", ".js"];
+
+/** The files a Pi extension starts from: one file of these kinds, or a folder's `index` file of these kinds. */
+export const EXTENSION_FILES = [".ts", ".js", ".mjs"];
+export const EXTENSION_ENTRIES = EXTENSION_FILES.map((suffix) => "index" + suffix);
+/** Whether an extension's entry file starts a folder (`extensions/<name>/index.ts`) rather than being the whole extension. */
+export const isFolderExtension = (location: string): boolean => EXTENSION_ENTRIES.includes(basename(location));
+/** "extensions/notes.ts" and "extensions/notes/index.ts" are both "notes". */
+export const extensionName = (location: string): string =>
+  isFolderExtension(location) ? basename(dirname(location)) : basename(location).replace(/\.[^.]+$/, "");
 
 export interface LayerItem {
   type: ItemType;
@@ -56,10 +64,10 @@ export function resource(root: string, type: ItemType, name: string): LayerItem 
   }
   if (type === "extensions") {
     // A same-name entry file wins over a folder.
-    const loose = EXTENSIONS.map((suffix) => base + suffix).find((path) => stat(path)?.isFile());
+    const loose = EXTENSION_FILES.map((suffix) => base + suffix).find((path) => stat(path)?.isFile());
     if (loose) return { type, name, location: loose };
     if (!stat(base)?.isDirectory()) return;
-    const location = ["index.ts", "index.js", "index.mjs"].map((name) => join(base, name)).find((path) => stat(path)?.isFile());
+    const location = EXTENSION_ENTRIES.map((name) => join(base, name)).find((path) => stat(path)?.isFile());
     if (!location) return;
     const companions = inventory(base, "skills").map((skill) => skill.location!);
     return { type, name, location, companions };
@@ -119,12 +127,13 @@ export function inventory(root: string, type: ItemType): LayerItem[] {
   if (!stat(root)?.isDirectory()) return [];
   const names = new Set<string>();
   for (const entry of entries(join(root, type))) {
-    const suffix = type === "extensions" ? /\.(ts|mjs|js)$/ : type === "mcp" ? /\.json$/ : /\.md$/i;
+    const suffixes = type === "extensions" ? EXTENSION_FILES : type === "mcp" ? [".json"] : [".md"];
+    const suffix = suffixes.find((suffix) => entry.name.toLowerCase().endsWith(suffix));
     const name =
       entry.isDirectory() && (type === "extensions" || type === "skills")
         ? entry.name
-        : entry.isFile() && type !== "skills" && suffix.test(entry.name)
-          ? entry.name.replace(suffix, "")
+        : entry.isFile() && type !== "skills" && suffix
+          ? entry.name.slice(0, -suffix.length)
           : undefined;
     if (validItemName(name)) names.add(name);
   }

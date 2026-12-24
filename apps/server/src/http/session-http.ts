@@ -23,7 +23,7 @@ import { attentionOf } from "../contract/attention.js";
 import { HOST_CONTRACT, hostApps, nowSummary, type ServerNow } from "../contract/host-bridge.js";
 import { listAgents } from "../core/agents/resolve.js";
 import { HostHttp } from "./host-http.js";
-import { body, failure, logFailure, sendJson, statusOf } from "./io.js";
+import { body, failure, logFailure, routeShape, sendJson, statusOf } from "./io.js";
 import { LiveStreams, MAX_FOLLOWED } from "./live-streams.js";
 import { exact, shaped, Uuid, type Same } from "./shape.js";
 import { Notifications } from "./notifications.js";
@@ -223,6 +223,7 @@ export class SessionHttp {
       return;
     }
     if (this.closed || this.requests >= 32) {
+      this.logger.event("http.reject", { outcome: "rejected", code: this.closed ? "closed" : "limit", route: routeShape(request.url) });
       sendJson(response, 503, { error: "limit" });
       return;
     }

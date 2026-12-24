@@ -18,14 +18,17 @@ import {
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { writeAtomic } from "../files.js";
+import { EXTENSION_ENTRIES, EXTENSION_FILES } from "../agents/resources.js";
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const LIMIT = 2 * 1024 * 1024;
-const ENTRY = /^(?:index\.)?(?:.+\.)?(?:ts|js|mjs|mts)$/;
 const FILE = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
 export const extensionNameValid = (value: unknown): value is string => typeof value === "string" && NAME.test(value);
 const hashValid = (value: unknown): value is string => typeof value === "string" && HASH.test(value);
+
+/** A saved extension's entry: a plain file name of a kind Pi extensions start from. */
+const entryValid = (entry: string) => FILE.test(entry) && EXTENSION_FILES.some((suffix) => entry.endsWith(suffix));
 
 type Snapshot = { entry: string; files: Map<string, Buffer>; hash: string };
 export type ExtensionChange = { name: string; revision: string; snapshot?: string; entry?: string; source?: string; scope?: "session" };
@@ -72,13 +75,11 @@ function snapshot(source: string, savedEntry?: string): Snapshot {
   }
   const folder = lstatSync(source).isDirectory();
   visit(source, "", 0);
-  const entries = savedEntry
-    ? [savedEntry]
-    : folder
-      ? ["index.ts", "index.js", "index.mjs", "index.mts"].filter((entry) => files.has(entry))
-      : [basename(source)];
-  if (entries.length !== 1 || !files.has(entries[0]!) || !FILE.test(entries[0]!) || !ENTRY.test(entries[0]!))
-    throw new Error("Give a Pi extension file or a folder with exactly one index.ts, index.js, index.mjs or index.mts.");
+  const entries = savedEntry ? [savedEntry] : folder ? EXTENSION_ENTRIES.filter((entry) => files.has(entry)) : [basename(source)];
+  if (entries.length !== 1 || !files.has(entries[0]!) || !entryValid(entries[0]!))
+    throw new Error(
+      `Give a Pi extension file or a folder with exactly one ${new Intl.ListFormat("en", { type: "disjunction" }).format(EXTENSION_ENTRIES)}.`,
+    );
   const entry = entries[0]!;
   const hash = createHash("sha256");
   hash.update(JSON.stringify(entry));
@@ -98,7 +99,7 @@ export class ExtensionRevisions {
         (change.scope === undefined || change.scope === "session") &&
         (change.snapshot === undefined
           ? change.entry === undefined
-          : hashValid(change.snapshot) && typeof change.entry === "string" && FILE.test(change.entry) && ENTRY.test(change.entry));
+          : hashValid(change.snapshot) && typeof change.entry === "string" && entryValid(change.entry));
       if (
         !Array.isArray(state.active) ||
         state.active.length > 16 ||

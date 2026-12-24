@@ -190,22 +190,23 @@ export class SessionRequests {
         },
       },
       sessions: {
-        start: async (start) =>
-          session(
-            id(
-              await answered({
-                verb: "start_session",
-                brief: start.brief,
-                ...(start.title !== undefined ? { title: start.title } : {}),
-                ...(start.agent !== undefined ? { agent: start.agent } : {}),
-                ...(start.folder !== undefined ? { folder: start.folder } : {}),
-                ...(start.model !== undefined ? { model: start.model } : {}),
-                ...(start.keep !== undefined ? { keep: start.keep } : {}),
-                ...(start.data !== undefined ? { data: start.data } : {}),
-                ...(start.tellAgent ? {} : { collect: true }),
-              }),
-            ),
-          ),
+        start: async (start) => {
+          const answer = await answered({
+            verb: "start_session",
+            brief: start.brief,
+            ...(start.title !== undefined ? { title: start.title } : {}),
+            ...(start.agent !== undefined ? { agent: start.agent } : {}),
+            ...(start.folder !== undefined ? { folder: start.folder } : {}),
+            ...(start.model !== undefined ? { model: start.model } : {}),
+            ...(start.keep !== undefined ? { keep: start.keep } : {}),
+            ...(start.data !== undefined ? { data: start.data } : {}),
+            ...(start.tellAgent ? {} : { collect: true }),
+          });
+          const started = session(id(answer));
+          const real = (answer.data as { session?: unknown }).session;
+          if (typeof real !== "string") throw new Error(answer.text);
+          return { ...started, session: real };
+        },
         startForPerson: async (start) =>
           id(
             await answered({
@@ -440,7 +441,7 @@ export class SessionRequests {
     const handle = started.handle(id, "schedule", added.id);
     return {
       ok: true,
-      text: `Scheduled (${handle}): ${describeSchedule(added)}, ${where}. The person sees it under Details → Started here.`,
+      text: `Scheduled (${handle}): ${describeSchedule(added)}, ${where}. The person sees it under Details › Started here.`,
       details: { schedule: added },
       data: { id: handle },
     };

@@ -2,9 +2,9 @@ import type { AppAnswer } from "./app.js";
 import type { LogLevel } from "./log.js";
 import type { Json } from "./stream-ops.js";
 import type { AgentDefinition } from "./agent-protocol.js";
-import type { ExtensionContribution, Item, SessionDoc, SessionInfo, ToolProgress } from "./protocol.js";
+import type { ExtensionContribution, Item, SessionDoc, SessionInfo, ToolProgress, ToolWords } from "./protocol.js";
 
-export type { AppAnswer, Json, LogLevel };
+export type { AppAnswer, Json, LogLevel, ToolWords };
 
 /**
  * What PiSpark gives an extension: `pispark`, beside Pi's own `pi`. An extension asks for it with
@@ -43,7 +43,7 @@ export interface Placement {
   component: URL | string;
   /** Tells several contributions to one point apart; a view needs one. */
   key?: string;
-  /** What the component is given besides `session` and `host`: JSON of at most 64 KiB. */
+  /** What the component is given besides `session`, `data` and `host` (names it can't use): JSON of at most 64 KiB. */
   props?: Record<string, unknown>;
   /** What the component may call (`host.call`). */
   calls?: Record<string, Call>;
@@ -57,6 +57,12 @@ export interface Placement {
   badge?: string | number;
   /** At `session.view`: about half the screen beside the conversation, not a column. */
   wide?: boolean;
+  /**
+   * At `item.tool:<name>`: keep the tool's calls in the conversation's activity line, in these
+   * words, with the component as what a call's row shows once opened. Without it the component is
+   * the whole call.
+   */
+  activity?: ToolWords;
 }
 /** A placed component: change what it shows, ask for it to be shown (a view), or take it away. */
 export interface Placed {
@@ -253,7 +259,8 @@ export interface PiSpark {
     place(point: Point, placement: Placement): Placed;
   };
   sessions: {
-    start(start: SessionStart): Promise<StartedSession>;
+    /** Resolves with it; `session` is its real id, for the page (`session.open`, `host.openSession`). */
+    start(start: SessionStart): Promise<StartedSession & { readonly session: string }>;
     /** Starts a conversation for the person; resolves with its id. */
     startForPerson(start: PersonStart): Promise<string>;
     /** One this session started (`session-1`), or another session by its link (`/#/s/<id>`): look and send. */

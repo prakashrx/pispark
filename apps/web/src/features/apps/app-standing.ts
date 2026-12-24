@@ -51,7 +51,10 @@ function lineOf(state: SessionState, own: SessionInfo | undefined, work: Session
   const all = own ? [own, ...work] : work;
   if (state === "needs-you") {
     const asking = all.find((session) => sessionState(session) === "needs-you");
-    const what = asking?.question ?? asking?.raised;
+    // Or a helper the idle app started, waiting on its question to the app.
+    const what = asking
+      ? (asking.question ?? asking.raised)
+      : work.find((session) => session.parent === own?.id && session.ask?.state === "asked")?.ask?.question;
     return what ? `Needs you: ${what}` : "Needs you";
   }
   if (state === "working") {

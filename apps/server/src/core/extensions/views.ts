@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionContribution } from "../../contract/protocol.js";
+import type { ExtensionContribution, ToolWords } from "../../contract/protocol.js";
 import type { Json } from "../../contract/stream-ops.js";
 import { RuntimeError } from "../runtime/errors.js";
 import { isInside } from "../files.js";
@@ -52,6 +52,41 @@ interface Placed {
   badge?: string;
   /** A whole view that asks for half the screen, not a column. */
   wide?: true;
+  /** A tool's calls kept in the activity line, in these words. */
+  activity?: ToolWords;
+}
+
+const PHRASE = /^\P{Cc}{1,60}$/u;
+const ARGUMENT = /^[\w-]{1,64}$/;
+
+/** A tool's words for the activity line, or a reason they don't fit. */
+function activityOf(value: unknown): ToolWords {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("activity must be { doing, done, object?, aside?, summary? }");
+  const { doing, done, object, aside, summary, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length) throw new Error(`unknown field activity.${Object.keys(rest)[0]}`);
+  const phrase = (text: unknown, what: string) => {
+    if (typeof text !== "string" || !PHRASE.test(text.trim())) throw new Error(`activity.${what} is 1 to 60 characters`);
+    return text.trim();
+  };
+  const name = (text: unknown, what: string) => {
+    if (text === undefined) return undefined;
+    if (typeof text !== "string" || !ARGUMENT.test(text)) throw new Error(`activity.${what} is a field's name`);
+    return text;
+  };
+  if (summary !== undefined && (!Array.isArray(summary) || summary.length !== 2))
+    throw new Error("activity.summary is [one, many], many with {n}");
+  const words: ToolWords = { doing: phrase(doing, "doing"), done: phrase(done, "done") };
+  const argument = name(object, "object");
+  const field = name(aside, "aside");
+  if (argument) words.object = argument;
+  if (field) words.aside = field;
+  if (summary) {
+    const many = phrase(summary[1], "summary");
+    if (!many.includes("{n}")) throw new Error("activity.summary's second phrase says {n}");
+    words.summary = [phrase(summary[0], "summary"), many];
+  }
+  return words;
 }
 
 /** A view's badge as it is shown: a count above zero, or one to eight characters. Nothing, an empty text and zero show none. */
@@ -82,6 +117,15 @@ function json(value: unknown, what: string): Json | undefined {
   return JSON.parse(text) as Json;
 }
 
+/** Props, which every component gets beside PiSpark's own `session`, `data` and `host`: none may take their names. */
+function propsOf(value: unknown): Json | undefined {
+  const props = json(value, "props");
+  const taken = props && typeof props === "object" && !Array.isArray(props) ? GIVEN.find((name) => name in props) : undefined;
+  if (taken) throw new Error(`props can't have ${taken}: PiSpark gives every component its own ${taken}. Use another name`);
+  return props;
+}
+const GIVEN = ["session", "data", "host"];
+
 function calls(value: unknown): Record<string, Call> {
   if (value === undefined) return {};
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("calls must be an object of functions");
@@ -106,6 +150,8 @@ export class ExtensionViews {
   private readonly points: ReadonlySet<string>;
   private closed = false;
   private initial?: { root: string; compiling: Set<Promise<string>> };
+  /** The last few things that could not be placed or compiled, each one line: kept for the app check. */
+  private problems: string[] = [];
 
   constructor(
     extensionFolders: string[],
@@ -185,13 +231,24 @@ export class ExtensionViews {
     try {
       this.placeOrThrow(data);
     } catch (error) {
-      this.host.failed(`A view was not placed: ${(error as Error).message}`);
+      this.fail(`A view was not placed: ${(error as Error).message}`);
     }
+  }
+  /** Says it in the session, and keeps it for `failures()`: a saved notice is not read back. */
+  private fail(message: string): void {
+    this.problems = [...this.problems, message.replace(/\s+/g, " ").slice(0, 500)].slice(-5);
+    this.host.failed(message);
+  }
+  /** What could not be placed or compiled lately, for whoever checks the session's views. */
+  failures(): readonly string[] {
+    return this.problems;
   }
   private placeOrThrow(data: unknown): void {
     if (this.closed) return;
     if (!data || typeof data !== "object" || Array.isArray(data))
-      throw new Error("expected { point, component, props?, calls?, files?, writable?, key?, title?, attention?, badge?, wide? }");
+      throw new Error(
+        "expected { point, component, props?, calls?, files?, writable?, key?, title?, attention?, badge?, wide?, activity? }",
+      );
     const {
       point,
       key = "",
@@ -204,6 +261,7 @@ export class ExtensionViews {
       calls: given,
       files,
       writable,
+      activity,
       ...rest
     } = data as Record<string, unknown>;
     if (Object.keys(rest).length) throw new Error(`unknown field ${Object.keys(rest)[0]}`);
@@ -215,6 +273,8 @@ export class ExtensionViews {
     if (!view && attention !== undefined) throw new Error(`${point} takes no attention: only a view does`);
     if (!view && badge !== undefined) throw new Error(`${point} takes no badge: only a view does`);
     if (!view && wide !== undefined) throw new Error(`${point} takes no wide: only a view does`);
+    if (activity !== undefined && !point.startsWith("item.tool:")) throw new Error(`${point} takes no activity: only a tool does`);
+    const words = activity === undefined ? undefined : activityOf(activity);
     if (!view && title !== undefined && (typeof title !== "string" || !TITLE.test(title.trim())))
       throw new Error("a title is 1 to 40 characters");
     const id = `${point}\u0000${key}`;
@@ -239,7 +299,7 @@ export class ExtensionViews {
       point,
       key,
       file,
-      props: json(props, "props"),
+      props: propsOf(props),
       calls: calls(given),
       files: folder,
       ...(writable ? { writable } : {}),
@@ -250,6 +310,7 @@ export class ExtensionViews {
       ...(view ? { attention: (previous?.attention ?? 0) + (attention ? 1 : 0) } : {}),
       ...(view ? { badge: badgeOf(badge) } : {}),
       ...(wide === true ? { wide } : {}),
+      ...(words ? { activity: words } : {}),
     };
     this.placed.set(id, entry);
     this.host.changed();
@@ -268,7 +329,7 @@ export class ExtensionViews {
         this.compiled.delete(file);
         if (this.closed || this.placed.get(id) !== entry) return;
         this.placed.delete(id);
-        this.host.failed(`The view ${file} could not be compiled: ${error.message.slice(0, 500)}`);
+        this.fail(`The view ${file} could not be compiled: ${error.message.slice(0, 500)}`);
         this.host.changed();
       },
     );
@@ -373,7 +434,7 @@ export class ExtensionViews {
 
   /** What the browser mounts: compiled contributions, in the order they were placed. */
   view(): ExtensionContribution[] {
-    return [...this.placed.values()].flatMap(({ point, key, url, props, title, attention, badge, wide }) =>
+    return [...this.placed.values()].flatMap(({ point, key, url, props, title, attention, badge, wide, activity }) =>
       url
         ? [
             {
@@ -385,6 +446,7 @@ export class ExtensionViews {
               ...(attention ? { attention } : {}),
               ...(badge ? { badge } : {}),
               ...(wide ? { wide } : {}),
+              ...(activity ? { activity } : {}),
             },
           ]
         : [],

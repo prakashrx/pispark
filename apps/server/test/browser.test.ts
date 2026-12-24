@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,7 +11,7 @@ import { reason, told } from "../../../plugins/extensions/browser/act.js";
 import { browser } from "../../../plugins/extensions/browser/index.js";
 import type { PiSpark } from "../src/extension.js";
 import { changed, controls, find, fit, named, near } from "../../../plugins/extensions/browser/outline.js";
-import { Visit, address, launch, sizeOf } from "../../../plugins/extensions/browser/visit.js";
+import { Visit, address, cached, launch, sizeOf } from "../../../plugins/extensions/browser/visit.js";
 
 const OUTLINE = [
   "- main [ref=e2]:",
@@ -69,6 +69,25 @@ test("only web addresses open, and a bare host gets its scheme", () => {
   assert.equal(address(" https://example.com/a?b=1 "), "https://example.com/a?b=1");
   for (const refused of ["file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "ftp://example.com", ""])
     assert.throws(() => address(refused), /web address/);
+});
+
+test("the Chromiums Playwright downloaded are found in its cache, newest first, whatever version it expects", async () => {
+  const cache = await mkdtemp(join(tmpdir(), "pispark-playwright-"));
+  const program = async (...parts: string[]) => {
+    await mkdir(join(cache, ...parts.slice(0, -1)), { recursive: true });
+    await writeFile(join(cache, ...parts), "");
+    return join(cache, ...parts);
+  };
+  try {
+    const older = await program("chromium-1200", "chrome-linux64", "chrome");
+    const newer = await program("chromium_headless_shell-1255", "chrome-headless-shell-linux64", "chrome-headless-shell");
+    await program("firefox-1572", "firefox", "firefox");
+    await mkdir(join(cache, "chromium-1300", "chrome-linux64"), { recursive: true }); // a download that never finished
+    assert.deepEqual(cached(cache), [newer, older]);
+    assert.deepEqual(cached(join(cache, "none")), []);
+  } finally {
+    await rm(cache, { recursive: true, force: true });
+  }
 });
 
 test("a size is a name or a width and height", () => {

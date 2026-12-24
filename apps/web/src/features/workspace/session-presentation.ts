@@ -87,13 +87,16 @@ export const sessionRoute = (session: Pick<SessionInfo, "id" | "app" | "agent">)
 type StateFields = Pick<SessionInfo, "status" | "interrupted" | "waiting" | "queued" | "raised">;
 /**
  * A session's mark speaks for the sessions it started, which have no rows of their own: it needs
- * you when one of them does, and it is working while any of them still has its ask open.
+ * you when one of them does, or when one waits on a question to it while it is idle, and it is
+ * working while any of them still works or waits.
  */
 export function parentState(session: StateFields, children: Pick<SessionInfo, keyof StateFields | "ask">[]): SessionState {
   const own = sessionState(session);
   if (own === "needs-you" || children.some((child) => sessionState(child) === "needs-you")) return "needs-you";
   if (own) return own;
-  return children.some((child) => child.ask && ["working", "waiting", "asked"].includes(child.ask.state)) ? "working" : "";
+  // Idle itself, nothing will answer a child's question to it unless you step in.
+  if (children.some((child) => child.ask?.state === "asked")) return "needs-you";
+  return children.some((child) => child.ask && ["working", "waiting"].includes(child.ask.state)) ? "working" : "";
 }
 /** A session's state in words; empty when there is nothing to say. */
 export function sessionStatus(session?: StateFields): string {

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { request, type IncomingMessage, type ServerResponse } from "node:http";
 import { livePage, observeLive } from "./fixtures/live-client.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
+import { SafeLogger } from "../src/core/logger.js";
 import { bundledTransportPatched } from "../src/core/runtime/transport-gate.js";
 import { eventually } from "./fixtures/local-provider.js";
 import { selectLocal } from "./fixtures/home.js";
@@ -162,6 +163,36 @@ test("SessionHttp: a quick command is answered settled in one trip; a reply is a
   assert.equal(reply.state, "accepted", "a reply never holds its answer");
   // Stopping it is quick: answered settled.
   assert.equal((await f.post({ type: "cancel", sessionId: created.sessionId })).state, "settled");
+});
+
+test("SessionHttp: a request turned away because 32 are already open is answered busy and leaves a log line", async (t) => {
+  const logs: string[] = [];
+  const f = await fixture(t, {}, {}, new SafeLogger({ sink: async (line) => void logs.push(line) }));
+  // 32 commands whose bodies never come hold every place.
+  const held = Array.from({ length: 32 }, () => {
+    const req = request(`${f.base}/api/commands`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: f.base, "Content-Length": "100" },
+    });
+    req.on("error", () => {});
+    req.flushHeaders();
+    return req;
+  });
+  t.after(() => held.forEach((req) => req.destroy()));
+  const id = randomUUID();
+  const upload = () => fetch(`${f.base}/api/sessions/${id}/attachments`, { method: "POST", headers: { Origin: f.base }, body: "x" });
+  // Until all 32 have reached the server, the upload is answered on its own (no such session).
+  let status = 0;
+  for (let tries = 0; tries < 100 && status !== 503; tries++) status = (await upload()).status;
+  assert.equal(status, 503);
+  const reject = () => logs.map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l.event === "http.reject");
+  await eventually(() => reject() !== undefined);
+  const line = reject()!;
+  assert.deepEqual(
+    { outcome: line.outcome, code: line.code, route: line.route },
+    { outcome: "rejected", code: "limit", route: "/api/sessions/:id/attachments" },
+  );
+  assert(!logs.some((l) => l.includes(id)), "the session id is never logged");
 });
 
 test("SessionHttp: a loopback Host on another port is this computer (an SSH tunnel); look-alikes and cross-origin pages are not", async (t) => {
@@ -466,7 +497,8 @@ for (const boundary of ["retained", "pending"] as const) {
         text: "overflow",
       }),
     });
-    assert.equal(overflow.status, 429);
+    // Only commands still running fill the limit; settled ones never refuse the next.
+    assert.equal(overflow.status, boundary === "pending" ? 429 : 202);
     const cancel = await f.post({ type: "cancel", sessionId: ids[0] });
     const stop = await f.post({ type: "stop", sessionId: ids.at(-1) });
     release?.();
@@ -497,7 +529,14 @@ test("SessionHttp: repeated pending lifecycle controls share a retained canonica
   assert.equal(calls, 1);
   release();
   assert.equal((await f.settle(first)).outcome, "completed");
-  for (let i = 0; i < 31; i++) await f.settle(await f.post({ type: "stop", sessionId: randomUUID() }));
+  // Finished controls never count against the limit; only those still running do.
+  for (let i = 0; i < 40; i++) await f.settle(await f.post({ type: "stop", sessionId: randomUUID() }));
+  let open!: () => void;
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  t.mock.method(f.runtime, "stop", async () => held);
+  const pending = await Promise.all(Array.from({ length: 16 }, () => f.post({ type: "stop", sessionId: randomUUID() })));
   const response = await fetch(`${f.base}/api/commands`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -512,6 +551,14 @@ test("SessionHttp: repeated pending lifecycle controls share a retained canonica
   // Lifecycle flooding cannot consume ordinary admission or evict accepted receipts.
   await f.create("b");
   assert.equal((await fetch(`${f.base}/api/receipts/${first.commandId}`)).status, 200);
+  open();
+  for (const each of pending) await f.settle(each);
+});
+
+test("SessionHttp: finished commands never refuse the next", async (t) => {
+  const f = await fixture(t);
+  const id = await f.create("a");
+  for (let i = 0; i < 300; i++) assert.equal((await f.settle(await f.post({ type: "seen", sessionId: id }))).outcome, "completed");
 });
 
 test("SessionHttp: a create command for a project agent carries no folder", async (t) => {

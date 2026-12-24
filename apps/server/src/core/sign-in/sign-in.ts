@@ -23,6 +23,8 @@ const plain = (value: string) =>
   bounded(value)
     .trim()
     .replace(/\s*:\s*$/, "");
+/** A method's name without the note Pi adds for a terminal: "Copy code login (headless)" is "Copy code login". */
+export const methodName = (label: string) => bounded(label, 256).replace(/\s*\([^)]*\)\s*$/, "") || bounded(label, 256);
 /**
  * The method that suits where the browser is, among a flow's choice of methods. A method called
  * `browser` sends the browser back to this computer, which only works when the browser is on it;
@@ -211,7 +213,7 @@ export class SignIns {
         type: p.type,
         options: p.options.map((o) => ({
           id: bounded(o.id, 256),
-          label: bounded(o.label, 256),
+          label: methodName(o.label),
           description: o.description ? bounded(o.description) : undefined,
         })),
         recommended: recommended(p.options, t.where),

@@ -102,7 +102,7 @@
       <div class="where text-sm" class:attention={expired}>
         <p class="font-medium">{expired ? "Get a new code" : "Where codes come from"}</p>
         <ul>
-          <li>On a device that’s already paired: Settings → Remote access → <strong>Pair a device</strong></li>
+          <li>On a device that’s already paired: Settings › Remote access › <strong>Pair a device</strong></li>
           <li>On the computer running PiSpark, in its terminal: <code>pispark pair</code></li>
         </ul>
       </div>

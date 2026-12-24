@@ -148,7 +148,7 @@ test("custom entries, summaries and clipped parts keep their identity", () => {
   expect(itemText(item("user", [text("a"), text("b")]))).toBe("a\nb");
 });
 
-test("a call's diff and images come out of its activity into the message, in order", () => {
+test("a call that changed a file is its diff alone, with its images after; the calls around it stay in activity lines", () => {
   n = 0;
   const details = { patch: ["--- a.ts", "+++ a.ts", "@@ -1 +1 @@", "-a", "+b", ""].join(String.fromCharCode(10)), diff: "x" };
   const turns = buildTurns(
@@ -171,7 +171,7 @@ test("a call's diff and images come out of its activity into the message, in ord
   const image = turns[0]!.segments[2]!;
   expect(image.kind === "image" && [image.part, image.mimeType, image.itemId]).toEqual([1, "image/png", expect.any(String)]);
   const first = turns[0]!.segments[0]!;
-  expect(first.kind === "activity" && first.calls.map((c) => c.name)).toEqual(["read", "edit"]);
+  expect(first.kind === "activity" && first.calls.map((c) => c.name)).toEqual(["read"]);
 });
 
 test("an SVG a tool wrote is drawn from its arguments once the write is done", () => {
@@ -237,7 +237,7 @@ test("a tool an extension placed a component for is drawn by it alone; custom it
     item("custom", [text("saved")], { customType: "note" }),
   ];
   const plain = buildTurns(items, { running: false });
-  expect(plain[0]!.segments.map((s) => s.kind)).toEqual(["activity", "diff", "custom"]);
+  expect(plain[0]!.segments.map((s) => s.kind)).toEqual(["diff", "custom"]);
   const placed = buildTurns(items, { running: false, placed: (point) => point === "item.tool:edit" });
   // The component is the whole call: no activity line, no default diff.
   expect(placed[0]!.segments.map((s) => s.kind)).toEqual(["view", "custom"]);
@@ -245,6 +245,40 @@ test("a tool an extension placed a component for is drawn by it alone; custom it
   expect(pointOf(view!)).toEqual({ point: "item.tool:edit", data: expect.objectContaining({ name: "edit", status: "done" }) });
   expect(pointOf(custom!)).toEqual({ point: "item.custom:note", data: expect.objectContaining({ customType: "note" }) });
   expect(pointOf(plain[0]!.segments[0]!)).toBeUndefined();
+});
+
+test("a tool whose extension keeps it in the activity line joins the line, in the extension's words", () => {
+  n = 0;
+  const words = {
+    doing: "Searching the web for",
+    done: "Searched",
+    object: "query",
+    aside: "service",
+    summary: ["searched the web", "searched the web {n} times"] as [string, string],
+  };
+  const items = [
+    item("user", [text("go")]),
+    item("assistant", [call("c1", "web_search", { query: "pi pricing" }), call("c2", "web_search", { query: "exa" }), call("c3", "bash")]),
+    item("toolResult", [text("found")], { callId: "c1", details: { service: "Tavily" }, toolName: "web_search" }),
+    item("toolResult", [text("found")], { callId: "c2", details: { service: "Exa" }, toolName: "web_search" }),
+    result("c3"),
+  ];
+  const [turn] = buildTurns(items, {
+    running: false,
+    placed: (point) => point === "item.tool:web_search",
+    activity: (tool) => (tool === "web_search" ? words : undefined),
+  });
+  const segment = turn!.segments[0]!;
+  expect(turn!.segments.map((s) => s.kind)).toEqual(["activity"]);
+  if (segment.kind !== "activity") return;
+  expect(summarizeCalls(segment.calls)).toBe("Searched the web 2 times, ran 1 command");
+  expect(describeCall(segment.calls[0]!)).toEqual({
+    doing: "Searching the web for",
+    done: "Searched",
+    object: "pi pricing",
+    aside: "Tavily",
+  });
+  expect(summarizeCalls(segment.calls.slice(0, 1))).toBe("Searched the web");
 });
 
 test("a notice kept in the session's history is a notice where it happened", () => {

@@ -89,6 +89,8 @@ interface Entry {
 
 /** How long an answer waits for a quick command to settle, so it needs no separate check. */
 const QUICK_MS = 1500;
+/** Settled receipts kept for clients that lost an answer. */
+const KEPT_SETTLED = 1024;
 /**
  * Commands that run on (a reply, an edit's reply, a compaction) or wait their turn behind the agent's
  * own handling (a steer, a follow-up). Their answer never waits.
@@ -97,8 +99,10 @@ const RUNS_ON = new Set(["start", "edit", "compact", "steer", "follow-up"]);
 
 /**
  * Commands and their receipts. A command is accepted at once and runs on; its receipt settles when it
- * ends and is kept ten minutes after, so a client that lost the answer can read it again. Receipts live
- * in memory only: after a restart, unknown does not mean it never ran.
+ * ends and is kept ten minutes after, so a client that lost the answer can read it again. Only commands
+ * still running count against the limits: when too many settled receipts are kept, the oldest go first,
+ * so a burst of finished commands never refuses the next. Receipts live in memory only: after a
+ * restart, unknown does not mean it never ran.
  */
 export class Commands {
   private readonly receipts = new Map<string, Entry>();
@@ -144,12 +148,11 @@ export class Commands {
       // Return the canonical retained receipt, not an unbounded alias per retry.
       if (duplicate) return { ...duplicate.receipt };
     }
-    const pool = [...this.receipts.values()].filter((e) => Boolean(e.lifecycle) === Boolean(lifecycle));
+    const running = [...this.receipts.values()].filter(
+      (e) => e.receipt.state === "accepted" && Boolean(e.lifecycle) === Boolean(lifecycle),
+    );
     // A start stays pending while its prompt waits for a turn and runs; there is at most one per session.
-    if (
-      pool.length >= (lifecycle ? 32 : 256) ||
-      (command.type !== "start" && pool.filter((e) => e.receipt.state === "accepted" && !e.start).length >= 16)
-    )
+    if (running.length >= (lifecycle ? 32 : 256) || (command.type !== "start" && running.filter((e) => !e.start).length >= 16))
       throw new RuntimeError("limit");
     const receipt: Receipt = {
       commandId: command.commandId,
@@ -179,7 +182,13 @@ export class Commands {
   }
 
   private prune() {
-    for (const [id, entry] of this.receipts) if (entry.receipt.state === "settled" && entry.expires < Date.now()) this.receipts.delete(id);
+    const settled = [...this.receipts].filter(([, entry]) => entry.receipt.state === "settled");
+    // Oldest first; past the cap, even a receipt still within its ten minutes goes.
+    settled.sort(([, a], [, b]) => a.expires - b.expires);
+    const over = settled.length - KEPT_SETTLED;
+    settled.forEach(([id, entry], index) => {
+      if (index < over || entry.expires < Date.now()) this.receipts.delete(id);
+    });
   }
 
   private async run(command: Command, receipt: Receipt) {

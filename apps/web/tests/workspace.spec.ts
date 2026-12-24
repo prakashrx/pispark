@@ -57,11 +57,22 @@ hostedTest("keyboard selectors, independent draft composers and sidebar navigati
   await expect(page.getByRole("textbox", { name: /Reply to session/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Style", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add context", exact: true })).toHaveCount(0);
+  // Enter while the typed folder is still being looked up chooses it once the answer comes.
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const lookup = (url: URL) => url.pathname === "/api/folders" && url.searchParams.get("path") === otherFolder;
+  await page.route(lookup, async (route) => {
+    await answered;
+    await route.continue();
+  });
   await folderButton(page).click();
   await page.getByRole("combobox", { name: "Folder path" }).fill(otherFolder);
+  await expect(page.getByRole("status").filter({ hasText: "Looking…" })).toBeVisible();
   await capture(page, info, "folder-popup");
   await page.keyboard.press("Enter");
+  answer();
   await expect(page.getByRole("button", { name: otherFolderLabel, exact: true })).toBeFocused();
+  await page.unroute(lookup);
   await page
     .getByRole("button", {
       name: "Agent: Default",

@@ -14,7 +14,7 @@
       "browser": {
         "type": "text",
         "label": "Browser",
-        "help": "The path of a browser to use. Leave empty to use Edge, then Chrome, then a Chromium on the path."
+        "help": "The path of a browser to use. Leave empty to use Edge, then Chrome, then a Chromium on the path, then the Chromium Playwright downloaded."
       }
     }
   },

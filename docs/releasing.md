@@ -19,7 +19,7 @@ An install follows one channel ([install](install.md)): Stable sees only Stable 
 
 1. The change comes with its notes: lines added to `docs/releases/<version>.md` for the version in `package.json` (see [Release notes](#release-notes)).
 2. CI (`.github/workflows/ci.yml`) runs the checks, the tests, the build, the smoke run and the browser suite. A pull request that changes how releases are made or what goes in them (the release workflow or script, package files, the launcher) also rehearses the release: `<version>-pr.<number>` is built for every platform and its archives collected and checked as publishing would, with nothing signed or published.
-3. After the merge, when CI passes on main, `.github/workflows/release.yml` builds the archives for Windows x64, Linux x64 and Linux arm64 and publishes a Latest prerelease, `<version>-main.<run>`, whose text is the notes file. It keeps the newest 10 builds of main and deletes older ones.
+3. After the merge, `.github/workflows/release.yml` builds the archives for Windows x64, Linux x64 and Linux arm64 while CI runs, and once CI passes on that commit publishes a Latest prerelease, `<version>-main.<run>`, whose text is the notes file. It keeps the newest 10 builds of main and deletes older ones.
 
 Nothing else is needed: a Latest install offers the new build on its About page.
 
@@ -41,7 +41,7 @@ One file per version, `docs/releases/<version>.md`, written in the same change a
 
 - **Who they are for:** the person using PiSpark. They say what changes for them, why it is better, and what they need to do, if anything. They are not a record of the code; [AGENTS.md](../AGENTS.md) holds the rule and the style.
 - **What gets a note:** anything a person can see, and anything that changes what an agent or an extension can do. Fixes and internal work nobody would notice need none.
-- **Where they show:** a release's page on GitHub starts with them, followed by how to install and GitHub's own list of what was merged. In PiSpark, **Settings → About** has "What's new" beside the version, which unfolds the notes of the version that runs, read from the files the release carries (`GET /api/host/notes`), so it works offline. When an update is available, "What's new" in that notice opens the new release's page.
+- **Where they show:** a release's page on GitHub starts with them, followed by how to install and GitHub's own list of what was merged. In PiSpark, **Settings › About** has "What's new" beside the version, which unfolds the notes of the version that runs, read from the files the release carries (`GET /api/host/notes`), so it works offline. When an update is available, "What's new" in that notice opens the new release's page.
 - **No notes, no release:** the workflow stops when `docs/releases/<version>.md` is missing or empty, and a test (`apps/server/test/release-notes.test.ts`) fails before that, when the version in `package.json` has no notes file.
 - **Several branches at once:** the files merge by keeping both sides' lines (`merge=union` in `.gitattributes`), so two changes that each add notes do not conflict in a local merge or rebase. If a pull request still shows a conflict in that file, merge main into the branch locally, where it resolves itself. Read the file after such a merge: the order may need a touch.
 

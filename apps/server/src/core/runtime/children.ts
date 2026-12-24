@@ -140,7 +140,7 @@ export class Children implements Kind {
       ok: true,
       text: `Started "${titleOf(session.metadata)}" (${handle}). It works on its own; its answer arrives here as a message when it is done.${request.keep ? " It is kept after that: pispark_send tells it more, and pispark_stop puts it away." : ""}`,
       details: { id: doc.id },
-      data: { id: handle },
+      data: { id: handle, session: doc.id },
     };
   }
 
