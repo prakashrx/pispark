@@ -64,6 +64,8 @@ export class Pane {
   private line = "";
   /** When the view last said it is on screen. */
   private seen = 0;
+  /** Pictures being written or deleted, so the session's end can wait for them. */
+  private readonly busy = new Set<Promise<unknown>>();
 
   /** The view and the line, once placed. */
   private view?: Placed;
@@ -181,7 +183,7 @@ export class Pane {
       const picture = this.latest;
       if (!picture || !page) return;
       const frame = ++this.frames;
-      void this.keep(page, `page-${frame}.jpg`, picture).then(
+      this.track(this.keep(page, `page-${frame}.jpg`, picture)).then(
         (kept) => {
           if (!kept) return;
           // A slow write can finish after a newer one: the view keeps the newer picture.
@@ -203,8 +205,21 @@ export class Pane {
     return false;
   }
 
+  /** Resolves once no picture is being written or deleted: after the browser is gone, its pictures are too. */
+  async cleared(): Promise<void> {
+    while (this.busy.size) await Promise.all(this.busy);
+  }
+
+  private track<T>(work: Promise<T>): Promise<T> {
+    const settled = work.catch(() => {});
+    this.busy.add(settled);
+    void settled.finally(() => this.busy.delete(settled));
+    return work;
+  }
+
+  /** Deletes a picture. On Windows a file just written can be held open a moment: the delete is tried again. */
   private drop(file: string): void {
-    void rm(join(this.folder, file), { force: true }).catch(() => {});
+    void this.track(rm(join(this.folder, file), { force: true, recursive: true, maxRetries: 3 })).catch(() => {});
   }
 
   private offer(show = false): void {

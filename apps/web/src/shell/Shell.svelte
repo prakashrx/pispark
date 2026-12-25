@@ -35,6 +35,7 @@
     const start = () =>
       (loading ??= load().then(
         async (module) => {
+          if (closed) return; // the shell is gone: nothing to show it in
           const focused = document.activeElement?.tagName === "MAIN";
           state.screen = module.default;
           state.failed = false;
@@ -57,6 +58,9 @@
       start,
     };
   }
+  /** The shell has been taken down (a test's page torn down): a screen that arrives after is not shown. */
+  let closed = false;
+  onMount(() => () => (closed = true));
   const Archived = later(() => import("../features/workspace/ArchivedScreen.svelte"));
   const Agents = later(() => import("../features/agent/AgentsScreen.svelte"));
   const Settings = later(() => import("../features/settings/SettingsScreen.svelte"));

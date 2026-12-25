@@ -77,7 +77,10 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
   const calls = person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what));
   pane.calls = calls;
   visit.onClose = (asleep) => (asleep ? pane.asleep() : pane.gone());
-  pi.on("session_shutdown", () => visit.close());
+  pi.on("session_shutdown", async () => {
+    await visit.close();
+    await pane.cleared();
+  });
   pi.on("session_start", (_event, ctx) => {
     pane.folder = folder(ctx);
     // A page the agent opened is one quiet line in the conversation, which opens the Browser view on that page.

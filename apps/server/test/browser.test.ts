@@ -735,7 +735,6 @@ describe("the browser tools, with this machine's browser", () => {
     await tools.end();
     await assert.rejects(tools.run("look", {}), /No page is open/);
     assert.deepEqual(tools.view(), { point: "session.view", key: "browser" }, "the view goes when the browser closes");
-    await new Promise((resolve) => setTimeout(resolve, 200));
     assert.deepEqual(
       readdirSync(folder).filter((file) => file.endsWith(".jpg")),
       [],
