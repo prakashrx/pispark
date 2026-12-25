@@ -718,3 +718,20 @@ export const icons = {
   ],
 } as const;
 export type IconName = keyof typeof icons;
+
+/** What every icon's `<svg>` carries besides its class. */
+export const iconFrame = { "aria-hidden": "true", fill: "none", stroke: "currentColor", viewBox: "0 0 24 24" } as const;
+
+/** The same drawing as `Icon`, as an element, for controls that build their own DOM (the message box's chips). */
+export function iconElement(name: IconName, className = ""): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", className);
+  for (const [key, value] of Object.entries(iconFrame)) svg.setAttribute(key, value);
+  for (const shape of icons[name]) {
+    const node = document.createElementNS(ns, shape.tag);
+    for (const [key, value] of Object.entries(shape.attrs)) node.setAttribute(key, value);
+    svg.append(node);
+  }
+  return svg;
+}

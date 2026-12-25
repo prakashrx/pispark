@@ -35,6 +35,7 @@
    * deleted like one character, and keep their place. Files pasted or dropped are handed to `onfiles`,
    * which answers the tokens to insert where they landed. Enter submits; Shift+Enter starts a new line.
    */
+  import { iconElement } from "./icons";
   let {
     value,
     tokens,
@@ -167,7 +168,7 @@
     remove.type = "button";
     remove.className = "rich-token-remove";
     remove.tabIndex = -1;
-    remove.textContent = "×";
+    remove.append(iconElement("close", "h-3.5 w-3.5"));
     remove.setAttribute("aria-label", `Remove ${t.label}`);
     remove.addEventListener("mousedown", (event) => event.preventDefault());
     remove.addEventListener("click", () => {
@@ -418,17 +419,16 @@
   }
   .rich-input :global(.rich-token-remove) {
     display: none;
+    place-items: center;
     border: 0;
     background: transparent;
     padding: 0 0.125rem;
     color: var(--muted-foreground);
     cursor: pointer;
-    font-size: 0.875rem;
-    line-height: 1;
   }
   .rich-input :global(.rich-token:hover .rich-token-remove),
   .rich-input :global(.rich-token[data-state="failed"] .rich-token-remove) {
-    display: inline;
+    display: inline-grid;
   }
   @media (pointer: coarse) {
     .rich-input :global(.rich-token) {
@@ -436,7 +436,6 @@
     }
     .rich-input :global(.rich-token .rich-token-remove) {
       display: inline-grid;
-      place-items: center;
       min-width: 2rem;
       min-height: 2rem;
     }
@@ -448,9 +447,9 @@
     width: 1.05rem;
     height: 1.05rem;
     border: 1px solid var(--border);
+    padding: 0;
     border-radius: 50%;
     background: var(--background);
-    font-size: 0.75rem;
   }
   @media (pointer: coarse) {
     .rich-input :global(.rich-token-picture .rich-token-remove) {

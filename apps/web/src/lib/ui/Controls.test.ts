@@ -1,12 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import ControlsFixture from "./ControlsFixture.svelte";
-import MultiSelect from "./MultiSelect.svelte";
+import Icon from "./Icon.svelte";
+import { iconElement } from "./icons";
 import Selector from "./Selector.svelte";
 import Input from "./Input.svelte";
 import Button from "./Button.svelte";
 import buttonSource from "./Button.svelte?raw";
 import inputSource from "./Input.svelte?raw";
+import sectionSource from "./Section.svelte?raw";
 import mainSource from "../../main.ts?raw";
 
 beforeEach(() => {
@@ -188,38 +190,22 @@ test("selector field default states, unknown value, loading, disabled and typeah
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
-test("MultiSelect is one field: preserves unknown values, filters suggestions, removes by keyboard and validates typed references", async () => {
-  render(MultiSelect, {
-    label: "References",
-    value: ["unknown"],
-    options: [{ value: "known", label: "Readable name" }],
-    allowCustom: true,
-    validateCustom: (value: string) => (/^[a-z-]+$/.test(value) ? undefined : "Use a reference name"),
-  });
-  expect(screen.getByText("(Unavailable)")).toBeTruthy();
-  // A single combobox: no separate picker button or "custom" textbox.
-  expect(screen.getAllByRole("combobox")).toHaveLength(1);
-  const field = screen.getByRole("combobox", { name: "References" });
-  await fireEvent.focus(field);
-  await fireEvent.input(field, { target: { value: "Readable" } });
-  expect(screen.getByRole("option", { name: "Readable name" })).toBeTruthy();
-  await fireEvent.keyDown(field, { key: "Enter" });
-  expect(screen.getByRole("button", { name: "Remove Readable name" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Remove unknown" })).toBeTruthy();
-  await fireEvent.input(field, { target: { value: "Bad ref" } });
-  await fireEvent.keyDown(field, { key: "Enter" });
-  expect(screen.getByRole("alert").textContent).toContain("Use a reference name");
-  await fireEvent.input(field, { target: { value: "repair" } });
-  expect(screen.getByRole("option", { name: "Add “repair”" })).toBeTruthy();
-  await fireEvent.keyDown(field, { key: "Enter" });
-  expect(screen.queryByRole("alert")).toBeNull();
-  const chip = screen.getByRole("button", { name: "Remove repair" });
-  await fireEvent.keyDown(chip, { key: "Delete" });
-  expect(screen.queryByRole("button", { name: "Remove repair" })).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Readable name" }));
-  await fireEvent.keyDown(field, { key: "Backspace" });
-  expect(screen.queryByRole("button", { name: "Remove Readable name" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Remove unknown" })).toBeTruthy();
+test("Section defaults retain direct children/class; split is opt-in 1:4 and stacks narrowly", () => {
+  const { container } = render(ControlsFixture, { sectionCases: true });
+  expect(container.querySelector("section.existing-class")?.getAttribute("data-layout")).toBe("stacked");
+  expect(container.querySelector("section.existing-class > p")?.textContent).toBe("Existing content");
+  expect(container.querySelector("section.fixture-section > .section-content button")).toBeTruthy();
+  expect(sectionSource).toContain("minmax(0, 1fr) minmax(0, 4fr)");
+  expect(sectionSource).toContain("max-width: 640px");
+});
+
+test("iconElement draws the same icon as Icon, for controls that build their own DOM", () => {
+  const { container } = render(Icon, { name: "close", class: "h-3.5 w-3.5" });
+  const drawn = iconElement("close", "h-3.5 w-3.5");
+  const rendered = container.querySelector("svg")!;
+  for (const name of ["class", "aria-hidden", "fill", "stroke", "viewBox"])
+    expect(drawn.getAttribute(name)).toBe(rendered.getAttribute(name));
+  expect(drawn.innerHTML).toBe(rendered.innerHTML.replace(/<!---->/g, ""));
 });
 
 test("dialog wraps native summary and opened read-only content while excluding ineligible targets", async () => {

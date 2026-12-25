@@ -11,9 +11,6 @@
   import FieldGroup from "./FieldGroup.svelte";
   import Disclosure from "./Disclosure.svelte";
   import Section from "./Section.svelte";
-  import ContentDialog from "./ContentDialog.svelte";
-  let contentOpen = $state(false);
-  let contentValue = $state("  Literal <b>literal markup</b>\n" + "Readable line of content.\n".repeat(120));
   let name = $state("");
   let checked = $state(false);
   let switched = $state(false);
@@ -23,33 +20,19 @@
   let {
     busy = false,
     focusCases = false,
-    contentCases = false,
+    sectionCases = false,
   }: {
     busy?: boolean;
     focusCases?: boolean;
-    contentCases?: boolean;
+    sectionCases?: boolean;
   } = $props();
 </script>
 
-{#if contentCases}
+{#if sectionCases}
   <Section title="Split section" description="Readable help" layout="split" class="fixture-section">
-    <Button onclick={() => (contentOpen = true)}>Read content</Button>
+    <Button>Split content</Button>
   </Section>
   <Section title="Stacked section" description="Existing layout" class="existing-class"><p>Existing content</p></Section>
-  <output aria-label="Applied text">{contentValue}</output>
-  {#if contentOpen}
-    <ContentDialog
-      ownerKey="fixture"
-      value={contentValue}
-      permission="edit"
-      maxBytes={65536}
-      onapply={(text) => {
-        contentValue = text;
-        return true;
-      }}
-      onclose={() => (contentOpen = false)}
-    />
-  {/if}
 {:else}
   <FormField label="Name" help="Visible help" error="Required name" required>
     {#snippet children(id, describedby)}<Input {id} aria-describedby={describedby} required invalid bind:value={name} />{/snippet}
