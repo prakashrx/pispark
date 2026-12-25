@@ -57,7 +57,7 @@
               disabled={client.busy}
               onclick={() => removeParent(parent)}
             >
-              <Icon name="close" class="h-3 w-3" />
+              <Icon name="close" class="h-3.5 w-3.5" />
             </button>{/if}
         </span>
       {/each}

@@ -36,9 +36,9 @@
           </span>
         </span>
         <a class="open" href={href(nudge.route)} onclick={() => attention.dismissNudge()}>Open</a>
-        <button type="button" class="close" aria-label="Dismiss" onclick={() => attention.dismissNudge()}>
+        <Button variant="ghost" size="icon" aria-label="Dismiss" onclick={() => attention.dismissNudge()}>
           <Icon name="close" class="h-4 w-4" />
-        </button>
+        </Button>
       </div>
       {#if deviceNotifications.offerable}<div class="offer">
           <Icon name="bell" class="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -136,17 +136,5 @@
     background: var(--interactive);
     color: var(--interactive-foreground, white);
     font-weight: 600;
-  }
-  .close {
-    display: grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    border-radius: var(--radius-sm);
-    color: var(--muted-foreground);
-  }
-  .close:hover {
-    background: var(--accent);
-    color: var(--foreground);
   }
 </style>
