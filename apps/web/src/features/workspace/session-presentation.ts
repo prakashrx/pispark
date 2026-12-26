@@ -77,7 +77,6 @@ export function dateGroups<T extends { lastActivity: string }>(sessions: T[], no
   return groups.filter((group) => group.items.length).map(({ label, items }) => ({ label, items }));
 }
 
-/** An app's session with no title of its own goes by the app's name. */
 /**
  * Where a session is opened: an app's own session is the app, so it opens as the app.
  */

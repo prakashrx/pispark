@@ -41,6 +41,19 @@ const plain = (text: string, limit = 2000) =>
     .join("\n")
     .slice(0, limit);
 const firstLine = (text: string) => styledLines(String(text).split("\n")[0]!)[0]!;
+/**
+ * A question's title as one line, for a nudge or the session's history: its first line with text, without
+ * the colon that led into the message under it ("Dangerous command:"), at most 120 characters.
+ */
+export const headline = (title: string) => {
+  const line = (
+    title
+      .split(/\r?\n/)
+      .map((each) => each.trim())
+      .find(Boolean) ?? ""
+  ).replace(/\s*:$/, "");
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
+};
 
 /** Run now, then at most once per `ms` while calls keep coming (animated titles, spinners). */
 function coalesce(run: () => void, ms: number): () => void {
@@ -319,15 +332,7 @@ export class ExtensionUI {
   /** The first open question's title, one line, for a nudge elsewhere. */
   get question(): string | undefined {
     const first = this.dialogs.values().next().value?.dialog.title;
-    if (!first) return undefined;
-    const line =
-      first
-        .split(/\r?\n/)
-        .map((each) => each.trim())
-        .find(Boolean) ?? "";
-    // "Dangerous command:" introduces the message under it; alone, it reads without the colon.
-    const said = line.replace(/\s*:$/, "");
-    return said.length > 120 ? `${said.slice(0, 119)}…` : said || undefined;
+    return (first && headline(first)) || undefined;
   }
   /**
    * How the first open question can be answered away from the session (a notification): yes or no,
@@ -362,11 +367,7 @@ export class ExtensionUI {
       throw new RuntimeError("invalid-input");
     pending.settle(answer ?? undefined);
     // The session keeps what was asked and answered where it happened, as terminal scrollback would.
-    // The question is its title's first line without the colon that led into it ("Dangerous command:").
-    const question = plain(dialog.title, 120)
-      .split(String.fromCharCode(10))[0]!
-      .replace(/\s*:\s*$/, "");
-    this.notice("", "info", { question, ...receipt(dialog, answer) });
+    this.notice("", "info", { question: headline(dialog.title), ...receipt(dialog, answer) });
     this.changed();
   }
 
