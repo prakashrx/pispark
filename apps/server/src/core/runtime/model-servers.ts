@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { open, readFile, rename, unlink } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
 import type { AuthInteraction } from "@earendil-works/pi-ai";
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy";
+import { writeAtomic } from "../files.js";
 import { ProviderError } from "./provider-errors.js";
 import { SERVER_PREFIX, type ServerKind } from "../../contract/provider-protocol.js";
 import { ListError, readList, type Fetch, type Listed } from "../models/listing.js";
@@ -239,22 +239,12 @@ export class ModelServers {
     await this.save(this.list.filter((s) => s.id !== id));
   }
   private async save(next: ModelServer[]) {
-    const temporary = join(this.root, `servers-${randomUUID()}.tmp`);
     try {
-      const file = await open(temporary, "wx", 0o600);
-      try {
-        await file.writeFile(JSON.stringify({ version: 1, servers: next }));
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await rename(temporary, this.path);
-      this.list = next;
+      writeAtomic(this.path, JSON.stringify({ version: 1, servers: next }));
     } catch {
       throw new ProviderError("provider-storage");
-    } finally {
-      await unlink(temporary).catch(() => {});
     }
+    this.list = next;
   }
 }
 
