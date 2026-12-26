@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { readFile, open, rename, unlink, mkdir } from "node:fs/promises";
+import { readFile, open, mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { writeAtomic } from "../files.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { THINKING_LEVELS, type ThinkingLevel } from "../../contract/agent-protocol.js";
 import { ProviderError } from "./provider-errors.js";
@@ -72,22 +73,12 @@ export class SecretKeys {
     }
   }
   async save(next: Record<string, string>) {
-    const temporary = join(this.root, `secret-keys-${randomUUID()}.tmp`);
     try {
-      const file = await open(temporary, "wx", 0o600);
-      try {
-        await file.writeFile(JSON.stringify({ version: 1, keys: next }));
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await rename(temporary, this.path);
-      this.value = { ...next };
+      writeAtomic(this.path, JSON.stringify({ version: 1, keys: next }));
     } catch {
       throw new ProviderError("provider-storage");
-    } finally {
-      await unlink(temporary).catch(() => {});
     }
+    this.value = { ...next };
   }
 }
 /**
@@ -165,22 +156,15 @@ export class ModelDefaults {
     await this.write(kept, unique);
   }
   private async write(value: ModelChoice | null, models: YourModel[]) {
-    const temporary = join(this.root, `settings-${randomUUID()}.tmp`);
     try {
-      const file = await open(temporary, "wx", 0o600);
-      try {
-        await file.writeFile(JSON.stringify({ version: 1, defaultModel: value, enabledModels: models.map(modelPattern) }));
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await rename(temporary, join(this.root, "settings.json"));
-      this.value = value ? { provider: value.provider, id: value.id } : null;
-      this.models = models.map((m) => ({ ...m }));
+      writeAtomic(
+        join(this.root, "settings.json"),
+        JSON.stringify({ version: 1, defaultModel: value, enabledModels: models.map(modelPattern) }),
+      );
     } catch {
       throw new ProviderError("provider-storage");
-    } finally {
-      await unlink(temporary).catch(() => {});
     }
+    this.value = value ? { provider: value.provider, id: value.id } : null;
+    this.models = models.map((m) => ({ ...m }));
   }
 }

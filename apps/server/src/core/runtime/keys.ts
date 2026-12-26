@@ -1,5 +1,6 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { writeAtomic } from "../files.js";
 import { KEY_NAME, MAX_KEYS, MAX_KEY_BYTES, type KeysAnswer } from "../../contract/keys.js";
 import { validAgentId } from "../agents/format.js";
 
@@ -35,10 +36,7 @@ export class KeyStore {
     const file = this.file(owner);
     if (!Object.keys(values).length) return rmSync(file, { force: true });
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const temporary = `${file}.${process.pid}.tmp`;
-    writeFileSync(temporary, JSON.stringify(values, null, 2) + "\n", { mode: 0o600 });
-    chmodSync(temporary, 0o600);
-    renameSync(temporary, file);
+    writeAtomic(file, JSON.stringify(values, null, 2) + "\n");
   }
 
   /** Answers one request about `owner`'s keys. Never throws: what went wrong is said in words, without any value. */
