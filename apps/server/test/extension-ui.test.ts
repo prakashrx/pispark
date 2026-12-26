@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { headline } from "../src/core/extensions/extension-ui.js";
 import { styledLines, tidy, webTheme } from "../src/core/extensions/styled-text.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { testHome } from "./fixtures/home.js";
@@ -20,6 +21,15 @@ test("styled text: Pi theme colors become PiSpark roles; raw colors, links and l
   assert.deepEqual(tidy(styledLines(["", "  one   ", "    two", ""])), [[{ text: "one" }], [{ text: "  two" }]]);
   assert.equal(styledLines("x".repeat(1000))[0]![0]!.text.length, 400);
   assert.equal(styledLines("\n".repeat(1000)).length, 200);
+});
+
+test("a question's headline: its first line with text, trimmed, without a closing colon, at most 120 characters", () => {
+  assert.equal(headline("\n  Delete 3 files?\nThey go to the bin."), "Delete 3 files?");
+  assert.equal(headline("  Dangerous command :\r\nrm -rf build"), "Dangerous command");
+  assert.equal(headline("Time: 3:00"), "Time: 3:00");
+  assert.equal(headline("x".repeat(130)), `${"x".repeat(119)}…`);
+  assert.equal(headline("x".repeat(120)), "x".repeat(120));
+  assert.equal(headline(" \n "), "");
 });
 
 const RENDERING = `

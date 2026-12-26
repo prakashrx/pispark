@@ -28,6 +28,10 @@ const MAX_JSON = 64 * 1024;
 const MAX_CONTRIBUTIONS = 64;
 const MAX_CALLS = 32;
 const MAX_PENDING = 16;
+/** Where a contribution is kept: one point and key holds one component. */
+const placement = (point: string, key: string) => `${point}\u0000${key}`;
+/** A path a component names to read or write a file: some text, not too long, no NUL. */
+const validPath = (path: unknown): path is string => typeof path === "string" && !!path && path.length <= 1024 && !path.includes("\0");
 
 /** A function a component may call: `host.call(name, data)` runs `calls[name](data, { signal })`. */
 type Call = (data: Json | undefined, context: { signal: AbortSignal }) => unknown;
@@ -277,7 +281,7 @@ export class ExtensionViews {
     const words = activity === undefined ? undefined : activityOf(activity);
     if (!view && title !== undefined && (typeof title !== "string" || !TITLE.test(title.trim())))
       throw new Error("a title is 1 to 40 characters");
-    const id = `${point}\u0000${key}`;
+    const id = placement(point, key);
     // No component: remove what this point and key held.
     if (component === undefined || component === null) {
       if (this.placed.delete(id)) this.host.changed();
@@ -356,7 +360,7 @@ export class ExtensionViews {
    * its result. Bounded, cancelled when the session closes, and timed out.
    */
   async call(point: string, key: string, name: string, data: Json | undefined): Promise<Json | undefined> {
-    const fn = this.placed.get(`${point}\u0000${key}`)?.calls[name];
+    const fn = this.placed.get(placement(point, key))?.calls[name];
     if (this.closed || !fn) throw new RuntimeError("not-found");
     if (this.running.size >= MAX_PENDING) throw new RuntimeError("limit");
     const controller = new AbortController();
@@ -399,9 +403,8 @@ export class ExtensionViews {
    * named. Nothing outside that folder, and nothing when the placement named none.
    */
   file(point: string, key: string, path: string): string {
-    const root = this.placed.get(`${point}\u0000${key}`)?.files;
-    if (this.closed || !root || typeof path !== "string" || !path || path.length > 1024 || path.includes("\0"))
-      throw new RuntimeError("not-found");
+    const root = this.placed.get(placement(point, key))?.files;
+    if (this.closed || !root || !validPath(path)) throw new RuntimeError("not-found");
     try {
       const real = realpathSync.native(resolve(root, path));
       if (isInside(root, real) && root !== real && statSync(real).isFile()) return real;
@@ -417,11 +420,11 @@ export class ExtensionViews {
    * goes in is there already and is really inside (a link does not lead out).
    */
   target(point: string, key: string, path: string): string {
-    const placed = this.placed.get(`${point}\u0000${key}`);
+    const placed = this.placed.get(placement(point, key));
     const root = placed?.files;
     if (this.closed || !root) throw new RuntimeError("not-found");
     if (!placed.writable) throw new RuntimeError("unsupported");
-    if (typeof path !== "string" || !path || path.length > 1024 || path.includes("\0")) throw new RuntimeError("invalid-input");
+    if (!validPath(path)) throw new RuntimeError("invalid-input");
     const wanted = resolve(root, path);
     try {
       const target = join(realpathSync.native(dirname(wanted)), basename(wanted));
