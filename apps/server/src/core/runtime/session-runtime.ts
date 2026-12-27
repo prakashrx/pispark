@@ -1570,6 +1570,7 @@ export class SessionRuntime {
     this.mcpHome ??= mcpCredentials(join(this.dataFolder, "mcp-auth.json"), this.dataFolder).then((credentials) => ({
       credentials,
       logPath: join(this.dataFolder, "logs", "mcp.log"),
+      fill: (text) => this.secrets.resolve(text).text,
     }));
     this.mcpHome.catch(() => (this.mcpHome = undefined));
     return this.mcpHome;

@@ -69,7 +69,6 @@ export class McpServers {
   constructor(
     private readonly agents: AgentStore,
     private readonly home: () => Promise<McpHome>,
-    private readonly secret: (name: string) => string | undefined,
     private readonly signIns: SignIns,
   ) {}
 
@@ -125,8 +124,8 @@ export class McpServers {
     return item.config!;
   }
   /** The server's config with its secrets filled in, as a session gets it. */
-  private filled(name: string) {
-    const server = mcpConfig({ [name]: this.find(name) }, this.secret).servers[0]!;
+  private async filled(name: string) {
+    const server = mcpConfig({ [name]: this.find(name) }, (await this.home()).fill).servers[0]!;
     return server.config as unknown as Record<string, unknown>;
   }
   private async store(name: string, url: string): Promise<McpOAuthServerStore> {
@@ -135,7 +134,7 @@ export class McpServers {
 
   /** Connects to the server as a session would and lists its tools. */
   async check(name: string): Promise<McpServerState> {
-    const config = this.filled(name);
+    const config = await this.filled(name);
     let transport: McpTransport;
     if (typeof config.url === "string") {
       const url = config.url;
@@ -190,7 +189,7 @@ export class McpServers {
    * service's page and the service sends the browser back to PiSpark, which finishes here.
    */
   async signIn(name: string, redirectUrl: string, where: SignInWhere) {
-    const config = this.filled(name);
+    const config = await this.filled(name);
     if (typeof config.url !== "string") throw new RuntimeError("invalid-input");
     const serverUrl = config.url;
     const store = await this.store(name, serverUrl);

@@ -11,6 +11,7 @@ import { ProviderError, providerFailure } from "../core/runtime/provider-errors.
 import { deadline } from "../core/runtime/errors.js";
 import { validChoice } from "../core/runtime/provider-storage.js";
 import { THINKING_LEVELS } from "../contract/agent-protocol.js";
+import { SECRET_NAME } from "../contract/secrets.js";
 
 /** What each request takes: exactly these keys, each of its kind and length. */
 const taking = <P extends TProperties>(properties: P) => shaped(exact(properties), () => new ProviderError("auth-invalid"));
@@ -24,7 +25,7 @@ const BODIES = {
   }),
   provider: taking({ provider }),
   none: taking({}),
-  secret: taking({ provider, secret: Type.Union([Type.Null(), Type.String({ pattern: "^[A-Z][A-Z0-9_]{0,63}$" })]) }),
+  secret: taking({ provider, secret: Type.Union([Type.Null(), Type.String({ pattern: SECRET_NAME.source })]) }),
   start: taking({ provider, method: Type.Enum(["api_key", "oauth"]) }),
   attempt: taking({ id }),
   respond: taking({ id, prompt: short(36), value: Type.String({ maxLength: 8192 }) }),

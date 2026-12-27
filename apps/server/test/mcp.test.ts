@@ -5,10 +5,13 @@ import { AgentStore } from "../src/core/agents/store.js";
 import { resolveSetup } from "../src/core/agents/resolve.js";
 import { McpServers } from "../src/core/runtime/mcp-servers.js";
 import { mcpConfig } from "../src/core/runtime/mcp.js";
+import { Secrets } from "../src/core/secrets/secrets.js";
 import { SignIns } from "../src/core/sign-in/sign-in.js";
 import { RuntimeError } from "../src/core/runtime/errors.js";
 import { testHome } from "./fixtures/home.js";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { once } from "node:events";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { McpHttp } from "../src/http/mcp-http.js";
 import type { McpRegistry } from "../src/core/runtime/mcp-registry.js";
@@ -17,18 +20,20 @@ async function fixture(t: import("node:test").TestContext) {
   const h = await testHome("pispark-mcp-");
   const store = new AgentStore(join(h.home, "agents"), join(h.home, "sessions"), () => "dev");
   const signIns = new SignIns();
+  const secrets = new Secrets(join(h.home, "secrets"), {});
   const removed: string[] = [];
   const home = async () => ({
     credentials: { forServer: () => ({}), tokens: () => undefined, remove: (name: string) => (removed.push(name), true) },
     logPath: join(h.home, "mcp.log"),
+    fill: (text: string) => secrets.resolve(text).text,
   });
-  const servers = new McpServers(store, home, (name) => (name === "DOCS_TOKEN" ? "s3cret" : undefined), signIns);
+  const servers = new McpServers(store, home, signIns);
   t.after(async () => {
     await signIns.shutdown();
     await store.shutdown();
     await h.remove();
   });
-  return { store, servers, removed };
+  return { store, servers, secrets, removed };
 }
 
 test("a pasted address, another app's mcpServers, VS Code's servers or one server each add servers; anything else says why", () => {
@@ -63,9 +68,6 @@ test("a server set up in Settings is used by every agent until switched off; Pi 
   const setup = resolveSetup(store, { agent: "default" });
   assert.deepEqual(Object.keys(setup.mcpServers), ["docs"]);
   assert.equal((setup.mcpServers.docs!.headers as Record<string, string>).Authorization, "Bearer ${DOCS_TOKEN}");
-  // A session gets the secret filled in, in memory.
-  const filled = mcpConfig(setup.mcpServers, (name) => (name === "DOCS_TOKEN" ? "s3cret" : undefined)).servers[0]!;
-  assert.equal((filled.config as { headers: Record<string, string> }).headers.Authorization, "Bearer s3cret");
   servers.use("docs", false);
   assert.equal(servers.list()[0]!.on, false);
   assert.deepEqual(Object.keys(resolveSetup(store, { agent: "default" }).mcpServers), []);
@@ -74,6 +76,41 @@ test("a server set up in Settings is used by every agent until switched off; Pi 
   await servers.remove("docs");
   assert.deepEqual(servers.list(), []);
   assert.deepEqual(removed, ["docs"]);
+});
+
+test("a server's env, headers and client secret get their secrets filled in, one field of a secret too", async (t) => {
+  const { secrets } = await fixture(t);
+  secrets.write("TOK", { fields: { value: "s3cret" } });
+  secrets.write("JIRA", { fields: { username: "ann", password: "hunter2" } });
+  const config = {
+    url: "https://jira.example/mcp",
+    env: { LOGIN: "${JIRA.username}:${JIRA.password}" },
+    headers: { Plain: "Bearer ${TOK}", Named: "${TOK.value}", Unclear: "${JIRA}", Unknown: "${JIRA.pin} ${JIRA.constructor} ${HOME}" },
+    oauth: { clientId: "${TOK}", clientSecret: "${JIRA.password}" },
+  };
+  const filled = mcpConfig({ jira: config }, (text) => secrets.resolve(text).text).servers[0]!;
+  assert.deepEqual(filled.config, {
+    url: "https://jira.example/mcp",
+    env: { LOGIN: "ann:hunter2" },
+    headers: { Plain: "Bearer s3cret", Named: "s3cret", Unclear: "${JIRA}", Unknown: "${JIRA.pin} ${JIRA.constructor} ${HOME}" },
+    oauth: { clientId: "${TOK}", clientSecret: "hunter2" },
+  });
+});
+
+test("a check in Settings sends the server its secrets filled in", async (t) => {
+  const { servers, secrets } = await fixture(t);
+  secrets.write("JIRA", { fields: { username: "ann", password: "hunter2" } });
+  const seen: unknown[] = [];
+  const server = createServer((request, response) => {
+    seen.push(request.headers.authorization);
+    response.writeHead(500).end();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const { port } = server.address() as AddressInfo;
+  servers.save("jira", { url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: "Bearer ${JIRA.password}" } });
+  assert.equal((await servers.check("jira")).kind, "failed");
+  assert.equal(seen[0], "Bearer hunter2");
 });
 
 test("the sign-in callback finishes only a sign-in PiSpark is waiting on", async (t) => {

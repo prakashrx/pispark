@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionSetting, ExtensionSettingValue } from "../../contract/agent-protocol.js";
+import { SECRET_NAME } from "../../contract/secrets.js";
 import { isFolderExtension } from "./resources.js";
 
 /** A Pi flag's name, as `pi.registerFlag` takes it and `package.json` keys it. */
@@ -58,7 +59,7 @@ export function fits(setting: ExtensionSetting, value: unknown): value is Extens
     case "choice":
       return typeof value === "string" && (setting.supplied ? short(value, 512) : !!setting.options?.includes(value));
     case "secret":
-      return typeof value === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(value);
+      return typeof value === "string" && SECRET_NAME.test(value);
     default:
       return typeof value === "string" && value.length <= MAX_TEXT;
   }

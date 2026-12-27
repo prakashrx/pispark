@@ -6,10 +6,12 @@
  * A client sees names, fields and when they changed; a value never leaves the server.
  */
 
+const NAME = "[A-Z][A-Z0-9_]{0,63}";
+const FIELD = "[a-z][a-z0-9_]{0,31}";
 /** A secret's name: upper-case letters, digits and `_`, starting with a letter. The form environment variables use. */
-export const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const SECRET_NAME = new RegExp(`^${NAME}$`);
 /** A field's name, inside a secret: `value` for a secret with one field. */
-export const FIELD_NAME = /^[a-z][a-z0-9_]{0,31}$/;
+export const FIELD_NAME = new RegExp(`^${FIELD}$`);
 export const MAX_FIELDS = 8;
 export const MAX_VALUE_BYTES = 16 * 1024;
 export const MAX_SECRETS = 500;
@@ -41,4 +43,4 @@ export interface SecretWrite {
 }
 
 /** `${NAME}` or `${NAME.field}`: which secret, and which field (`value` when none is named). */
-export const SECRET_REFERENCE = /\$\{([A-Z][A-Z0-9_]{0,63})(?:\.([a-z][a-z0-9_]{0,31}))?\}/g;
+export const SECRET_REFERENCE = new RegExp(`\\$\\{(${NAME})(?:\\.(${FIELD}))?\\}`, "g");

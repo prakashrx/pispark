@@ -168,7 +168,7 @@ export async function createSessionServices(options: {
     requests?: { bind: (bus: EventBus) => () => void; tools: OwnTools };
     /** A secret's value, on the server, for a setting that points to it. */
     secret?: (name: string) => string | undefined;
-    /** Where the agent's MCP servers keep their sign-ins; without it, MCP servers don't load. */
+    /** What the agent's MCP servers need of PiSpark (sign-ins, log, secrets); without it, MCP servers don't load. */
     mcp?: McpHome;
     /** The agent's secret settings as they are now (they change without a reload). */
     secretSettings?: () => NonNullable<Setup["secretSettings"]>;
@@ -258,9 +258,7 @@ export async function createSessionServices(options: {
   try {
     // Pi's MCP extension, on the agent's servers, only when it has some.
     const mcp =
-      host.mcp && Object.keys(setup.mcpServers).length
-        ? [{ name: "mcp", factory: mcpExtension(setup.mcpServers, (name) => host.secret?.(name), host.mcp) }]
-        : [];
+      host.mcp && Object.keys(setup.mcpServers).length ? [{ name: "mcp", factory: mcpExtension(setup.mcpServers, host.mcp) }] : [];
     loadedExtensions = await loadExplicitExtensions(pispark(host.requests?.tools), setup.extensionPaths, cwd, eventBus, mcp);
     // PiSpark's own tools are reserved: an agent extension may not shadow them.
     const reserved = [...(loadedExtensions.extensions[0]?.tools.keys() ?? [])];

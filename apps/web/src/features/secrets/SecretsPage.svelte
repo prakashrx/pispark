@@ -12,7 +12,7 @@
   import { layout } from "../../shell/layout.svelte";
   import { attention } from "../../shell/attention.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
-  import type { SecretInfo, SecretProviderId } from "../../../../server/src/contract/secrets";
+  import { FIELD_NAME, type SecretInfo, type SecretProviderId } from "../../../../server/src/contract/secrets";
   import SecretPaste from "./SecretPaste.svelte";
   import { secretName } from "./recognise";
 
@@ -73,7 +73,7 @@
     event.preventDefault();
     const name = secretName(multiName);
     const fields = multiFields.filter((f) => f.name.trim());
-    if (!name || !fields.length || fields.some((f) => !/^[a-z][a-z0-9_]{0,31}$/.test(f.name.trim()) || !f.value)) {
+    if (!name || !fields.length || fields.some((f) => !FIELD_NAME.test(f.name.trim()) || !f.value)) {
       multiError = "Give it a name, and each field a lower-case name and a value.";
       return;
     }

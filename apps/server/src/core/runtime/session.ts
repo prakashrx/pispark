@@ -168,7 +168,7 @@ export interface SessionHost {
   secret?(name: string): string | undefined;
   /** Models of the kinds Pi has none of (`pispark.models`). */
   readonly models?: ModelKinds;
-  /** Where MCP servers keep their sign-ins and log, for a session whose agent has servers. */
+  /** What MCP servers share (sign-ins, log, secrets), for a session whose agent has servers. */
   mcp?(): Promise<McpHome>;
   /** The person chose a secret for an extension's setting in the conversation: keep it for the agent. */
   keepSecretSetting?(metadata: SessionMetadata, extension: string, flag: string, secret: string): void;

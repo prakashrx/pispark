@@ -139,12 +139,7 @@ export class SessionHttp {
       );
     this.commands = new Commands(runtime, this.logger);
     this.secrets = new SecretsHttp(runtime.secrets, this.logger);
-    const mcpServers = new McpServers(
-      runtime.agents,
-      () => runtime.mcp(),
-      (name) => runtime.secrets.field(name),
-      providers?.auth.flows ?? new SignIns(),
-    );
+    const mcpServers = new McpServers(runtime.agents, () => runtime.mcp(), providers?.auth.flows ?? new SignIns());
     this.mcp = new McpHttp(
       mcpServers,
       new McpRegistry(

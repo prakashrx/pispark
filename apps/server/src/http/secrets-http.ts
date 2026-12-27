@@ -1,6 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Type } from "typebox";
-import { MAX_FIELDS, MAX_SERVICE, MAX_VALUE_BYTES, SECRET_NAME, type SecretWrite, type SecretsList } from "../contract/secrets.js";
+import {
+  FIELD_NAME,
+  MAX_FIELDS,
+  MAX_SERVICE,
+  MAX_VALUE_BYTES,
+  SECRET_NAME,
+  type SecretWrite,
+  type SecretsList,
+} from "../contract/secrets.js";
 import type { Secrets } from "../core/secrets/secrets.js";
 import { silentLogger, type SafeLogger } from "../core/logger.js";
 import { body, failure, logFailure, sendJson, statusOf } from "./io.js";
@@ -8,7 +16,7 @@ import { exact, shaped, type Same } from "./shape.js";
 import type { Static } from "typebox";
 
 const WriteBody = exact({
-  fields: Type.Record(Type.String({ pattern: "^[a-z][a-z0-9_]{0,31}$" }), Type.String({ minLength: 1, maxLength: MAX_VALUE_BYTES }), {
+  fields: Type.Record(Type.String({ pattern: FIELD_NAME.source }), Type.String({ minLength: 1, maxLength: MAX_VALUE_BYTES }), {
     minProperties: 1,
     maxProperties: MAX_FIELDS,
   }),

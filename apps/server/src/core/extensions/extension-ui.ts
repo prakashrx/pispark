@@ -10,6 +10,7 @@ import type {
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Answered, ExtensionDialog, ExtensionView, QuestionChoice, StyledLine } from "../../contract/protocol.js";
+import { SECRET_NAME } from "../../contract/secrets.js";
 import { RuntimeError } from "../runtime/errors.js";
 import { renderComponent, styledLines, webTheme, webTui } from "./styled-text.js";
 
@@ -361,7 +362,7 @@ export class ExtensionUI {
         : dialog.kind === "confirm"
           ? typeof answer === "boolean"
           : dialog.kind === "secret"
-            ? typeof answer === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(answer)
+            ? typeof answer === "string" && SECRET_NAME.test(answer)
             : typeof answer === "string" && answer.length <= MAX_TEXT)
     )
       throw new RuntimeError("invalid-input");
