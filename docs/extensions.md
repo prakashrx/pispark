@@ -72,7 +72,7 @@ export default extension((pi, pispark) => {
 | `processes.start({ command, title?, folder?, stopAfterSeconds?, raiseOn?, tellAgent? })`, `processes.get(id)` | A command in the background: `look(find?)`, `wait({ until?, seconds?, signal? })`, `raiseOn(pattern)`, `stop()`. |
 | `schedules.add({ prompt, cron? \| inMinutes? \| at?, run? })`, `schedules.get(id)` | A prompt later or repeatedly. The person is asked first; their no throws. |
 | `wait(started, { for?, seconds?, signal? })` | Several at once: all, or the first (`for: "any"`). Resolves with `{ text, answers, raised, open }`: each answer by its id (`how`, `text`, `data`), what was raised, what is still open. |
-| `raise(text, data?)`, `note(text, data?)` | To whoever started this work: a raise needs them, a note leaves them a line. An app's note is its line on Home. |
+| `raise(text, data?)`, `note(text, data?)` | To whoever started this work: a raise needs them until they answer (`raise("")` takes it back), a note leaves them a line. An app's note is its line on Home. |
 | `self.info()`, `self.started()`, `self.reload()` | This session as it stands (its agent, who started it, …); what it started, one line each; a reload with its agent's current setup when the turn ends. |
 | `self.keepAwake(extension, reason, told?)`, `self.letSleep(extension)` | Keeps the session loaded while no one watches, for live work of the extension's own (see [hold](session-runtime.md#hold)). Returns how it stands now; `told` hears the person's answer later. |
 | `self.setResult(data)` | The data this session's answer carries up (JSON, at most 64 KiB); the last one counts. |

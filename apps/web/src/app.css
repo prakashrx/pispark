@@ -46,7 +46,7 @@ body {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-/* Text boxes: lib/ui/fields.css. */
+/* Text boxes, radios and checkboxes: lib/ui/fields.css. */
 /* Route changes move focus to <main> for screen readers; it is not a control, so no ring. */
 main[tabindex="-1"]:focus {
   outline: none;
@@ -398,7 +398,6 @@ button[aria-disabled="true"] {
 .prose li > input[type="checkbox"] {
   margin: 0 0.45em 0.15em 0;
   vertical-align: middle;
-  accent-color: var(--interactive);
 }
 .prose kbd {
   font-family: var(--font-mono);

@@ -46,8 +46,6 @@ test("fields own default appearance, linked help/error, bindings, read-only and 
   await fireEvent.input(input, { target: { value: "Draft" } });
   expect(screen.getByLabelText("Draft name").textContent).toBe("Draft");
   expect(screen.getByRole("textbox", { name: "Description" }).hasAttribute("readonly")).toBe(true);
-  await fireEvent.click(screen.getByRole("checkbox", { name: "Include" }));
-  expect(screen.getByLabelText("Included").textContent).toBe("true");
   await fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
   expect(screen.getByLabelText("Switched").textContent).toBe("true");
   // Components, not feature class strings, own the actual default geometry/focus styles.

@@ -89,6 +89,8 @@ export function validVerb(value: unknown): value is Verb {
     case "stop":
       return text(r.id, 64);
     case "raise":
+      // "" takes back what was raised.
+      return (r.text === "" || text(r.text, 64 * 1024)) && data(r.data);
     case "note":
       return text(r.text, 64 * 1024) && data(r.data);
     case "self":

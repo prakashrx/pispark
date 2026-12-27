@@ -8,6 +8,7 @@ These come with PiSpark. Add one to an agent in **Agents** › the agent › **E
 
 | Extension | What it adds | What it needs |
 | --- | --- | --- |
+| **ask** | Lets you answer by tapping: questions on a card, and replies as buttons under a message. On in Default. | Nothing |
 | **memory** | Remembers your preferences and its own notes across sessions. On in Default. | Nothing |
 | **web-research** | Searches the web and reads pages, with sources. | A key for a search service, such as [Tavily](https://tavily.com), [Exa](https://exa.ai) or [Brave](https://brave.com/search/api/), or your own SearXNG |
 | **browser** | Opens pages, reads them, clicks and types, and checks how a page looks at phone and desktop size. You watch and use the same page in a **Browser** view beside the conversation. | Chrome, Edge or Chromium on the computer PiSpark runs on |

@@ -136,3 +136,73 @@
     font-size: max(16px, 1em);
   }
 }
+
+/*
+ * Radios and checkboxes: `ui-check`, drawn here rather than by the browser. A thin outline that
+ * fills with the accent. Task lists in Markdown take the same look.
+ */
+.ui-check,
+.prose li > input[type="checkbox"] {
+  appearance: none;
+  box-sizing: border-box;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 1.5px solid color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  border-radius: 0.3125rem;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.ui-check[type="radio"] {
+  border-radius: 50%;
+}
+/* Over Tailwind's forms styles, which colour a control again while it is hovered or focused. */
+.ui-check[type]:focus {
+  box-shadow: none;
+}
+.ui-check[type]:checked:is(*, :hover, :focus),
+.prose li > input[type="checkbox"]:checked {
+  border-color: var(--interactive);
+  background: var(--interactive);
+}
+.ui-check::before,
+.prose li > input[type="checkbox"]::before {
+  content: "";
+  width: 0.3125rem;
+  height: 0.5625rem;
+  margin-top: -0.125rem;
+  border: solid var(--primary-foreground);
+  border-width: 0 1.75px 1.75px 0;
+  rotate: 45deg;
+  scale: 0;
+  transition: scale 0.12s;
+}
+.ui-check[type="radio"]::before {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary-foreground);
+}
+.ui-check:checked::before,
+.prose li > input[type="checkbox"]:checked::before {
+  scale: 1;
+}
+.ui-check:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.ui-check:disabled,
+.prose li > input[type="checkbox"]:disabled {
+  cursor: default;
+}
+.ui-check:disabled {
+  opacity: 0.5;
+}
