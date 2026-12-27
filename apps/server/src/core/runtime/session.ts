@@ -1040,10 +1040,15 @@ export class Session {
   }
   /** Whoever it raised with says something to it: that is its answer. */
   private answered(marker?: WokenDetails): void {
-    if (this.metadata.raise === undefined || (marker && marker.source.id !== this.metadata.parent)) return;
+    if (!marker || marker.source.id === this.metadata.parent) this.lower();
+  }
+  /** Nothing it raised is waiting any more: it was answered, or taken back. */
+  lower(): void {
+    if (this.metadata.raise === undefined) return;
     const { raise: _raise, ...rest } = this.metadata;
     this.metadata = rest;
     this.host.storage.write(this.metadata);
+    this.changed();
   }
   /**
    * Its ask is closed, and `ended` says how. Its answer is what the agent said at the end of each

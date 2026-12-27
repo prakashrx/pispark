@@ -46,6 +46,7 @@
 The editor's **+** picker lists available resources. A file becomes active through a selection or an inherited selection.
 
 - `bundled:<name>` refers to a resource shipped in the running app's `plugins/` directory, for example `plugins/extensions/web-research/`. An app update supplies the new copy. A newly bundled plugin is available to select. Bundled extensions:
+  - `ask`: questions on a card you answer by tapping, and replies as buttons under a message. See [its README](../plugins/extensions/ask/README.md).
   - `web-research`: web search and reading (needs a Tavily key, set in its settings or asked for when first used).
   - `browser`: a browser of the agent's own, to open a web page, read it, act on it and check how it looks at phone and desktop size. It uses a browser already on the machine PiSpark runs on and downloads none. See [its README](../plugins/extensions/browser/README.md).
   - `voice`: a mic beside Send that turns what you say into text in the reply, at the cursor, with a speech-to-text model of a provider you're connected to (OpenRouter, OpenAI or Groq, with an API key). Off until added to an agent. See [its README](../plugins/extensions/voice/README.md).
@@ -76,7 +77,7 @@ A layer selects only what its definition's `resources` names; a file in its fold
 
 ## Default and layering
 
-`agents/default/` is created on first start with Pi's built-in tools (`read, bash, edit, write, grep, find, ls`) and the `memory` extension. It is always the first layer of every agent, is never listed in `base`, has no parents and can't be deleted. Edit it from **Agents → Default**; changes reach every agent unless an agent switches them off.
+`agents/default/` is created on first start with Pi's built-in tools (`read, bash, edit, write, grep, find, ls`) and the `ask` and `memory` extensions. It is always the first layer of every agent, is never listed in `base`, has no parents and can't be deleted. Edit it from **Agents → Default**; changes reach every agent unless an agent switches them off.
 
 One rule resolves any number of parents:
 

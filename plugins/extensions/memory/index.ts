@@ -195,7 +195,8 @@ export default extension((pi, pispark) => {
     const s = await scopeFor(ctx);
     if (!(event.messageType === "custom" && event.message.customType === REMINDER))
       run = {
-        worked: false,
+        // Work a run did before it stopped to ask the person is still to be remembered.
+        worked: run.worked && !run.reminded,
         kept: false,
         reminded: false,
         said: event.messageType === "user" ? event.prompt : undefined,
@@ -262,9 +263,10 @@ export default extension((pi, pispark) => {
   // Sent when the model's run ends, as a follow-up Pi answers in the same run. Not from an end-of-run
   // boundary (`agent_before_settle`): while any extension has one, Pi stops keeping the prompt cache
   // warm between messages.
+  // A run a tool ended (a question put to the person) isn't finished: the reminder waits for the run that is.
   pi.on("agent_end", async (event, ctx) => {
     const last = event.messages.findLast((message) => message.role === "assistant");
-    if (off || run.reminded || !run.worked || !last || ["aborted", "error"].includes(last.stopReason)) return;
+    if (off || run.reminded || !run.worked || !last || ["aborted", "error", "toolUse"].includes(last.stopReason)) return;
     const s = await scopeFor(ctx);
     if (child) return;
     run.reminded = true;

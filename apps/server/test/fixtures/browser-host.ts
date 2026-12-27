@@ -60,6 +60,8 @@ if (!existsSync(join(home, "agents", "default", "agent.json"))) {
   // An agent whose view shows that app beside its conversation, as App Builder does.
   await writeAgent(home, "bench", { name: "Preview bench", description: "Shows an app beside the conversation" });
   await addBenchExtension(home, "bench");
+  // PiSpark's own ask extension: questions on a card, replies as buttons.
+  await writeAgent(home, "asker", { name: "Asker", description: "Asks on a card", resources: { extensions: ["bundled:ask"] } });
 }
 // Provider keys from Secrets read the same vault as Settings › Secrets.
 const settingsFixture = await localProviderSettings(join(home, "providers"), undefined, null, join(home, "secrets"));

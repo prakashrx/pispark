@@ -3,7 +3,6 @@
   import Textarea from "./Textarea.svelte";
   import Button from "./Button.svelte";
   import FormField from "./FormField.svelte";
-  import Checkbox from "./Checkbox.svelte";
   import Toggle from "./Toggle.svelte";
   import Tabs from "./Tabs.svelte";
   import Menu from "./Menu.svelte";
@@ -12,7 +11,6 @@
   import Disclosure from "./Disclosure.svelte";
   import Section from "./Section.svelte";
   let name = $state("");
-  let checked = $state(false);
   let switched = $state(false);
   let tab = $state("first");
   let open = $state(false);
@@ -39,8 +37,6 @@
   </FormField>
   <output aria-label="Draft name">{name}</output>
   <Textarea label="Description" readonly value="Read only" />
-  <Checkbox label="Include" help="Checkbox help" bind:checked />
-  <output aria-label="Included">{checked}</output>
   <Toggle label="Enabled" bind:checked={switched} />
   <output aria-label="Switched">{switched}</output>
   <Button variant="primary" size="compact" loading={busy}>Save</Button>

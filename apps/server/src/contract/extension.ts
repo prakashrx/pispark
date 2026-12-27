@@ -278,7 +278,7 @@ export interface PiSpark {
   };
   /** Several at once: all of them, or the first (`for: "any"`). */
   wait(started: { id: string }[], options?: WaitOptions & { for?: "all" | "any" }): Promise<Waited>;
-  /** Ask whoever started this work for a decision. */
+  /** Ask whoever started this work for a decision, until they answer; "" takes it back. */
   raise(text: string, data?: unknown): Promise<void>;
   /** Leave whoever started this work a line; it never interrupts. */
   note(text: string, data?: unknown): Promise<void>;

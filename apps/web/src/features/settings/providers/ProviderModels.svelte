@@ -49,6 +49,7 @@
         <div class="line" class:off={!model.available}>
           <label class="tick">
             <input
+              class="ui-check"
               type="checkbox"
               checked={on}
               disabled={client.busy || (!model.available && !on)}
@@ -136,12 +137,6 @@
     gap: 0.75rem;
     cursor: pointer;
     font-size: var(--text-sm);
-  }
-  .tick input {
-    width: 1rem;
-    height: 1rem;
-    flex: none;
-    accent-color: var(--interactive);
   }
   .name {
     min-width: 0;

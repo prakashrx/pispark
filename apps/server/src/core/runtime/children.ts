@@ -329,6 +329,11 @@ export class Children implements Kind {
   async up(sessionId: string, word: "raise" | "note", text: string, data?: unknown): Promise<Answer> {
     const session = this.sessions.get(sessionId);
     const parent = this.parentOf(session.metadata);
+    if (word === "raise" && !text) {
+      if (parent) this.sessions.take(parent.id, from(sessionId, "raise"));
+      session.lower();
+      return { ok: true, text: "Taken back." };
+    }
     // Kept for whoever looks at the session: its last note, and what it raised until that is answered.
     session.up(word, text);
     const child = session.metadata;
