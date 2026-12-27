@@ -8,7 +8,7 @@
   import Icon from "../../lib/ui/Icon.svelte";
   import { attention } from "../../shell/attention.svelte";
   import { useSessions } from "../workspace/session-client.svelte";
-  import { recognise } from "../secrets/recognise";
+  import { recognise, secretName } from "../secrets/recognise";
   import type { AgentPage } from "./agent-page.svelte";
 
   let { page }: { page: AgentPage } = $props();
@@ -59,16 +59,34 @@
     if (bad) return (error = `“${bad.name}” isn't a name a shell takes: letters, digits and _.`);
     if (parsed.some((line) => /\$\{[A-Za-z_][\w.]*\}/.test(line.value)))
       return (error = "Commands never see secrets, so a value can't point to one. An extension's settings can.");
-    // Keys go to Secrets, not to commands.
-    const keys = parsed.filter((line) => recognise(line.value));
-    for (const key of keys) await secrets.save(key.name, { fields: { value: key.value }, service: recognise(key.value)!.service });
     const plain = parsed.filter((line) => !recognise(line.value));
     if (plain.length && !(await write(Object.fromEntries(plain.map((line) => [line.name, line.value]))))) return;
-    draft = "";
-    if (keys.length)
-      attention.say(
-        `${keys.map((k) => k.name).join(", ")} looked like ${keys.length === 1 ? "a key" : "keys"}: kept in Secrets, not given to commands`,
-      );
+    const keys = parsed.filter((line) => recognise(line.value));
+    if (keys.length) await keep(keys);
+    if (!error) draft = "";
+  }
+  /** Keys go to Secrets, not to commands. Says which were kept, which replaced one, and which weren't saved. */
+  async function keep(keys: Line[]) {
+    await secrets.refresh();
+    if (secrets.error) return (error = `${keys.map((key) => key.name).join(", ")} not saved. ${secrets.error}`);
+    const kept: string[] = [];
+    const replaced: string[] = [];
+    const failed: string[] = [];
+    for (const key of keys) {
+      const name = secretName(key.name);
+      const had = secrets.get(name)?.provider === "pispark";
+      try {
+        await secrets.save(name, { fields: { value: key.value }, service: recognise(key.value)!.service });
+        kept.push(name);
+        if (had) replaced.push(name);
+      } catch (e) {
+        failed.push(`${key.name}: ${(e as Error).message}`);
+      }
+    }
+    error = failed.join(" ");
+    if (!kept.length) return;
+    const said = `${kept.join(", ")} looked like ${kept.length === 1 ? "a key" : "keys"}: kept in Secrets, not given to commands.`;
+    attention.say(replaced.length ? `${said} Replaced the ${replaced.join(", ")} you had.` : said);
   }
   function onpaste(event: ClipboardEvent) {
     const text = event.clipboardData?.getData("text") ?? "";

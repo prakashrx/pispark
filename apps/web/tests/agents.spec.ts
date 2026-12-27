@@ -75,6 +75,37 @@ fresh("Default is edited on its page and reaches every agent", async ({ page }) 
   await expect(listed(page, "Instructions", "everyone")).toContainText("From Default");
 });
 
+fresh("a pasted .env adds its plain lines and says what became of each key", async ({ page, request }) => {
+  await agents(page);
+  await openAgent(page, "Review");
+  await openTab(page, "Settings");
+  const paste = (text: string) =>
+    page.getByRole("textbox", { name: "Add a variable" }).evaluate((box, pasted) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text", pasted);
+      box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
+  const key = (letter: string) => `sk-proj-${letter.repeat(24)}`;
+  const kept = async () => (await (await request.get("/api/secrets")).json()).secrets.map((s: { name: string }) => s.name);
+
+  // A lowercase name is kept in capitals.
+  await paste(`LOG_LEVEL=debug\nopenai_api_key=${key("a")}`);
+  await expect(page.getByText("OPENAI_API_KEY looked like a key: kept in Secrets, not given to commands.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Value of LOG_LEVEL" })).toHaveValue("debug");
+  expect(await kept()).toContain("OPENAI_API_KEY");
+
+  // One you have is replaced, and said so.
+  await paste(`REGION=eu\nOPENAI_API_KEY=${key("b")}`);
+  await expect(page.getByText("Replaced the OPENAI_API_KEY you had.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Value of REGION" })).toHaveValue("eu");
+
+  // A key that can't be saved is named, and the plain lines are still added.
+  await page.route("**/api/secrets/OTHER_KEY", (route) => route.fulfill({ status: 500, json: { error: "internal" } }));
+  await paste(`OTHER_KEY=${key("c")}\nSTAGE=test`);
+  await expect(page.getByRole("alert").filter({ hasText: "OTHER_KEY: That could not be saved." })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Value of STAGE" })).toHaveValue("test");
+});
+
 fresh("an agent change flags the open session; Reload session applies it and keeps the messages", async ({ page, request }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Agent: Default" }).click();
