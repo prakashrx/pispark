@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { FIELD_NAME, MAX_SECRETS, SECRET_NAME, type SecretInfo, type SecretProviderId } from "../../contract/secrets.js";
+import { MAX_SECRETS, SECRET_NAME, type SecretInfo, type SecretProviderId } from "../../contract/secrets.js";
 import { writeAtomic } from "../files.js";
 import { RuntimeError } from "../runtime/errors.js";
 
@@ -16,7 +16,8 @@ export interface SecretProvider {
   list(): SecretInfo[];
   read(name: string): Record<string, string> | undefined;
   write?(name: string, fields: Record<string, string>, service?: string): void;
-  remove?(name: string): void;
+  /** False when it holds no secret of that name. */
+  remove?(name: string): boolean;
 }
 
 interface Stored {
@@ -105,11 +106,12 @@ export class PisparkSecrets implements SecretProvider {
     all[name] = { fields, ...(service ? { service } : {}), changed: new Date().toISOString() };
     this.save(all);
   }
-  remove(name: string): void {
+  remove(name: string): boolean {
     const all = this.load();
-    if (!Object.hasOwn(all, name)) return;
+    if (!Object.hasOwn(all, name)) return false;
     delete all[name];
     this.save(all);
+    return true;
   }
 }
 
@@ -132,6 +134,3 @@ export class EnvironmentSecrets implements SecretProvider {
     return this.names().includes(name) ? { value: this.env[name]! } : undefined;
   }
 }
-
-export const validFields = (fields: unknown): fields is Record<string, string> =>
-  !!fields && typeof fields === "object" && !Array.isArray(fields) && Object.keys(fields).every((k) => FIELD_NAME.test(k));

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { writeAtomic } from "../files.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { THINKING_LEVELS, type ThinkingLevel } from "../../contract/agent-protocol.js";
+import { SECRET_NAME } from "../../contract/secrets.js";
 import { ProviderError } from "./provider-errors.js";
 
 /** Host metadata, not a credential backend. Caller holds the settings-directory ownership lock. */
@@ -65,7 +66,7 @@ export class SecretKeys {
       if (data.version !== 1 || !data.keys || typeof data.keys !== "object") throw new Error();
       this.value = Object.fromEntries(
         Object.entries(data.keys as Record<string, unknown>).filter(
-          (entry): entry is [string, string] => typeof entry[1] === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(entry[1]),
+          (entry): entry is [string, string] => typeof entry[1] === "string" && SECRET_NAME.test(entry[1]),
         ),
       );
     } catch (error) {

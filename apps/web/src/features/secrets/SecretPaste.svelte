@@ -5,6 +5,7 @@
    */
   import { tick } from "svelte";
   import Icon from "../../lib/ui/Icon.svelte";
+  import { SECRET_NAME } from "../../../../server/src/contract/secrets";
   import { recognise, secretName } from "./recognise";
   import type { SecretsClient } from "./secrets-client.svelte";
 
@@ -35,7 +36,7 @@
   // What the box is for names the key; recognising the paste is for a box that isn't for anything in particular.
   const shape = $derived(value ? (expect ?? recognise(value)) : undefined);
   const name = $derived(secretName(typed ?? shape?.name ?? ""));
-  const ok = $derived(!!value.trim() && /^[A-Z][A-Z0-9_]{0,63}$/.test(name) && !busy);
+  const ok = $derived(!!value.trim() && SECRET_NAME.test(name) && !busy);
   $effect(() => {
     if (autofocus) void tick().then(() => input?.focus());
   });

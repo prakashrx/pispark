@@ -17,7 +17,7 @@ import { EnvironmentSecrets, PisparkSecrets, type SecretProvider } from "./provi
  * go only where a setting points to them.
  */
 export class Secrets {
-  readonly providers: SecretProvider[];
+  private readonly providers: SecretProvider[];
   private readonly own: PisparkSecrets;
 
   constructor(dir: string, env: NodeJS.ProcessEnv = process.env) {
@@ -43,7 +43,7 @@ export class Secrets {
   field(name: string, field?: string): string | undefined {
     const fields = this.read(name);
     if (!fields) return undefined;
-    if (field) return fields[field];
+    if (field) return Object.hasOwn(fields, field) ? fields[field] : undefined;
     return fields.value ?? (Object.keys(fields).length === 1 ? Object.values(fields)[0] : undefined);
   }
 
@@ -64,8 +64,7 @@ export class Secrets {
 
   remove(name: string): void {
     if (!SECRET_NAME.test(name)) throw new RuntimeError("invalid-input");
-    if (!this.own.list().some((s) => s.name === name)) throw new RuntimeError("not-found");
-    this.own.remove(name);
+    if (!this.own.remove(name)) throw new RuntimeError("not-found");
   }
 
   /** `text` with each `${NAME}` / `${NAME.field}` put in, and the names that could not be. */

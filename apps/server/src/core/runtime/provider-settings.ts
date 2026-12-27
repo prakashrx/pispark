@@ -5,6 +5,7 @@ import { ModelKinds } from "./model-kinds.js";
 import type { RuntimeConfiguration } from "./configuration.js";
 import { getSupportedThinkingLevels, type Provider } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "../../contract/agent-protocol.js";
+import { SECRET_NAME } from "../../contract/secrets.js";
 import { nativeModelRuntime, requireHealthyModels, requireSupportedTransport } from "./native-model-runtime.js";
 import { ModelDefaults, SecretKeys, providerStores, type YourModel } from "./provider-storage.js";
 import { Secrets } from "../secrets/secrets.js";
@@ -75,7 +76,7 @@ export class ProviderSettings {
   async setSecretKey(provider: string, secret: string | null) {
     this.require(provider);
     if (!this.runtime.getProvider(provider)!.auth.apiKey || !this.keys) throw new ProviderError("auth-invalid");
-    if (secret !== null && !/^[A-Z][A-Z0-9_]{0,63}$/.test(secret)) throw new ProviderError("auth-invalid");
+    if (secret !== null && !SECRET_NAME.test(secret)) throw new ProviderError("auth-invalid");
     const release = this.claim(provider);
     try {
       const next = { ...this.keys.value };
