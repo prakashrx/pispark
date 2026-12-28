@@ -19,7 +19,7 @@ import type {
 import type { CommandUncertaintyKind } from "./session-presentation";
 import { contributionsFor } from "./extension-views";
 import { LiveSession } from "./live-session.svelte";
-import { liveEvents, retryDelay } from "./live-stream";
+import { Retry, liveEvents } from "./live-stream";
 import { CommandFailed, CommandGone, CommandUncertainty, RequestFailed, type Transport } from "./transport";
 import { Attachments, BLOCKED } from "./attachments.svelte";
 
@@ -33,6 +33,9 @@ const PUT_REFUSED: Record<string, string> = {
 
 /** Nothing runs or waits in it: it has said what it had to say. */
 const atRest = (session: SessionDoc) => (session.status === "idle" || session.status === "error") && !session.queued && !session.waiting;
+
+/** How long a session that was Live may take to follow on before it says it is reconnecting. */
+const QUIET_MS = 2000;
 
 /** What a session needs from the app that holds it. */
 export interface SessionHost {
@@ -90,7 +93,10 @@ export class Session implements ComponentSession {
   get progress(): Record<string, ToolProgress> {
     return this.live.doc?.progress ?? {};
   }
-  /** "Live" while the session is followed; otherwise why not ("Reconnecting", "Disconnected", …). */
+  /**
+   * "Live" while the session is followed; otherwise why not ("Reconnecting", "Disconnected", …).
+   * "Resuming" is the first moment after a break: nothing is said yet, but nothing can be sent.
+   */
   connection = $state("Connected");
   /** The session has nothing to show yet. */
   opening = $state(true);
@@ -385,6 +391,8 @@ export class Session implements ComponentSession {
   /** The last draft an extension set that this session applied, so each fills the reply box once. */
   private extensionDraft?: string;
   private source?: AbortController;
+  /** Runs out when "Resuming" has taken too long. */
+  private quiet?: ReturnType<typeof setTimeout>;
   private unsettled?: CommandUncertainty;
   private checking?: CommandUncertainty;
   private shown = false;
@@ -512,7 +520,20 @@ export class Session implements ComponentSession {
   /** The network went away. */
   offline() {
     this.source?.abort();
-    this.connection = "Reconnecting";
+    this.interrupted();
+  }
+  /** The live connection broke. A session that was Live says so only if it isn't back soon. */
+  private interrupted() {
+    if (this.connection === "Resuming") return;
+    if (this.connection !== "Live") {
+      this.connection = "Reconnecting";
+      return;
+    }
+    this.connection = "Resuming";
+    clearTimeout(this.quiet);
+    this.quiet = setTimeout(() => {
+      if (this.connection === "Resuming") this.connection = "Reconnecting";
+    }, QUIET_MS);
   }
   fail(error: unknown) {
     // Nothing runs for a command the server no longer knows: the session's own state says the rest.
@@ -561,14 +582,13 @@ export class Session implements ComponentSession {
     this.source = source;
     const { id } = this;
     void (async () => {
-      let failures = 0;
+      const retry = new Retry();
       while (!source.signal.aborted && !this.transport.closed) {
+        let end: "closed" | "unloaded" | "resync" | "lost" = "closed";
         try {
           // History is read once, alongside the live view; a reconnect only catches up on what the
           // session gained since.
           this.live.prefetch(id);
-          let end: "closed" | "unloaded" | "resync" = "closed";
-          let received = false;
           for await (const event of liveEvents(id, source.signal, this.inView)) {
             if (source !== this.source || source.signal.aborted) return;
             if (event.sessionId !== id) throw new Error("Invalid event");
@@ -580,8 +600,7 @@ export class Session implements ComponentSession {
               end = "resync";
               break;
             }
-            received = true;
-            failures = 0;
+            retry.heard();
             const session = this.live.doc!.session;
             // What an extension asks of the person's screen (a draft, a view to show) is for the session on it;
             // a draft is also for its reply box where that is on screen.
@@ -596,11 +615,6 @@ export class Session implements ComponentSession {
               this.connection = "Connected";
               return this.rest();
             }
-          }
-          // The server ends every live stream after a while on purpose: follow on at once, still Live.
-          if (end === "closed" && received) {
-            if (source !== this.source || source.signal.aborted) return;
-            continue;
           }
           if (end === "unloaded") {
             if (source !== this.source || source.signal.aborted) return;
@@ -617,12 +631,16 @@ export class Session implements ComponentSession {
             continue;
           }
         } catch {
-          /* Lost connection or bounded decoder rejection: reconnect from a fresh snapshot, never resend commands. */
+          // Lost connection or bounded decoder rejection: reconnect from a fresh snapshot, never resend commands.
+          end = "lost";
         }
         if (source.signal.aborted || this.transport.closed) return;
+        const wait = retry.next();
+        // The server ends every live stream after a while on purpose: follow on at once, still Live.
+        if (end === "closed" && !wait) continue;
         // Keep showing the last state; the reply box stays disabled until Live.
-        this.connection = "Reconnecting";
-        await new Promise((resolve) => setTimeout(resolve, retryDelay(++failures)));
+        this.interrupted();
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
       }
     })();
   }

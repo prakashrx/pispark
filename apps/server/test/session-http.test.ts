@@ -195,6 +195,20 @@ test("SessionHttp: a request turned away because 32 are already open is answered
   assert(!logs.some((l) => l.includes(id)), "the session id is never logged");
 });
 
+test("SessionHttp: a page's live stream that ends leaves one log line: how long it lasted, why, and for whom", async (t) => {
+  const logs: string[] = [];
+  const f = await fixture(t, {}, {}, new SafeLogger({ sink: async (line) => void logs.push(line) }));
+  const page = new AbortController();
+  await fetch(`${f.base}/api/live`, { signal: page.signal });
+  page.abort();
+  const ends = () => logs.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.event === "live.end");
+  await eventually(() => ends().length > 0);
+  const [line] = ends();
+  assert.deepEqual({ code: line!.code, paired: line!.paired }, { code: "gone", paired: false });
+  assert.equal(typeof line!.durationMs, "number");
+  assert.equal(ends().length, 1);
+});
+
 test("SessionHttp: a loopback Host on another port is this computer (an SSH tunnel); look-alikes and cross-origin pages are not", async (t) => {
   const f = await fixture(t);
   const status = (headers: Record<string, string>, method = "GET") =>

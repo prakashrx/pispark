@@ -48,6 +48,19 @@ test("real SDK via shared Ask/reply: streaming, native tools, cancellation, inde
     .first()
     .click();
   await expect(reply).toHaveText("Draft A");
+  // A blip is over before it is worth saying: the session is followed again without a word.
+  const backend = page.getByRole("img", { name: /^Backend: / });
+  await backend.evaluate((node) => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    new MutationObserver(() => said.push(node.getAttribute("aria-label")!)).observe(node, { attributeFilter: ["aria-label"] });
+  });
+  await context.setOffline(true);
+  await expect(backend).toHaveAccessibleName("Backend: Resuming");
+  await context.setOffline(false);
+  await expect(backend).toHaveAccessibleName("Backend: Live");
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(["Backend: Resuming", "Backend: Live"]);
+  await expect(reply).toHaveText("Draft A");
   await context.setOffline(true);
   await expect(page.getByRole("img", { name: /Backend: Reconnecting/ })).toBeVisible();
   const live = await (await request.get("/api/sessions")).json();

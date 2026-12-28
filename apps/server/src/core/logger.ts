@@ -9,6 +9,7 @@ const events = [
   "host.stop",
   "http.reject",
   "http.failure",
+  "live.end",
   "command.failure",
   "extension.failure",
   "agent.save",
@@ -60,6 +61,9 @@ const codes = [
   "extension-abort",
   "input-failure",
   "parent-request",
+  "stalled",
+  "lifetime",
+  "gone",
 ] as const;
 interface Correlation {
   requestId?: string;
@@ -81,6 +85,8 @@ interface Fields extends Correlation {
   method?: string;
   route?: string;
   status?: number;
+  /** Whether it was for a paired device rather than this computer. */
+  paired?: boolean;
   /** What was thrown. Only its class name and system code are logged; its message only by a logger made with `details`. */
   cause?: unknown;
 }
@@ -140,6 +146,7 @@ export class SafeLogger {
     if (METHODS.includes(fields.method ?? "")) record.method = fields.method;
     if (typeof fields.route === "string" && /^(?:\/(?::id|[a-z][a-z-]{0,31})){1,12}$/.test(fields.route)) record.route = fields.route;
     if (Number.isInteger(fields.status) && fields.status! >= 400 && fields.status! <= 599) record.status = fields.status;
+    if (typeof fields.paired === "boolean") record.paired = fields.paired;
     if (fields.cause instanceof Error) {
       // Names, never content: `TypeError`, `EPERM`. An error's message can carry what a person typed or a secret.
       const { name, code, stack, message } = fields.cause as Error & { code?: unknown };

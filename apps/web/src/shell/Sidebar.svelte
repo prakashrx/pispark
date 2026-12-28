@@ -34,7 +34,11 @@
   }
 
   const backend = $derived(
-    ["Connected", "Live", "Unloaded"].includes(client.connection) ? "ok" : client.connection === "Disconnected" ? "offline" : "connecting",
+    ["Connected", "Live", "Resuming", "Unloaded"].includes(client.connection)
+      ? "ok"
+      : client.connection === "Disconnected"
+        ? "offline"
+        : "connecting",
   );
   // Most recently active first (L-07): a session you just replied to is at the top, whenever it started.
   const newestFirst = $derived([...client.sessions].sort((a, b) => b.lastActivity.localeCompare(a.lastActivity)));

@@ -12,6 +12,8 @@ export interface FakePage {
   send(event: LiveEvent | { type: "changed"; areas: string[] } | string): void;
   /** Ends the stream, as the server does after its lifetime. */
   end(): void;
+  /** Breaks the stream, as a lost connection does. */
+  fail(): void;
 }
 
 /**
@@ -50,6 +52,9 @@ export function liveServer(
           } catch {
             /* already ended */
           }
+        },
+        fail() {
+          feed.error(new TypeError("network error"));
         },
       };
       init!.signal!.addEventListener("abort", () => feed.error(init!.signal!.reason));
