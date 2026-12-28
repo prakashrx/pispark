@@ -16,6 +16,12 @@ export interface StreamTiming {
 }
 export const STREAM_TIMING: StreamTiming = { pingMs: 15_000, drainMs: 2000, lifetimeMs: 10 * 60_000 };
 
+/**
+ * Why a stream ended: its reader stopped reading (`stalled`), its time was up (`lifetime`), the server
+ * closed it (`closed`), or the other side went away (`gone`: a closed page and a lost network look the same).
+ */
+export type StreamEnd = "stalled" | "lifetime" | "closed" | "gone";
+
 /** A server-sent event stream: the headers, frames written in order, a ping while quiet, an end. */
 export interface EventStream {
   /**
@@ -27,6 +33,8 @@ export interface EventStream {
   readonly ended: Promise<void>;
   /** Whether it has ended. */
   readonly open: boolean;
+  /** Why it ended; undefined while it is open. */
+  readonly reason: StreamEnd | undefined;
   /** Ends it and lets go of its timers. Safe to call more than once. */
   close(): void;
 }
@@ -39,13 +47,16 @@ export interface EventStream {
 export function eventStream(response: ServerResponse, timing: StreamTiming = STREAM_TIMING): EventStream {
   response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" });
   let open = true;
+  let reason: StreamEnd | undefined;
   let quietSince = Date.now();
   const ended = new Promise<void>((resolve) => response.once("close", resolve)).then(() => void (open = false));
   const write = async (text: string) => {
     quietSince = Date.now();
     if (response.write(text)) return;
     const drained = await Promise.race([once(response, "drain").then(() => true), ended.then(() => false), delay(timing.drainMs)]);
-    if (!drained) response.destroy();
+    if (drained) return;
+    if (open) reason ??= "stalled";
+    response.destroy();
   };
   const ping = setInterval(
     () => {
@@ -54,14 +65,16 @@ export function eventStream(response: ServerResponse, timing: StreamTiming = STR
     },
     Math.max(10, timing.pingMs / 3),
   );
-  const lifetime = setTimeout(() => close(), timing.lifetimeMs);
-  const close = () => {
+  const lifetime = setTimeout(() => end("lifetime"), timing.lifetimeMs);
+  const end = (why: StreamEnd) => {
+    // The connection can be gone before its `close` event says so.
+    reason ??= response.destroyed ? "gone" : why;
     open = false;
     clearInterval(ping);
     clearTimeout(lifetime);
     if (!response.writableEnded) response.end();
   };
-  void ended.then(close);
+  void ended.then(() => end("gone"));
   return {
     send: async (event, data, maximum = Infinity) => {
       const text = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -72,7 +85,10 @@ export function eventStream(response: ServerResponse, timing: StreamTiming = STR
     get open() {
       return open && !response.destroyed && !response.writableEnded;
     },
-    close,
+    get reason() {
+      return reason;
+    },
+    close: () => end("closed"),
   };
 }
 

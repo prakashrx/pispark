@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { waitFor } from "@testing-library/svelte";
-import { LiveLine, retryDelay } from "./live-stream";
+import { LiveLine, Retry, retryDelay } from "./live-stream";
 import { liveServer, snapshot } from "./testing/live-server";
 
 const READY = 'event: ready\ndata: {"type":"ready","stream":"p"}\n\n';
@@ -36,6 +36,7 @@ async function read<T>(events: AsyncGenerator<T>): Promise<T[]> {
 }
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -219,7 +220,13 @@ test("a stream the server no longer knows ends every reader, and they follow on 
   );
   const session = keep((signal) => line.session("s", signal));
   await expect(session.done).rejects.toThrow();
+  // Following on at once opens a new line, never joining the one being let go.
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
+  const again = keep((signal) => line.session("s", signal));
   await expect(workspace.done).rejects.toThrow();
+  await waitFor(() => expect(server.pages[1]?.following).toEqual(["s"]));
+  again.stop();
+  await again.done;
 });
 
 test("a set the server does not hear (offline) ends only the sessions still waiting for their snapshot; the line stays", async () => {
@@ -249,4 +256,25 @@ test("retry delay: 1–3 s at first, growing with each failure in a row, never p
   expect(retryDelay(2, () => 0)).toBe(2000);
   expect(retryDelay(3, () => 0.5)).toBe(8000);
   expect(retryDelay(10, () => 1)).toBe(15_000);
+});
+
+test("retry: at once when a stream that worked breaks, then longer each time; one that keeps breaking earns no more", () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  const retry = new Retry();
+  const lasted = (ms: number) => {
+    retry.heard();
+    vi.advanceTimersByTime(ms);
+    return retry.next();
+  };
+  // Never heard from: it waits.
+  expect(retry.next()).toBe(1000);
+  // It worked, however briefly: at once, but only once.
+  expect(lasted(100)).toBe(0);
+  expect(lasted(100)).toBe(2000);
+  expect(lasted(100)).toBe(4000);
+  // One that held starts over: at once, then from the shortest wait.
+  expect(lasted(5000)).toBe(0);
+  expect(retry.next()).toBe(1000);
+  expect(retry.next()).toBe(2000);
 });

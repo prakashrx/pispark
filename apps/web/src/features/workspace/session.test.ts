@@ -6,6 +6,7 @@ import { Transport } from "./transport";
 import { liveServer } from "./testing/live-server";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -267,6 +268,96 @@ test("a view that asks to be shown is shown once, while the session is on screen
     expect(session.shownView).toBeUndefined();
     await offer("desk:10", "log", "board:1");
     expect(session.shownView).toBe("desk");
+  } finally {
+    close();
+  }
+});
+
+/** A session on screen, Live for a while, on a network the test can take away. */
+async function onNetwork() {
+  vi.useFakeTimers();
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  const server = liveServer(items, (page, added) => added.includes("s") && page.send(snapshot));
+  const network = { down: false, tries: 0 };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/live") network.tries++;
+      if (network.down) throw new TypeError("Failed to fetch");
+      return server.fetch(url, init);
+    }),
+  );
+  const transport = new Transport();
+  const session = new Session("s", transport, {
+    changed: () => {},
+    refresh: async () => {},
+    roomForDraft: () => true,
+    notice: () => {},
+    lost: () => {},
+    ...noViews,
+  });
+  await session.show();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(session.connection).toBe("Live");
+  const close = () => {
+    session.hide();
+    transport.close();
+  };
+  return { session, server, network, close };
+}
+
+test("a short break is tried again at once and never says Reconnecting; nothing counts as Live until it is back", async () => {
+  const { session, server, network, close } = await onNetwork();
+  try {
+    network.down = true;
+    server.page!.fail();
+    await vi.advanceTimersByTimeAsync(10);
+    // Tried at once, and failed: quiet, but not Live, so the reply box doesn't send.
+    expect(network.tries).toBe(2);
+    expect(session.connection).toBe("Resuming");
+    network.down = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(session.connection).toBe("Live");
+    // The quiet time of that break says nothing about the session now.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(session.connection).toBe("Live");
+  } finally {
+    close();
+  }
+});
+
+test("a long outage says Reconnecting after two seconds, waits longer between tries, and ends by itself", async () => {
+  const { session, server, network, close } = await onNetwork();
+  try {
+    network.down = true;
+    server.page!.fail();
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(session.connection).toBe("Resuming");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(session.connection).toBe("Reconnecting");
+    // At once, then after 1, 2, 4 and 8 s.
+    await vi.advanceTimersByTimeAsync(13_500);
+    expect(network.tries).toBe(6);
+    expect(session.connection).toBe("Reconnecting");
+    network.down = false;
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(session.connection).toBe("Live");
+  } finally {
+    close();
+  }
+});
+
+test("a phone that says it is offline for a moment is quiet too", async () => {
+  const { session, close } = await onNetwork();
+  try {
+    session.offline();
+    expect(session.connection).toBe("Resuming");
+    await session.reconnect();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(session.connection).toBe("Live");
+    session.offline();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(session.connection).toBe("Reconnecting");
   } finally {
     close();
   }

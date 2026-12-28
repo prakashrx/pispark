@@ -11,6 +11,8 @@ async function stream(t: TestContext, timing: StreamTiming, use: (stream: EventS
   let opened!: EventStream;
   const server = createServer((_request, response: ServerResponse) => {
     opened = eventStream(response, timing);
+    // The reader has its answer now, not with the first frame.
+    response.flushHeaders();
     use(opened);
   });
   server.listen(0, "127.0.0.1");
@@ -50,6 +52,7 @@ test("an event stream says it is there while quiet, and only while quiet", async
   assert.match(s.received(), /event: changed\ndata: \{"i":11\}\n\n/);
   s.stream().close();
   assert(await s.ended);
+  assert.equal(s.stream().reason, "closed");
 });
 
 test("an event stream ends after its lifetime, and a frame past its limit is refused unsent", async (t) => {
@@ -58,6 +61,7 @@ test("an event stream ends after its lifetime, and a frame past its limit is ref
   assert(await s.ended);
   assert.equal(s.received(), "");
   assert.equal(s.stream().open, false);
+  assert.equal(s.stream().reason, "lifetime");
 });
 
 test("a reader that stops reading is dropped, not buffered for", async (t) => {
@@ -69,4 +73,14 @@ test("a reader that stops reading is dropped, not buffered for", async (t) => {
   while (s.stream().open && Date.now() - started < 5000) await s.stream().send("ops", { big });
   assert.equal(s.stream().open, false);
   assert(Date.now() - started < 5000, "dropped within the drain wait");
+  assert.equal(s.stream().reason, "stalled");
+});
+
+test("a reader that goes away is told apart from one the server ends", async (t) => {
+  const s = await stream(t, { pingMs: 10_000, drainMs: 1000, lifetimeMs: 10_000 });
+  assert.equal(s.stream().reason, undefined);
+  s.response.destroy();
+  await s.stream().ended;
+  await pause(0);
+  assert.equal(s.stream().reason, "gone");
 });

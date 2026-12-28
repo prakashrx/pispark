@@ -129,7 +129,7 @@ export class LiveLine {
   }
 
   /**
-   * Nobody reads any more: the line is let go at once, so a reader that comes right after (the next
+   * Lets the line go at once, as when nobody reads any more: a reader that comes right after (the next
    * session shown) opens a fresh one instead of joining one that is closing and ending with it.
    */
   private close() {
@@ -160,14 +160,15 @@ export class LiveLine {
       }
       // A line let go on purpose has no readers left; readers since belong to the next one.
       if (this.connection !== connection) return;
-      this.connection = undefined;
-      this.stream = undefined;
-      this.sent.clear();
-      this.renew.clear();
-      // Every reader ends with it; those that follow on join the next line.
-      for (const reader of this.readers) reader.end(failure);
-      this.readers.clear();
+      this.end(failure);
     })();
+  }
+
+  /** The line is over: every reader ends with it, and those that follow on, even at once, join the next one. */
+  private end(error?: Error) {
+    this.close();
+    for (const reader of this.readers) reader.end(error);
+    this.readers.clear();
   }
 
   private deliver(event: PageEvent) {
@@ -213,8 +214,7 @@ export class LiveLine {
       } catch (error) {
         if (error instanceof StreamGone) {
           // The server no longer knows the stream: drop it, and every reader follows on with a new one.
-          if (this.connection === connection) connection.abort();
-          for (const reader of this.readers) reader.end(error);
+          if (this.connection === connection) this.end(error);
         } else {
           // Not heard (offline, a refusal): the sessions still waiting for their snapshot try again after a while.
           for (const reader of this.readers) if (reader.waiting) reader.end(error as Error);
@@ -259,6 +259,40 @@ export function workspaceEvents(signal: AbortSignal): AsyncGenerator<WorkspaceEv
  */
 export function retryDelay(failures: number, random = Math.random): number {
   return Math.min(15_000, (1000 + random() * 2000) * 2 ** Math.min(Math.max(failures - 1, 0), 3));
+}
+
+/** A stream heard from for this long has held: when it breaks, it may be tried again at once. */
+const HELD_MS = 5000;
+
+/**
+ * When to open a stream again: at once when one that worked breaks, then after `retryDelay`, longer for
+ * each failure in a row. Only a stream that held starts this over, so one that keeps breaking soon
+ * after it opens is not opened again and again without a pause.
+ */
+export class Retry {
+  private failures = 0;
+  /** The one try without a wait is still to be had. */
+  private free = true;
+  /** When the stream open now was first heard from. */
+  private since?: number;
+  /** The stream said something: it works. */
+  heard() {
+    this.since ??= performance.now();
+  }
+  /** The stream ended: how long to wait before the next try, 0 for none. */
+  next(): number {
+    const { since } = this;
+    this.since = undefined;
+    if (since !== undefined && performance.now() - since >= HELD_MS) {
+      this.failures = 0;
+      this.free = true;
+    }
+    if (since !== undefined && this.free) {
+      this.free = false;
+      return 0;
+    }
+    return retryDelay(++this.failures);
+  }
 }
 
 /**

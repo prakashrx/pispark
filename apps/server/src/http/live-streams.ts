@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import type { LiveEvent, LiveFollow, LiveReady, WorkspaceArea, WorkspaceChange } from "../contract/protocol.js";
 import { RuntimeError } from "../core/runtime/errors.js";
+import { silentLogger, type SafeLogger } from "../core/logger.js";
 import type { SessionRuntime } from "../core/runtime/session-runtime.js";
 import { STREAM_TIMING, eventStream, type EventStream, type StreamTiming } from "./event-stream.js";
 import type { WorkspaceLive } from "./workspace-live.js";
@@ -42,7 +43,7 @@ interface Page {
  * document of every session the page follows (`POST /api/live/<stream>` states that set). One stream
  * per page, so a browser's few connections to one address go a long way. Each knows the paired device
  * it is for, so a removed device's streams end. Written through `eventStream`: a ping while quiet, a
- * slow reader dropped, a lifetime cap.
+ * slow reader dropped, a lifetime cap. The log says how long each lasted and why it ended.
  */
 export class LiveStreams {
   private readonly pages = new Map<string, Page>();
@@ -50,6 +51,7 @@ export class LiveStreams {
   constructor(
     private readonly runtime: SessionRuntime,
     private readonly workspace: WorkspaceLive,
+    private readonly logger: SafeLogger = silentLogger,
     private readonly timing: StreamTiming = STREAM_TIMING,
   ) {}
 
@@ -106,6 +108,7 @@ export class LiveStreams {
       page.wake();
     });
     const { stream } = page;
+    const opened = performance.now();
     try {
       await stream.send("ready", { type: "ready", stream: id } satisfies LiveReady);
       while (stream.open) {
@@ -126,6 +129,7 @@ export class LiveStreams {
     } finally {
       stop();
       stream.close();
+      this.logger.event("live.end", { durationMs: performance.now() - opened, code: stream.reason, paired: device !== undefined });
       for (const followed of page.sessions.values()) followed.observation?.events.close();
       this.pages.delete(id);
     }

@@ -1,5 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
-import { retryDelay, workspaceEvents } from "./live-stream";
+import { Retry, workspaceEvents } from "./live-stream";
 import { getContext, setContext } from "svelte";
 import type { Catalog, FolderListing, HostSettings, SessionDoc, SessionInfo } from "../../../../server/src/contract/protocol";
 import type { ModelChoice } from "../../../../server/src/contract/provider-protocol";
@@ -208,35 +208,35 @@ export class SessionClient {
   }
   /**
    * Follows the workspace stream: on `ready` everything is read once, then only what changed. If the
-   * stream is lost, a read says whether the server is there, and it follows on again shortly.
+   * stream is lost it follows on at once; if that fails, a read says whether the server is there.
    */
   private follow() {
     this.following?.abort();
     const source = new AbortController();
     this.following = source;
     void (async () => {
-      let failures = 0;
+      const retry = new Retry();
       while (!source.signal.aborted && !this.disposed) {
-        let received = false;
         try {
           for await (const event of workspaceEvents(source.signal)) {
             if (source.signal.aborted) return;
-            received = true;
-            failures = 0;
+            retry.heard();
             if (event.type === "ready" && this.fresh) this.fresh = false;
             else if (event.type === "ready") await this.poll();
             else await this.changed(event.areas);
           }
         } catch {
-          /* lost: read once below to say whether the server is there, then follow on */
+          /* lost: follow on below */
         }
         // A stream that ended before its `ready`: the next one reads everything.
         this.fresh = false;
         if (source.signal.aborted || this.disposed) return;
-        // The server ends the stream after a while on purpose: follow on at once.
-        if (received) continue;
+        const wait = retry.next();
+        if (!wait) continue;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (source.signal.aborted) return;
+        // Asked after the wait, so a break that is over by then never says the server can't be reached.
         await this.poll();
-        await new Promise((resolve) => setTimeout(resolve, retryDelay(++failures)));
       }
     })();
   }

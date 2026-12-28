@@ -157,7 +157,7 @@ export class SessionHttp {
       processes: () => this.runtime.runningProcesses(),
       host: () => this.host.changes(),
     });
-    this.live = new LiveStreams(runtime, this.workspace);
+    this.live = new LiveStreams(runtime, this.workspace, this.logger);
     this.untouch = runtime.onTouched(() => this.workspace.poke());
     this.notifications = new Notifications(join(runtime.dataFolder, "notifications"), () => this.runtime.list());
     this.watchForNotifications();
