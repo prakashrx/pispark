@@ -132,7 +132,6 @@ function parts(content: unknown): ItemPart[] {
   });
 }
 
-/** Structured details, bounded; the item says when they were cut. */
 /** When Pi recorded the message (epoch milliseconds); left out when it has no usable time. */
 function time(message: Raw): { at?: number } {
   const at = message.timestamp;
@@ -143,6 +142,7 @@ function duration(message: Raw): { durationMs?: number } {
   const ms = message.durationMs;
   return typeof ms === "number" && Number.isFinite(ms) && ms >= 0 ? { durationMs: Math.round(ms) } : {};
 }
+/** Structured details, bounded; the item says when they were cut. */
 function details(value: unknown): { details?: Json; clipped?: true } {
   if (value === undefined) return {};
   const flag = { clipped: false, left: DETAILS_BUDGET };

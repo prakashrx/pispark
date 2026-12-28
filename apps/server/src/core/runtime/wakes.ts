@@ -14,6 +14,7 @@ import { silentLogger, type SafeLogger } from "../logger.js";
 import { writeAtomic } from "../files.js";
 import { RuntimeError, runtimeError } from "./errors.js";
 import type { RunResult } from "./session.js";
+import { validTime } from "./times.js";
 
 /** One ask from a source: the message to send, when it was due, and how it waits. */
 export interface Wake {
@@ -100,8 +101,6 @@ export function together(parts: { wake: Wake; text: string }[]): [string, WokenD
   });
   return [message, { ...details, together: each }];
 }
-const time = (value: string) => new Date(value).getTime();
-const validTime = (value: unknown): value is string => typeof value === "string" && value.length <= 40 && !Number.isNaN(time(value));
 const shortString = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 

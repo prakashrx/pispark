@@ -46,6 +46,7 @@ import { cacheExpired, clearOldToolResults } from "./clearing.js";
 import { contextBudget, keepingLess, SUMMARY_FOCUS, summaryFocus } from "./compaction.js";
 import type { CompactKeep, QuestionChoice } from "../../contract/protocol.js";
 import { LiveView } from "./live-view.js";
+import { textOf } from "./message-text.js";
 import { SessionChanges } from "./observation.js";
 import type { SessionChange } from "./observation.js";
 import type { ProviderSettings } from "./provider-settings.js";
@@ -133,13 +134,7 @@ export interface RunResult {
 function answerOf(entry: SessionEntry | undefined): string | undefined {
   if (entry?.type !== "message" || entry.message.role !== "assistant") return undefined;
   if (entry.message.stopReason !== "stop" && entry.message.stopReason !== "length") return undefined;
-  return (
-    entry.message.content
-      .filter((part) => part.type === "text")
-      .map((part) => part.text)
-      .join("\n")
-      .trim() || undefined
-  );
+  return textOf(entry.message.content) || undefined;
 }
 export interface RunHandle {
   completion: Promise<RunResult>;
@@ -1077,11 +1072,7 @@ export class Session {
     for (let i = messages.length - 1; i >= 0; i--) {
       const message = messages[i]!;
       if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
-      const text = (message.content as { type?: string; text?: unknown }[])
-        .filter((part) => part.type === "text" && typeof part.text === "string")
-        .map((part) => part.text as string)
-        .join("\n")
-        .trim();
+      const text = textOf(message.content);
       if (text) return text;
     }
     return undefined;

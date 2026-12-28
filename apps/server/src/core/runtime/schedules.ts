@@ -6,6 +6,7 @@ import type { Schedule, ScheduleInput } from "../../contract/schedule-protocol.j
 import { silentLogger, type SafeLogger } from "../logger.js";
 import { writeAtomic } from "../files.js";
 import { RuntimeError, runtimeError } from "./errors.js";
+import { time, validTime } from "./times.js";
 import type { Wake, Wakes } from "./wakes.js";
 
 /** What the clock needs from the runtime that holds the sessions. */
@@ -42,9 +43,6 @@ const MAX_PROMPT = 8 * 1024;
 const DAY = 86_400_000;
 /** A run missed while PiSpark was off is still sent if it was due within this long. */
 const CATCH_UP = DAY;
-
-const time = (value: string) => new Date(value).getTime();
-const validTime = (value: unknown): value is string => typeof value === "string" && value.length <= 40 && !Number.isNaN(time(value));
 
 /** A stored schedule, keeping only what is known of it. */
 function readStored(value: unknown): Stored | undefined {

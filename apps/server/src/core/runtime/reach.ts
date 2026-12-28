@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { UUID } from "../../contract/ids.js";
 import type { Answer } from "../../contract/verbs.js";
 import { WOKEN_ENTRY } from "../../contract/wake-protocol.js";
+import { textOf } from "./message-text.js";
 import type { SessionAccess } from "./session-access.js";
 import { titleOf } from "./session-access.js";
 import type { SessionMetadata } from "./storage.js";
@@ -100,15 +101,6 @@ export function readSaid(path: string, terms?: string[]): Said[] {
     }
   }
   return out;
-}
-function textOf(content: unknown): string {
-  if (typeof content === "string") return content.trim();
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((part): part is { type: "text"; text: string } => part?.type === "text" && typeof part.text === "string")
-    .map((part) => part.text)
-    .join("\n")
-    .trim();
 }
 
 /** A short passage around the first term found: about 300 characters, on one line. */
