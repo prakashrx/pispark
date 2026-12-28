@@ -178,6 +178,24 @@ test("a fenced block is drawn by a renderer for its language, and falls back to 
   expect(root.querySelector('pre[data-lang="broken"]')?.textContent).toContain("x");
 });
 
+test("a renderer that comes after the text draws its blocks, and leaves the others as they are", () => {
+  const renderers: Record<string, FenceRenderer> = {};
+  const root = document.createElement("div");
+  const view = new MarkdownView(root, { fences: (language) => renderers[language] });
+  const text = "```chart\nbars: 3\n```\n\n```ts\nconst a = 1;\n```";
+  view.update(text);
+  const code = root.querySelector('pre[data-lang="ts"]');
+  expect(root.querySelector('pre[data-lang="chart"]')).not.toBeNull();
+
+  const drawn: string[] = [];
+  renderers.chart = (_target, source) => void drawn.push(source.trim());
+  view.update(text);
+  view.update(text);
+  expect(drawn).toEqual(["bars: 3"]);
+  expect(root.querySelector('pre[data-lang="chart"]')).toBeNull();
+  expect(root.querySelector('pre[data-lang="ts"]')).toBe(code);
+});
+
 test("half-written Markdown reads as intended: open fences, spans, emphasis and links", () => {
   expect(repairOpenBlock("```ts\nconst a = `1")).toBe("```ts\nconst a = `1");
   expect(repairOpenBlock("use `reduce")).toBe("use `reduce`");
