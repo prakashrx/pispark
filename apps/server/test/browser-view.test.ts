@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 import { liveTests, session } from "./fixtures/browser.js";
 
 const live = liveTests();
@@ -83,6 +84,8 @@ live("an unused browser sleeps: the view and the line stay, and any use wakes it
   const line = () => tools.drawn.findLast((each) => each.point === "session.input.above")!;
   assert.ok(line().component && existsSync(line().component!), "one line above the reply box leads to the browser");
   assert.deepEqual(line().props, { url: `${origin}/kit`, asleep: false });
+  // The live picture is written a moment after the page is watched.
+  while (!tools.view()!.props!.frame) await setTimeout(20);
   const steps = tools.view()!.props!.steps.length;
   await tools.view()!.calls!.sleep!(undefined);
   const asleep = tools.view()!;
