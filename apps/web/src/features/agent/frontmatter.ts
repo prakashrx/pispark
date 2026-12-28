@@ -1,3 +1,5 @@
+import { unquote } from "../../../../server/src/contract/unquote";
+
 /**
  * The few front-matter fields the agent page edits (a skill's name and description, a prompt's
  * description and argument hint), changed line by line so the rest of the file stays as written.
@@ -43,6 +45,5 @@ export function argumentNames(hint: string): string[] {
   return [...hint.matchAll(/[<[]([^>\]]+)[>\]]/g)].map((m) => m[1]!.trim());
 }
 
-const unquote = (value: string) => (/^(["']).*\1$/.test(value) ? value.slice(1, -1) : value);
 /** Quoted only when YAML would read it otherwise. */
 const quote = (value: string) => (/^[\s"'[{>|*&!%@`#]|: |\s#|\s$/.test(value) || value === "" ? JSON.stringify(value) : value);
