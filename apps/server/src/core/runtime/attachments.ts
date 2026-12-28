@@ -17,6 +17,7 @@ import { detectSupportedImageMimeTypeFromFile, resizeImage, type SessionEntry } 
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { replaceLater } from "../files.js";
 import { RuntimeError } from "./errors.js";
+import { textOf } from "./message-text.js";
 
 /** The most one attachment may weigh. */
 export const ATTACHMENT_MAX_BYTES = 100 * 1024 * 1024;
@@ -223,9 +224,7 @@ export function sentAttachmentNames(sessionFolder: string, entries: readonly Ses
   const names = new Set<string>();
   for (const entry of entries) {
     if (entry.type !== "message" || entry.message.role !== "user") continue;
-    const { content } = entry.message;
-    const text = typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-    for (const [, path] of text.matchAll(TAG)) {
+    for (const [, path] of textOf(entry.message.content).matchAll(TAG)) {
       const name = path && isAbsolute(path) ? relative(folder, path) : "";
       if (validAttachmentName(name)) names.add(name);
     }
