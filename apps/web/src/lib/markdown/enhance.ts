@@ -25,7 +25,12 @@ export async function highlightCode(code: string, language: string): Promise<str
   return library.highlight(code, { language, ignoreIllegals: true }).value;
 }
 const katex = once(() => Promise.all([import("katex"), import("katex/dist/katex.min.css")]).then(([module]) => module.default));
-const mermaid = once(() => import("mermaid").then((module) => module.default));
+// The math plugin typesets $$…$$ in labels; its engine loads only for a diagram that has some.
+const mermaid = once(async () => {
+  const [{ default: library }, { math }] = await Promise.all([import("mermaid"), import("@mermaid-js/plugin-math")]);
+  await library.registerPlugins([math]);
+  return library;
+});
 
 const dark = () => getComputedStyle(document.documentElement).colorScheme.includes("dark");
 let diagrams = 0;

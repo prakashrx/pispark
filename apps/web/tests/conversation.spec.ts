@@ -106,3 +106,16 @@ test("following the end survives late growth, and stops only when you scroll up"
   await grow();
   await expect.poll(fromBottom).toBeLessThan(5);
 });
+
+test("a diagram in a reply is drawn, with the formula in its label typeset", async ({ page }) => {
+  await page.goto("/");
+  const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
+  await expect(page.getByRole("button", { name: "Start session" })).not.toHaveAttribute("aria-disabled", "true");
+  await ask.fill('a diagram\n\n```mermaid\nflowchart LR\n  A["$$x^2$$"] --> B[Plain label]\n```');
+  await ask.press("Enter");
+  const reply = page.locator(".prose").filter({ hasText: "local:a diagram" });
+  const diagram = reply.locator('.markdown-fence[data-lang="mermaid"] svg').first();
+  await expect(diagram).toBeVisible();
+  await expect(diagram).toContainText("Plain label");
+  await expect(diagram).not.toContainText("$$");
+});
