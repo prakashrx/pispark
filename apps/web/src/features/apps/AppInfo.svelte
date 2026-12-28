@@ -87,11 +87,9 @@
     };
   });
   async function setNews(on: boolean) {
-    news = on;
     try {
       news = !(await mutedApps({ agent: id, muted: !on })).includes(id);
     } catch (error) {
-      news = !on;
       client.report(error);
     }
   }
@@ -169,7 +167,7 @@
             <Toggle
               label="Tell me when it has news"
               checked={news}
-              onchange={(e) => void setNews((e.currentTarget as HTMLInputElement).checked)}
+              onchange={(e) => setNews((e.currentTarget as HTMLInputElement).checked)}
             />
           </div>{/if}
         {#if own}

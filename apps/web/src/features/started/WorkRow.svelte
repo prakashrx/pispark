@@ -60,14 +60,20 @@
     else if (work.kind === "process" && work.owner) void client.processes.stop(work.owner.id, work.ref);
     else if (work.kind === "kept" && work.owner) void client.hold(work.owner.id, "release-hold");
   }
+  /** Why the switch couldn't change it: said under the line, where the person tapped. */
+  let refused = $state("");
   /** A schedule's or a routine's own switch. */
-  function switched(on: boolean) {
-    if (work.schedule) void client.schedules.update(work.schedule.id, { on }).catch(() => {});
-    else if (work.routine)
-      void client.routines
-        .set(work.routine, on)
-        .then(() => client.refresh())
-        .catch(() => {});
+  async function switched(on: boolean) {
+    refused = "";
+    try {
+      if (work.schedule) await client.schedules.update(work.schedule.id, { on });
+      else if (work.routine) {
+        await client.routines.set(work.routine, on);
+        await client.refresh().catch(() => {});
+      }
+    } catch (error) {
+      refused = (error as Error).message;
+    }
   }
   /** A schedule's or a routine's failed run, once more, now. */
   function again() {
@@ -115,3 +121,13 @@
       />{/if}
   {/snippet}
 </Line>
+{#if refused}<p role="alert" class="refused">{refused}</p>{/if}
+
+<style>
+  /* Under the line's name: past its mark. */
+  .refused {
+    padding: 0 0.5rem 0.375rem 2.5rem;
+    font-size: var(--text-xs);
+    color: var(--danger-foreground);
+  }
+</style>

@@ -37,7 +37,7 @@
   </FormField>
   <output aria-label="Draft name">{name}</output>
   <Textarea label="Description" readonly value="Read only" />
-  <Toggle label="Enabled" bind:checked={switched} />
+  <Toggle label="Enabled" checked={switched} onchange={() => (switched = !switched)} />
   <output aria-label="Switched">{switched}</output>
   <Button variant="primary" size="compact" loading={busy}>Save</Button>
   <Tabs

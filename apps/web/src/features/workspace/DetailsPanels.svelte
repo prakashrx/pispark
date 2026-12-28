@@ -254,7 +254,7 @@
               <Toggle
                 label={`Run ${routine.name}`}
                 checked={routine.on}
-                onchange={(event) => void switchRoutine(routine, (event.currentTarget as HTMLInputElement).checked)}
+                onchange={(event) => switchRoutine(routine, (event.currentTarget as HTMLInputElement).checked)}
               />
             </li>{/each}
         </ul>

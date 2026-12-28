@@ -122,3 +122,28 @@ fresh("on a phone a schedule is a full-screen sheet with Cancel, its title and S
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Started here" }).getByRole("listitem")).toHaveCount(1);
 });
+
+fresh("a switch whose change is refused goes back to what is set, and says why", async ({ page }) => {
+  await page.goto("/");
+  await ask(page, "refused digest");
+  const id = page.url().split("/s/")[1]!.split(/[/?]/)[0]!;
+  const made = await page.request.post("/api/schedules", { data: { sessionId: id, prompt: "summarise", cron: "30 9 * * 1-5", on: true } });
+  expect(made.ok()).toBe(true);
+  const refuse = (url: string) =>
+    page.route(url, (route) => (route.request().method() === "POST" ? route.fulfill({ status: 500, json: {} }) : route.fallback()));
+
+  const panel = await openDetails(page);
+  await refuse("**/api/schedules/*");
+  const run = panel.getByRole("switch", { name: "Run Every weekday at 9:30 am" });
+  await expect(run).toBeChecked();
+  await run.click();
+  await expect(panel.getByRole("list", { name: "Started here" }).getByRole("alert")).toBeVisible();
+  await expect(run).toBeChecked();
+
+  await page.goto("/#/settings/background");
+  await refuse("**/api/settings");
+  const pause = page.getByRole("switch", { name: "Pause all unattended runs" });
+  await pause.click();
+  await expect(page.getByText("Couldn’t save. Try again.")).toBeVisible();
+  await expect(pause).not.toBeChecked();
+});

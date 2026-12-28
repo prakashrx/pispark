@@ -43,3 +43,28 @@ test("Remote access: removing a paired device asks first, and Cancel keeps it", 
   await expect(page.getByText("Pixel", { exact: true })).toHaveCount(0);
   expect(asked).toEqual([{ action: "remove", device: "d1" }]);
 });
+
+test("Remote access: the Tailscale switch keeps showing on when turning it off is cancelled or refused", async ({ page }) => {
+  await page.goto("/");
+  // This page's own address, so turning it off would cut this device off and asks first.
+  const address = new URL(page.url()).origin;
+  const tailscale = { state: "ready", machine: "box", account: "me@example.com" } as const;
+  await serve(page, { ...base, tailscale, on: true, address });
+  await page.goto("/#/settings/remote");
+  const access = page.getByRole("switch", { name: "Remote access through Tailscale" });
+  await expect(access).toBeChecked();
+
+  await access.click();
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog.getByText("Turn off Tailscale access?")).toBeVisible();
+  await expect(access).toBeChecked();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(access).toBeChecked();
+
+  await page.route("**/api/remote", (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
+  await access.click();
+  await dialog.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByText("That didn’t work. Try again.")).toBeVisible();
+  await expect(access).toBeChecked();
+});

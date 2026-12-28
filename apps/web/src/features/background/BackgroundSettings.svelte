@@ -46,7 +46,7 @@
       <Toggle
         label="Pause all unattended runs"
         checked={schedules.paused}
-        onchange={(event) => void pause((event.currentTarget as HTMLInputElement).checked)}
+        onchange={(event) => pause((event.currentTarget as HTMLInputElement).checked)}
       />
     </div>
     <div class="line">

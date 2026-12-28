@@ -53,7 +53,7 @@
             label="Notifications on this device"
             checked={n.subscribed}
             disabled={n.busy}
-            onchange={(event) => void ((event.currentTarget as HTMLInputElement).checked ? n.enable() : n.disable())}
+            onchange={(event) => ((event.currentTarget as HTMLInputElement).checked ? n.enable() : n.disable())}
           />{/if}
       {/snippet}
       <CardRow label="Browser"><span class="value" class:ok={n.permission === "granted" && n.support === "yes"}>{browser}</span></CardRow>
@@ -74,7 +74,7 @@
             <Toggle
               {label}
               checked={n.events.includes(event)}
-              onchange={(e) => void n.setEvent(event, (e.currentTarget as HTMLInputElement).checked)}
+              onchange={(e) => n.setEvent(event, (e.currentTarget as HTMLInputElement).checked)}
             />
           </div>
         </CardRow>

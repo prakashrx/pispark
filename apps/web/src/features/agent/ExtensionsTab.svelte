@@ -22,7 +22,7 @@
   let { page }: { page: AgentPage } = $props();
   /** This agent's own value for one setting (or, with undefined, none: Settings or a lower layer's stands). */
   function setValue(extension: string, name: string, value: ExtensionSettingValue | undefined) {
-    void page.client.updateDefinition((definition) => {
+    return page.client.updateDefinition((definition) => {
       const all = { ...definition.extensionSettings };
       const own = { ...all[extension] };
       if (value === undefined) delete own[name];
@@ -89,7 +89,7 @@
           label={`${tool.label ?? tool.name} (${tool.name})`}
           checked={tool.on}
           disabled={page.readOnly || page.client.busy}
-          onchange={(event: Event) => void page.client.toggle("tool", tool.name, (event.currentTarget as HTMLInputElement).checked)}
+          onchange={(event: Event) => page.client.toggle("tool", tool.name, (event.currentTarget as HTMLInputElement).checked)}
         />
       </li>
     {/each}
@@ -174,7 +174,7 @@
           label={`Use ${ext.name}`}
           checked={ext.on}
           disabled={page.readOnly || page.client.busy}
-          onchange={(event: Event) => void page.client.toggle("extensions", ext.name, (event.currentTarget as HTMLInputElement).checked)}
+          onchange={(event: Event) => page.client.toggle("extensions", ext.name, (event.currentTarget as HTMLInputElement).checked)}
         />
       </li>
     {/each}
