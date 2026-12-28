@@ -295,18 +295,20 @@ test("agent HTTP: an extension's own choices, asked for when shown; only for a c
     ],
   );
 
-  // From the agent's own setup, and as Settings lists it; no providers here, so only the extension's own option, checked.
-  for (const agent of ["talker", undefined]) {
-    const response = await choices("model", agent);
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { choices: [{ value: "a/one", label: "One", group: "A" }] });
-  }
+  // From the agent's own setup; no providers here, so only the extension's own option, checked.
+  const response = await choices("model", "talker");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { choices: [{ value: "a/one", label: "One", group: "A" }] });
+  // Settings doesn't list an agent's own extension; one Default has, it does.
+  assert.equal((await choices("model")).status, 404);
+  await f.agent("default", { name: "Default" }, TALK);
+  assert.equal((await choices("model")).status, 200);
   // A setting it doesn't fill in is not found, without running anything; a list that fails says so, and is logged.
-  assert.equal((await choices("fixed")).status, 404);
-  assert.equal((await choices("nothing")).status, 404);
+  assert.equal((await choices("fixed", "talker")).status, 404);
+  assert.equal((await choices("nothing", "talker")).status, 404);
   assert.equal((await choices("model", "no-such-agent")).status, 404);
   assert.equal((await choices("model", "Bad_Id")).status, 400);
-  assert.equal((await choices("broken")).status, 502);
+  assert.equal((await choices("broken", "talker")).status, 502);
   // An extension that doesn't load says so too, rather than looking as if it fills in nothing.
   await f.agent(
     "breaker",

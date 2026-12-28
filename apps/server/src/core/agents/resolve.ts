@@ -457,7 +457,7 @@ export function checkCycles(store: AgentStore, target: AgentTarget, definition: 
 }
 
 /**
- * The extensions that declare settings, across every agent, with the values they start from
+ * The extensions any agent can use that declare settings, with the values they start from
  * (Settings › Extensions): set there, or the extension's own default.
  */
 export function extensionCatalog(store: AgentStore): ExtensionCatalogEntry[] {
@@ -506,26 +506,18 @@ function extensionIcon(item: LayerItem): Icon | undefined {
   return item.location && isFolderExtension(item.location) ? iconIn(dirname(item.location)) : undefined;
 }
 
-/** The extensions that declare settings, by name, the first found of each name: what agents use, then the libraries. */
+/**
+ * The extensions any agent can use that declare settings, by name: Default's, then the libraries'
+ * (PiSpark's own among them). An agent's own extension is set on that agent, where its values belong.
+ */
 function extensionsWithSettings(store: AgentStore): Map<string, { item: LayerItem; declared: ExtensionSetting[] }> {
   const found = new Map<string, { item: LayerItem; declared: ExtensionSetting[] }>();
-  const add = (item: LayerItem) => {
-    if (item.type !== "extensions" || item.unavailable || !item.location || found.has(item.name) || found.size >= 128) return;
+  const target = { agent: DEFAULT_AGENT };
+  for (const item of [...store.items(target, store.read(target).definition), ...store.libraryItems("extensions")]) {
+    if (item.type !== "extensions" || item.unavailable || !item.location || found.has(item.name)) continue;
     const declared = declaredSettings(item.location);
     if (declared.length) found.set(item.name, { item, declared });
-  };
-  // What agents use, then what the libraries offer (PiSpark's own extensions among them).
-  for (const summary of store.list()) {
-    if (!summary.valid || found.size >= 128) continue;
-    let layers: Layer[];
-    try {
-      layers = resolveLayers(store, { agent: summary.id });
-    } catch {
-      continue;
-    }
-    for (const layer of layers) for (const item of store.items(layer.target, layer.definition)) add(item);
   }
-  for (const item of store.libraryItems("extensions")) add(item);
   return new Map([...found].sort(([a], [b]) => a.localeCompare(b)));
 }
 

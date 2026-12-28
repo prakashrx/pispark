@@ -414,7 +414,11 @@ test("extension settings start from Settings: below Default, listed with their v
     { name: "Default", on: ["tool:read"], extensionSettings: { search: { results: 8 } } },
     { "extensions/search/index.ts": "export default () => {}", "extensions/search/package.json": manifest },
   );
-  await agent("dev", { name: "Dev", extensionSettings: { search: { region: "eu" } } });
+  await agent(
+    "dev",
+    { name: "Dev", extensionSettings: { search: { region: "eu" } } },
+    { "extensions/app/index.ts": "export default () => {}", "extensions/app/package.json": manifest },
+  );
   setExtensionValue(s, "search", "api-key", "SEARCH_KEY");
   setExtensionValue(s, "search", "results", 20);
   setExtensionValue(s, "search", "region", "us");
@@ -436,6 +440,10 @@ test("extension settings start from Settings: below Default, listed with their v
     ["SEARCH_KEY", 20, "us"],
   );
   assert.ok(extensionCatalog(s).some((e) => e.name === "browser"));
+  // An agent's own extension is set on that agent, not for every agent.
+  assert.ok(resolveSetup(s, { agent: "dev" }).items.some((i) => i.name === "app" && i.settings?.length));
+  assert.ok(!extensionCatalog(s).some((e) => e.name === "app"));
+  assert.throws(() => setExtensionValue(s, "app", "region", "eu"), code("not-found"));
   // An extension's own icon.svg is listed by its version and served by name; none, none.
   assert.equal(search().icon, undefined);
   writeFileSync(join(home, "agents", "default", "extensions", "search", "icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
