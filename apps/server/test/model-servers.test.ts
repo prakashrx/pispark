@@ -257,6 +257,57 @@ test("serverProvider: a server's image models are Pi's image models, made over t
   assert.deepEqual([sent.body?.model, sent.body?.prompt, sent.body?.response_format], ["sdxl", "a lighthouse", "b64_json"]);
 });
 
+test("a server's image model that fails says why in words, by the server's own name", async () => {
+  const server = { id: "server-box", name: "Box", address: "http://box/v1", models: [{ id: "sd", kinds: ["image" as const] }] };
+  const { generateImages } = serverProvider(server).images!["openai-images"]!;
+  const model = { id: "sd", provider: server.id, api: "openai-images", baseUrl: server.address };
+  const draw = async (send: () => Promise<Response>, signal?: AbortSignal) => {
+    const made = await generateImages(model as never, { input: [{ type: "text", text: "a lighthouse" }] }, {
+      fetch: send,
+      ...(signal ? { signal } : {}),
+    } as never);
+    return [made.stopReason, made.errorMessage];
+  };
+  const answers = (status: number, body: string) => draw(async () => new Response(body, { status }));
+  const throws = (error: unknown) =>
+    draw(async () => {
+      throw error;
+    });
+  assert.deepEqual(await answers(500, "<html><title>500</title></html>"), ["error", "Box couldn't do that with sd (500). Try again."]);
+  assert.deepEqual(await answers(401, "{}"), ["error", "Box refused the key: check it in Settings › Providers & models."]);
+  assert.deepEqual(await answers(404, "{}"), ["error", "Box doesn't have sd: choose another model."]);
+  assert.deepEqual(await answers(200, "<html>hi"), ["error", "Box gave an answer PiSpark couldn't read. Try again."]);
+  assert.deepEqual(await answers(200, '{"data":[]}'), ["error", "Box returned no image."]);
+  assert.deepEqual(await throws(new TypeError("fetch failed")), ["error", "Box couldn't be reached. Try again."]);
+  // Our own limit, and the one `fetch` has.
+  const late = ["error", "Box didn't answer in time. Try again."];
+  assert.deepEqual(await throws(new DOMException("timed out", "TimeoutError")), late);
+  const headers = Object.assign(new Error("Headers Timeout Error"), { name: "HeadersTimeoutError" });
+  assert.deepEqual(await throws(new TypeError("fetch failed", { cause: headers })), late);
+  // Stopped by the person: not a failure of the server.
+  const stop = new AbortController();
+  const [reason] = await draw(async () => {
+    stop.abort();
+    throw stop.signal.reason;
+  }, stop.signal);
+  assert.equal(reason, "aborted");
+});
+
+test("an image gets five minutes, where other requests get one", async (t) => {
+  const limits: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    limits.push(ms);
+    return new AbortController().signal;
+  });
+  const server = { id: "server-box", name: "Box", address: "http://box/v1", models: [{ id: "sd", kinds: ["image" as const] }] };
+  const { generateImages } = serverProvider(server).images!["openai-images"]!;
+  const model = { id: "sd", provider: server.id, api: "openai-images", baseUrl: server.address };
+  await generateImages(model as never, { input: [{ type: "text", text: "a lighthouse" }] }, {
+    fetch: async () => Response.json({ data: [] }),
+  } as never);
+  assert.deepEqual(limits, [300_000]);
+});
+
 async function settingsFixture(t: { after: (fn: () => unknown) => void }) {
   const root = await mkdtemp(join(tmpdir(), "pispark-servers-"));
   const f = await localProviderSettings(root);
