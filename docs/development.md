@@ -99,7 +99,7 @@ Dependencies are a way in, so they are kept few and installed carefully:
 
 - **Locked:** `package-lock.json` is committed, and CI installs exactly it (`npm ci`).
 - **No install scripts:** CI and release builds install with `--ignore-scripts`, the usual way a poisoned package runs code. Nothing PiSpark needs depends on them (esbuild finds its binary through its platform package).
-- **Signatures:** `npm audit signatures` checks every package against the registry's signatures before anything is built.
+- **Signatures:** `npm audit signatures` checks every package against the registry's signatures before anything is built. CI does it first, once on each system, and its other jobs wait for it; release builds do it themselves.
 - **Updates wait:** Dependabot proposes updates as grouped pull requests once a week (npm, Pi on its own, GitHub Actions), never for a version less than 7 days old, and skips the majors that are migrations of their own (`.github/dependabot.yml`). Most poisoned releases are found and pulled within days. Nothing merges itself.
 - **Actions pinned:** every GitHub Action is used at a full commit SHA, with its version beside it, so a moved tag can't change what runs. Workflows read the repository only; the release's publish job alone can write.
 - **Checked from a clean install:** a dependency change counts as tested only from a fresh `npm ci` (delete every `node_modules` first): a copy left from an earlier install can hide a package npm placed where nothing finds it. CI always starts clean.
