@@ -6,13 +6,6 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
 
 /**
- * Copies that can't be one: Mermaid's own parts need other major versions, and arrive only with a diagram.
- * marked 16 (Mermaid's) beside 18 (the app's); d3-array 2, d3-path 1, d3-shape 1 (Sankey diagrams); cose-base 2
- * and layout-base 2 (fCoSE layout).
- */
-const KNOWN_COPIES = new Set(["marked", "d3-array", "d3-path", "d3-shape", "cose-base", "layout-base"]);
-
-/**
  * Fails the build when the app would ship two copies of one package (as KaTeX once did, one for math
  * and one under Mermaid): each copy is downloaded, and two Sveltes or two stores don't share state.
  * Add `resolve.dedupe` for the package, or move its users to one version.
@@ -32,7 +25,7 @@ function oneCopyEach(): Plugin {
         const root = path.slice(0, at + "/node_modules/".length) + name;
         copies.set(name, (copies.get(name) ?? new Set()).add(root));
       }
-      const twice = [...copies].filter(([name, roots]) => roots.size > 1 && !KNOWN_COPIES.has(name));
+      const twice = [...copies].filter(([, roots]) => roots.size > 1);
       if (twice.length)
         this.error(
           `The app would ship more than one copy of: ${twice.map(([name, roots]) => `${name} (${[...roots].join(", ")})`).join("; ")}`,
@@ -82,8 +75,6 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-  // One KaTeX for math and for diagrams (both ask for 0.18): npm keeps a copy under each.
-  resolve: { dedupe: ["katex"] },
   // CSS is minified like the code: a few colours become 8-digit hex, an alpha change under 1/255.
   test: { environment: "jsdom", include: ["src/**/*.test.ts"], setupFiles: ["src/test-setup.ts"] },
 }));
