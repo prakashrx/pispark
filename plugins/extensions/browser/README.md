@@ -52,4 +52,4 @@ The marks are drawn in the view only; the agent's own pictures never carry them.
 
 ## Checking it
 
-From the repository root, `npm test -w @pispark/server` runs `apps/server/test/browser.test.ts`: the outline helpers always, and the tools against this machine's browser when it has one.
+From the repository root, `npm test -w @pispark/server` runs `apps/server/test/browser.test.ts` (the outline helpers, always) and the `browser-*.test.ts` files beside it (the tools, against this machine's browser when it has one).
