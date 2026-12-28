@@ -179,7 +179,7 @@
       <Toggle
         label="Install updates automatically"
         checked={launcher.autoUpdate}
-        onchange={(event) => void act({ action: "configure", autoUpdate: (event.currentTarget as HTMLInputElement).checked })}
+        onchange={(event) => act({ action: "configure", autoUpdate: (event.currentTarget as HTMLInputElement).checked })}
       />
     </CardRow>
   </Card>

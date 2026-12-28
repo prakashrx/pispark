@@ -119,7 +119,7 @@
             label={`Use ${item.name}`}
             checked={item.on}
             disabled={page.readOnly || page.client.busy}
-            onchange={(event: Event) => void page.client.toggle(item.type, item.name, (event.currentTarget as HTMLInputElement).checked)}
+            onchange={(event: Event) => page.client.toggle(item.type, item.name, (event.currentTarget as HTMLInputElement).checked)}
           />
         {/if}
         {#if entries.length}

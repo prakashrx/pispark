@@ -120,10 +120,18 @@ class DeviceNotifications {
     }
   }
   async setEvent(event: NotifyEvent, on: boolean) {
-    const events = on ? [...new Set([...this.events, event])] : this.events.filter((each) => each !== event);
-    this.events = NOTIFY_EVENTS.filter((each) => events.includes(each));
-    const subscription = await this.subscription();
-    if (subscription && this.subscribed) await post("subscribe", { endpoint: subscription.endpoint, events: this.events }).catch(() => {});
+    this.error = "";
+    this.choose(event, on);
+    try {
+      const subscription = await this.subscription();
+      if (subscription && this.subscribed) await post("subscribe", { endpoint: subscription.endpoint, events: this.events });
+    } catch (failure) {
+      this.choose(event, !on);
+      this.error = `Couldn’t save what to be told: ${(failure as Error).message}`;
+    }
+  }
+  private choose(event: NotifyEvent, on: boolean) {
+    this.events = NOTIFY_EVENTS.filter((each) => (each === event ? on : this.events.includes(each)));
   }
   async test(): Promise<boolean> {
     const subscription = await this.subscription();

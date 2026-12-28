@@ -28,7 +28,7 @@
     disabled?: boolean;
     readOnly?: boolean;
     /** Sets (or, with undefined, clears) this layer's value; values from further down stay where they are. */
-    onset: (name: string, value: ExtensionSettingValue | undefined) => void;
+    onset: (name: string, value: ExtensionSettingValue | undefined) => Promise<unknown>;
   } = $props();
 
   const labelOf = (s: ResolvedSetting) => s.label ?? s.name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());

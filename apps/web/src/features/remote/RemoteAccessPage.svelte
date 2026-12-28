@@ -93,7 +93,7 @@
   }
   /** This device reaches PiSpark at this address: changing it cuts the device off. */
   const here = (address: string | undefined) => !!address && new URL(address).host === location.host;
-  function turnTailscale(on: boolean) {
+  async function turnTailscale(on: boolean) {
     if (!on && here(status?.address))
       asked = {
         action: { action: "off" },
@@ -101,7 +101,7 @@
         text: `This device reaches PiSpark through Tailscale, so it’s disconnected too. To turn it back on, run pispark remote on on ${computer}.`,
         label: "Turn off",
       };
-    else void act({ action: on ? "on" : "off" });
+    else await act({ action: on ? "on" : "off" });
   }
   function drop(address: string) {
     if (here(address))
@@ -350,7 +350,7 @@
         label="Open ports when you say yes"
         checked={status.forwarding}
         disabled={!!acting}
-        onchange={(event) => void act({ action: "forwarding", on: (event.currentTarget as HTMLInputElement).checked })}
+        onchange={(event) => act({ action: "forwarding", on: (event.currentTarget as HTMLInputElement).checked })}
       />{/snippet}
     {#each status.forwards as open (open.port)}
       <div class="line">

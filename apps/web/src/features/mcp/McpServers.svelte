@@ -120,7 +120,7 @@
         label={`Use ${s.name} for every agent`}
         checked={s.on}
         disabled={busy}
-        onchange={() => void run("use", { name: s.name, on: !s.on })}
+        onchange={() => run("use", { name: s.name, on: !s.on })}
       />
     </div>
     {#if open === s.name}

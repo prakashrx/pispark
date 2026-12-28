@@ -41,8 +41,7 @@
               <Toggle
                 label={`Run ${routine.name}`}
                 checked={routine.on}
-                onchange={(event) =>
-                  void act(routine, () => client.routines.set(routine, (event.currentTarget as HTMLInputElement).checked))}
+                onchange={(event) => act(routine, () => client.routines.set(routine, (event.currentTarget as HTMLInputElement).checked))}
               />
             </div>
             <div class="min-w-0" style="flex: 1 1 12rem">

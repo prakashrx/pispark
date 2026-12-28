@@ -1,7 +1,7 @@
 <script lang="ts">
   let {
     label,
-    checked = $bindable(false),
+    checked = false,
     disabled = false,
     help,
     onchange,
@@ -10,9 +10,21 @@
     checked?: boolean;
     disabled?: boolean;
     help?: string;
-    onchange?: (event: Event) => void;
+    /** Returns the save's promise: the switch shows the tap until that settles, then `checked`, whatever came of it. */
+    onchange?: (event: Event) => unknown;
   } = $props();
   const id = $props.id();
+  /** The newest tap: an earlier save that settles after it leaves the switch alone. */
+  let latest = 0;
+  async function change(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const mine = ++latest;
+    try {
+      await onchange?.(event);
+    } finally {
+      if (mine === latest) input.checked = checked;
+    }
+  }
 </script>
 
 <label class="relative inline-flex items-center cursor-pointer" class:opacity-50={disabled}>
@@ -23,8 +35,8 @@
     aria-describedby={help ? `${id}-help` : undefined}
     class="toggle-input absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0"
     aria-label={label}
-    bind:checked
-    {onchange}
+    {checked}
+    onchange={change}
   />
   <span class="toggle-track" aria-hidden="true"></span>
   {#if help}<span id={`${id}-help`} class="ml-2 text-xs text-neutral-500">{help}</span>{/if}

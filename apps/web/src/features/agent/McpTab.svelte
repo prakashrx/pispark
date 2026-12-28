@@ -42,7 +42,7 @@
             label={`Use ${s.name}`}
             checked={s.on}
             disabled={page.readOnly || page.client.busy || s.unavailable}
-            onchange={(event: Event) => void page.client.toggle("mcp", s.name, (event.currentTarget as HTMLInputElement).checked)}
+            onchange={(event: Event) => page.client.toggle("mcp", s.name, (event.currentTarget as HTMLInputElement).checked)}
           />
         </li>
       {/each}
