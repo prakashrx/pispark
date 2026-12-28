@@ -136,6 +136,16 @@ describe("front matter fields", () => {
     expect(withField("Body only\n", "description", "New")).toBe("---\ndescription: New\n---\n\nBody only\n");
   });
 
+  it("reads back what it wrote, edit after edit", () => {
+    let text = skill;
+    let value = 'Use when: he says "ship it" or C:\\new';
+    for (let edit = 0; edit < 3; edit++) {
+      value += " now";
+      text = withField(text, "description", value);
+      expect(fieldOf(text, "description")).toBe(value);
+    }
+  });
+
   it("names a prompt's arguments from its hint", () => {
     expect(argumentNames("<version> [since tag]")).toEqual(["version", "since tag"]);
     expect(argumentNames("")).toEqual([]);

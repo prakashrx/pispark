@@ -76,6 +76,15 @@ test("readable slug IDs, revision-checked saves, delete rules", async (t) => {
   assert.throws(() => s.create({ name: "X", base: ["nope"] }), code("missing-parent"));
 });
 
+test("frontmatter undoes what quotes escape", () => {
+  const { data } = frontmatter(
+    ["---", String.raw`double: "Use when: he says \"ship it\""`, "single: 'When it''s done'", String.raw`other: "a \x41"`, "---", ""].join(
+      "\n",
+    ),
+  );
+  assert.deepEqual(data, { double: 'Use when: he says "ship it"', single: "When it's done", other: String.raw`a \x41` });
+});
+
 test("frontmatter reads plain, quoted, folded and literal values", () => {
   const { data, body } = frontmatter(
     '---\nname: review\ndescription: >-\n  Split work into\n  small PRs.\nnote: |\n  line one\n  line two\nquoted: "hi"\n---\nBody',

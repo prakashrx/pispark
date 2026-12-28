@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 import { DEFAULT_AGENT, ITEM_TYPES, SWITCH_PREFIX, THINKING_LEVELS } from "../../contract/agent-protocol.js";
 import type { ItemType, ResourceSource, AgentDefinition, SwitchType, ThinkingLevel } from "../../contract/agent-protocol.js";
 import { nextRun, parseCron } from "../../contract/cron.js";
+import { unquote } from "../../contract/unquote.js";
 
 export class AgentError extends Error {
   constructor(
@@ -249,7 +250,7 @@ export function frontmatter(source: string): {
       const block: string[] = [];
       while (i + 1 < lines.length && /^(\s+|$)/.test(lines[i + 1]!) && !/^\S/.test(lines[i + 1]!)) block.push(lines[++i]!.trim());
       data[pair[1]!] = block.join(value.startsWith(">") ? " " : "\n").trim();
-    } else data[pair[1]!] = value.replace(/^(["'])(.*)\1$/, "$2");
+    } else data[pair[1]!] = unquote(value);
   }
   return { data, body: source.slice(match[0].length) };
 }
