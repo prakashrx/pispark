@@ -273,6 +273,55 @@ fresh(
   },
 );
 
+fresh("removing an app and its Undo are each one save: the app and its routines change together or not at all", async ({ page }) => {
+  // Two routines, both on.
+  const target = { agent: "feed-app" };
+  const agent = await (await page.request.post("/api/agents/read", { data: { target } })).json();
+  const routines = ["morning", "evening"].map((id) => ({ id, name: id, cron: "0 7 * * *", prompt: "Reply with exactly: ready." }));
+  const definition = { ...agent.definition, routines, on: ["routine:morning", "routine:evening"] };
+  const saved = await page.request.post("/api/agents/save", { data: { target, expectedRevision: agent.revision, definition } });
+  expect(saved.ok()).toBe(true);
+  const running = async () => {
+    const list = (await (await page.request.get("/api/routines")).json()) as { routines: { agent: { id: string }; on: boolean }[] };
+    return list.routines.filter((each) => each.agent.id === "feed-app").map((each) => each.on);
+  };
+  const remove = async () => {
+    await page.getByRole("button", { name: "Remove from Apps" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove from Apps" }).click();
+  };
+  const said = (text: string) => page.getByRole("status").filter({ hasText: text });
+
+  // The save fails: it says so, and nothing changed.
+  await page.goto("/#/app/feed-app/info");
+  await page.route("**/api/agents/save", (route) => route.fulfill({ status: 500, json: { error: "storage" } }));
+  await remove();
+  await expect(said("Feed app could not be removed")).toBeVisible();
+  await expect(page).toHaveURL(/#\/app\/feed-app\/info$/);
+  expect(await running()).toEqual([true, true]);
+  await page.unroute("**/api/agents/save");
+
+  // The save works and reading the lists again fails: it is removed, with its Undo.
+  let failed = 0;
+  await page.route("**/api/sessions", (route) => {
+    failed++;
+    return route.fulfill({ status: 500, json: { error: "storage" } });
+  });
+  await remove();
+  await expect(said("Removed Feed app from Apps")).toBeVisible();
+  await expect(page).toHaveURL(/#\/apps$/);
+  await expect(icon(page)).toHaveCount(0);
+  expect(failed).toBeGreaterThan(0);
+  expect(await running()).toEqual([false, false]);
+
+  // Undo, the lists still failing: the app is back with its routine on, and nothing says otherwise.
+  const before = failed;
+  await said("Removed Feed app from Apps").getByRole("button", { name: "Undo" }).click();
+  await expect(icon(page)).toBeVisible();
+  expect(await running()).toEqual([true, true]);
+  await expect.poll(() => failed).toBeGreaterThan(before);
+  await expect(said("could not be put back")).toHaveCount(0);
+});
+
 fresh(
   "an agent with a home view is an app on Apps; with no view of that key it says it did not open and offers its session",
   async ({ page }) => {

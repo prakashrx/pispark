@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
    * Remove an app: it leaves Home and stops running on its own. An app is an agent with a home
-   * view, so removing it takes that view off the agent and switches its routines off. Nothing is
-   * deleted: the agent, its sessions and everything in its folder are kept, the agent is listed
-   * under Agents again, and Undo puts the app back as it was.
+   * view, so removing it takes that view off the agent and switches its routines off, in one save:
+   * both happen or neither does, and the same for Undo. Nothing is deleted: the agent, its sessions
+   * and everything in its folder are kept, the agent is listed under Agents again, and Undo puts the
+   * app back as it was.
    *
    * An example is the exception: it can be added again from Examples, so removing it deletes it,
    * with its sessions and data, and nothing is left behind under Agents.
@@ -14,7 +15,7 @@
   import { router } from "../../shell/router.svelte";
   import { requestJson } from "../workspace/transport";
   import { useSessions } from "../workspace/session-client.svelte";
-  import type { AgentSummary } from "../../../../server/src/contract/agent-protocol";
+  import { switchName, type AgentDefinition, type AgentSummary } from "../../../../server/src/contract/agent-protocol";
 
   let { app, onclose }: { app: AgentSummary; onclose: () => void } = $props();
   const client = useSessions();
@@ -37,35 +38,43 @@
     }
   }
 
+  /** The definition with these switches on, or off, and its others as they were. */
+  function switched(definition: AgentDefinition, names: string[], on: boolean): AgentDefinition {
+    const { on: wasOn = [], off: wasOff = [], ...rest } = definition;
+    const others = (list: string[]) => list.filter((name) => !names.includes(name));
+    const nowOn = [...others(wasOn), ...(on ? names : [])];
+    const nowOff = [...others(wasOff), ...(on ? [] : names)];
+    return { ...rest, ...(nowOn.length ? { on: nowOn } : {}), ...(nowOff.length ? { off: nowOff } : {}) };
+  }
+
   async function remove() {
     busy = true;
     // Read now: once it is no longer an app, whoever asked may have nothing left to pass in.
     const { id, name } = app;
     const home = app.home!;
-    const stopped = [...running];
+    const stopped = running.map((routine) => switchName("routine", routine.id));
     try {
       const before = await client.agents.amend(id, (definition) => {
-        const { home: _home, ...rest } = definition;
-        return rest;
+        const { home: own, ...rest } = definition;
+        return own ? switched(rest, stopped, false) : definition;
       });
       // It is an app because an agent it builds on is: there is nothing of its own to take off.
       if (!before.home) {
         attention.say(`${name} is an app because an agent it builds on is. Change that under Agents.`);
         return;
       }
-      for (const routine of stopped) await client.routines.set(routine, false);
-      await client.refresh();
+      // Removed. A list that can't be read now catches up later.
+      await client.refresh().catch(() => {});
       if (router.route.name === "app" && router.route.id === id) go({ name: "apps" });
       attention.say(`Removed ${name} from Apps`, {
         label: "Undo",
         run: () =>
           void client.agents
-            .amend(id, (definition) => ({ ...definition, home }))
-            .then(async () => {
-              for (const routine of stopped) await client.routines.set(routine, true);
-              await client.refresh();
-            })
-            .catch(() => attention.say(`${name} could not be put back. Set its home view under Agents.`)),
+            .amend(id, (definition) => ({ ...switched(definition, stopped, true), home }))
+            .then(
+              () => client.refresh().catch(() => {}),
+              () => attention.say(`${name} could not be put back. Set its home view under Agents.`),
+            ),
       });
     } catch (error) {
       attention.say(`${name} could not be removed. ${(error as Error).message}`);
