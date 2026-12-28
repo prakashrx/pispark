@@ -59,7 +59,7 @@ export function serverProvider(server: ModelServer): ProviderConfig {
     // this stand-in, as Pi's docs give Ollama, so its models can be used.
     apiKey: "none",
     ...(decides ? { classifiers: { "typesafe-system-one": typesafeSystemOneApi() } } : {}),
-    ...(draws ? { images: { [OPENAI_IMAGES]: openAiImagesApi() } } : {}),
+    ...(draws ? { images: { [OPENAI_IMAGES]: openAiImagesApi(server.name) } } : {}),
     models: server.models.flatMap((m) => {
       const contextWindow = m.contextWindow ?? CONTEXT;
       const input: ("text" | "image")[] = m.images ? ["text", "image"] : ["text"];

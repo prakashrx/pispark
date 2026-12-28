@@ -1,3 +1,5 @@
+import type { ProviderHeaders } from "@earendil-works/pi-ai";
+import { providerHeadersToRecord } from "@earendil-works/pi-ai/utils/headers";
 import type { Audio } from "../../contract/extension.js";
 import type { Fetch } from "./listing.js";
 
@@ -6,12 +8,14 @@ import type { Fetch } from "./listing.js";
  * address with its key. What fails is said in words naming the provider.
  */
 
-/** Where a provider takes these requests: its OpenAI-format address and its key. */
+/** Where a provider takes these requests: its OpenAI-format address and its key, if it needs one. */
 export interface Target {
   provider: string;
   name: string;
   base: string;
-  key: string;
+  key?: string;
+  /** Headers of its own, over the usual ones; `null` leaves one out, as in Pi. */
+  headers?: ProviderHeaders;
   /** It takes speech to text as JSON with the audio in base64, not as a file (OpenRouter). */
   audioAsJson?: boolean;
 }
@@ -31,16 +35,27 @@ const FORMATS: Record<string, string> = {
 };
 
 /** A request to a provider, its failures said in words. */
-async function post(send: Fetch, target: Target, model: Model, path: string, body: BodyInit, signal?: AbortSignal): Promise<Response> {
-  const headers: Record<string, string> = { authorization: `Bearer ${target.key}` };
-  if (typeof body === "string") headers["content-type"] = "application/json";
+export async function post(
+  send: Fetch,
+  target: Target,
+  model: Model,
+  path: string,
+  body: BodyInit,
+  signal?: AbortSignal,
+  timeout = TIMEOUT,
+): Promise<Response> {
+  const usual = {
+    authorization: target.key ? `Bearer ${target.key}` : null,
+    "content-type": typeof body === "string" ? "application/json" : null,
+  };
+  const headers = providerHeadersToRecord(usual, target.headers) ?? {};
   let response: Response;
   try {
     response = await send(`${target.base}${path}`, {
       method: "POST",
       headers,
       body,
-      signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(TIMEOUT)]),
+      signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeout)]),
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -54,13 +69,16 @@ async function post(send: Fetch, target: Target, model: Model, path: string, bod
   if (!response.ok) throw new Error(`${target.name} couldn't do that with ${model.id} (${response.status}). Try again.`);
   return response;
 }
+/** Too long without an answer: our own limit, or `fetch`'s, which it gives as the cause. */
+const SLOW = new Set(["TimeoutError", "AbortError", "HeadersTimeoutError", "BodyTimeoutError"]);
 function troubleOf(target: Target, error: unknown): Error {
-  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError"))
+  if (error instanceof Error && (SLOW.has(error.name) || (error.cause instanceof Error && SLOW.has(error.cause.name))))
     return new Error(`${target.name} didn't answer in time. Try again.`);
-  if (error instanceof SyntaxError) return new Error(`${target.name} gave an answer PiSpark couldn't read. Try again.`);
+  if (error instanceof SyntaxError) return unreadable(target);
   return new Error(`${target.name} couldn't be reached. Try again.`);
 }
-async function json(target: Target, response: Response): Promise<unknown> {
+const unreadable = (target: Target) => new Error(`${target.name} gave an answer PiSpark couldn't read. Try again.`);
+export async function json(target: Target, response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch (error) {
@@ -122,8 +140,7 @@ export async function embed(
   };
   const rows = Array.isArray(answer?.data) ? answer.data : [];
   const vectors = values.map((_, i) => (rows.find((r) => r.index === i) ?? rows[i])?.embedding);
-  if (!vectors.every((v) => Array.isArray(v) && v.every((n) => typeof n === "number")))
-    throw new Error(`${target.name} gave an answer PiSpark couldn't read. Try again.`);
+  if (!vectors.every((v) => Array.isArray(v) && v.every((n) => typeof n === "number"))) throw unreadable(target);
   return { vectors: vectors as number[][] };
 }
 
@@ -147,6 +164,6 @@ export async function rerank(
     if (typeof r.index === "number" && Number.isInteger(r.index) && r.index >= 0 && r.index < scores.length && typeof score === "number")
       scores[r.index] = score;
   }
-  if (scores.some(Number.isNaN)) throw new Error(`${target.name} gave an answer PiSpark couldn't read. Try again.`);
+  if (scores.some(Number.isNaN)) throw unreadable(target);
   return { scores };
 }
