@@ -52,10 +52,14 @@ export class MarkdownView {
     this.options.openFile!(link.dataset.path!);
   };
 
-  /** Shows `text`; the first time at once, then once per animation frame. */
+  /**
+   * Shows `text`; the first time at once, then once per animation frame. With the same text again,
+   * only the code blocks whose renderer has come since they were drawn change.
+   */
   update(text: string, streaming = false): void {
     if (this.drawn?.text === text && this.drawn.streaming === streaming) {
       this.next = undefined;
+      this.drawLateFences();
       return;
     }
     this.next = { text, streaming };
@@ -69,6 +73,16 @@ export class MarkdownView {
     for (const shown of this.blocks.values()) shown.cleanup?.();
     this.blocks.clear();
     this.root.replaceChildren();
+  }
+
+  /** A renderer may come after the text, as an extension's does when its session was asleep: its blocks are plain code until then. */
+  private drawLateFences(): void {
+    for (const shown of this.blocks.values()) {
+      const plain = [...shown.frame.querySelectorAll<HTMLElement>("pre[data-lang]")];
+      if (shown.open || !plain.some((pre) => this.options.fences?.(pre.dataset.lang!))) continue;
+      this.fill(shown, shown.html);
+      shown.cleanup = enhance(shown.frame, this.options);
+    }
   }
 
   private draw(): void {
@@ -100,15 +114,18 @@ export class MarkdownView {
       this.blocks.set(block.start, shown);
     }
     frame(shown.frame, block.kind);
-    if (shown.html !== block.html) {
-      shown.cleanup?.();
-      shown.cleanup = undefined;
-      patch(shown.frame, sanitize(block.html, { files: this.options.files, scope: this.scope }));
-      shown.html = block.html;
-    }
+    if (shown.html !== block.html) this.fill(shown, block.html);
     shown.open = !!block.open;
     if (!shown.open && !shown.cleanup) shown.cleanup = enhance(shown.frame, this.options);
     return shown;
+  }
+
+  /** Puts the block's own content in its frame, without what enhanced it before. */
+  private fill(shown: Shown, html: string): void {
+    shown.cleanup?.();
+    shown.cleanup = undefined;
+    patch(shown.frame, sanitize(html, { files: this.options.files, scope: this.scope }));
+    shown.html = html;
   }
 }
 
