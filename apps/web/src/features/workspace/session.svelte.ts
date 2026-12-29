@@ -98,7 +98,7 @@ export class Session implements ComponentSession {
    * "Resuming" is the first moment after a break: nothing is said yet, but nothing can be sent.
    */
   connection = $state("Connected");
-  /** The session has nothing to show yet. */
+  /** Its live state has not arrived yet; its messages may already show. */
   opening = $state(true);
   /** What went wrong with the last thing asked of this session, in words. */
   error = $state("");

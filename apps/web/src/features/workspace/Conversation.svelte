@@ -38,19 +38,18 @@
   const placed = $derived(placedPoints(doc?.extensions));
   const activity = $derived(activityWords(doc?.extensions));
   // While your message waits for a summary first, the turn before it is done; the message says so.
-  const running = $derived(["running", "cancelling"].includes(doc?.status ?? "") && !(doc?.compacting && doc.queuedText));
-  // The session as turns of ordered segments; extension notices land where they happened.
+  const running = $derived(["running", "cancelling"].includes(session.info?.status ?? "") && !(doc?.compacting && doc.queuedText));
+  // The session as turns of ordered segments; extension notices land where they happened. Saved
+  // messages show as soon as they are read, before the session's live state arrives.
   const turns = $derived(
-    doc
-      ? buildTurns(session.items, {
-          running,
-          notices: doc.extensions.notices,
-          thinkingLabel: doc.extensions.thinkingLabel,
-          progress: session.progress,
-          placed: (point) => placed.has(point),
-          activity: (tool) => activity.get(tool),
-        })
-      : [],
+    buildTurns(session.items, {
+      running,
+      notices: doc?.extensions.notices,
+      thinkingLabel: doc?.extensions.thinkingLabel,
+      progress: session.progress,
+      placed: (point) => placed.has(point),
+      activity: (tool) => activity.get(tool),
+    }),
   );
 
   // One continuous scroll: older items are read in above as you reach the top, the view stays
@@ -132,7 +131,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="conversation py-4 flex flex-col items-center" onclick={openImage}>
   <div class="conversation-content w-full min-w-0 flex flex-col gap-6" bind:this={column}>
-    {#if doc}
+    {#if doc || turns.length}
       <div bind:this={top} aria-hidden="true"></div>
       {#if loadingEarlier}<p role="status" class="text-sm text-muted-foreground">Loading earlier messages…</p>
       {:else if session.more && earlierFailed}<Button
@@ -151,7 +150,7 @@
         {#if answered}<p class="answered" data-purpose="sent-up">
             <Icon name="checkBold" class="h-3.5 w-3.5 shrink-0" />Answered {answered}
           </p>{/if}
-        {#if doc.queuedText && (doc.status === "queued" || doc.compacting)}<div class="queued-turn">
+        {#if doc?.queuedText && (doc.status === "queued" || doc.compacting)}<div class="queued-turn">
             <UserTurn text={doc.queuedText} />
             <p role="status" class="queued-note">
               {#if doc.status !== "queued"}Compacting context… Sends when it's done.
@@ -159,6 +158,7 @@
             </p>
           </div>{/if}
       </div>
+    {:else if session.opening}<p role="status" class="opening">Opening…</p>
     {/if}
     <div class="h-10"></div>
     {#if !following && turns.length}<div class="jump">
@@ -177,6 +177,17 @@
   .conversation-content {
     max-width: var(--conversation-width);
     --reading-width: none;
+  }
+  /* Said only when it takes long enough to notice, so a quick switch shows nothing. */
+  .opening {
+    font-size: var(--text-sm);
+    color: var(--muted-foreground);
+    animation: opening 0s 300ms backwards;
+  }
+  @keyframes opening {
+    from {
+      opacity: 0;
+    }
   }
   .queued-turn {
     display: flex;

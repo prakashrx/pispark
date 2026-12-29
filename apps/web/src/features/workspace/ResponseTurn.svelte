@@ -114,7 +114,7 @@
       >
         <Icon name="copy" class="h-3.5 w-3.5" />
       </button>{/if}
-    {#if session && !turn.running && turn.replyId && !session.doc?.readOnly}<button
+    {#if session && !turn.running && turn.replyId && session.doc && !session.doc.readOnly}<button
         type="button"
         class="copy"
         aria-label="Fork from here"

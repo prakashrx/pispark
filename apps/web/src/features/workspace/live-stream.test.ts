@@ -250,6 +250,44 @@ test("a set the server does not hear (offline) ends only the sessions still wait
   workspace.stop();
 });
 
+/** A line already open, with short limits, whose next set (`POST`) the test answers itself. */
+async function openLine(answer: (init: RequestInit) => Promise<Response>) {
+  const server = liveServer();
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
+  const line = new LiveLine(35_000, 16, 50);
+  const workspace = keep((signal) => line.workspace(signal));
+  await waitFor(() => expect(workspace.values).toHaveLength(1));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => (url.startsWith("/api/live/") ? answer(init!) : server.fetch(url, init))),
+  );
+  return { server, line, workspace };
+}
+
+test("a set that is never answered gives the line up soon, and the next one is not held behind it", async () => {
+  const { server, line, workspace } = await openLine(
+    (init) => new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error))),
+  );
+  const session = keep((signal) => line.session("s", signal));
+  await Promise.all([expect(session.done).rejects.toThrow(), expect(workspace.done).rejects.toThrow()]);
+  vi.stubGlobal("fetch", vi.fn(server.fetch));
+  const again = keep((signal) => line.session("s", signal));
+  await waitFor(() => expect(server.pages[1]?.following).toEqual(["s"]));
+  again.stop();
+  await again.done;
+});
+
+test("a line that heard the set but never sends the session is given up soon; a quiet one with nothing to say is not", async () => {
+  const { line, workspace } = await openLine(async () => new Response("{}"));
+  // Quiet well past the answer limit, with nothing asked of it.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  const session = keep((signal) => line.session("s", signal));
+  await Promise.all([
+    expect(session.done).rejects.toThrow("Observation silent"),
+    expect(workspace.done).rejects.toThrow("Observation silent"),
+  ]);
+});
+
 test("retry delay: 1–3 s at first, growing with each failure in a row, never past 15 s", () => {
   expect(retryDelay(1, () => 0)).toBe(1000);
   expect(retryDelay(1, () => 1)).toBe(3000);

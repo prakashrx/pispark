@@ -14,6 +14,12 @@ const HEADS = [
  * opened again, rather than shown as Live while nothing can arrive.
  */
 const SILENCE_MS = 35_000;
+/**
+ * How long the server may take to answer when it was just asked something: to open the line, to hear the
+ * set, or to start a session newly in it. A line that died while nobody looked (a phone that slept or
+ * changed networks) is found out this soon after a session is opened, not after `SILENCE_MS`.
+ */
+const ANSWER_MS = 8000;
 /** The most sessions one page follows at once; the server allows no more. Sessions on screen come first. */
 export const MAX_FOLLOWED = 16;
 /** Events waiting for one reader that is slow to take them; past this it has fallen behind and starts afresh. */
@@ -21,6 +27,21 @@ const BACKLOG = 256;
 
 export type WorkspaceEvent = { type: "ready" } | WorkspaceChange;
 type PageEvent = LiveReady | WorkspaceChange | LiveEvent;
+
+/** Ends a line that says nothing for as long as it may be quiet. */
+class Watchdog {
+  private readonly silent = new AbortController();
+  private timer?: ReturnType<typeof setTimeout>;
+  readonly signal = this.silent.signal;
+  /** Something must be heard within `ms` from now. */
+  expect(ms: number) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.silent.abort(new Error("Observation silent")), ms);
+  }
+  stop() {
+    clearTimeout(this.timer);
+  }
+}
 
 /** One reader of the line: what it was sent and has not taken yet, and how it ends. */
 class Reader<T> {
@@ -88,6 +109,7 @@ class Reader<T> {
 export class LiveLine {
   private readonly readers = new Set<Reader<PageEvent>>();
   private connection?: AbortController;
+  private watchdog?: Watchdog;
   private stream?: string;
   private rev = 0;
   /** The sessions the server is sending, as last stated. */
@@ -100,6 +122,7 @@ export class LiveLine {
   constructor(
     private readonly silenceMs = SILENCE_MS,
     private readonly maximum = MAX_FOLLOWED,
+    private readonly answerMs = ANSWER_MS,
   ) {}
 
   /** The workspace: `ready` (read everything), then which areas changed. */
@@ -150,11 +173,14 @@ export class LiveLine {
   private open() {
     if (this.connection) return;
     const connection = new AbortController();
+    const watchdog = new Watchdog();
     this.connection = connection;
+    this.watchdog = watchdog;
+    watchdog.expect(this.answerMs);
     void (async () => {
       let failure: Error | undefined;
       try {
-        for await (const event of frames<PageEvent>("/api/live", connection.signal, this.silenceMs)) this.deliver(event);
+        for await (const event of frames<PageEvent>("/api/live", connection.signal, watchdog, this.silenceMs)) this.deliver(event);
       } catch (error) {
         failure = connection.signal.aborted ? undefined : (error as Error);
       }
@@ -207,14 +233,20 @@ export class LiveLine {
         if (renew.length)
           await this.post(
             stream,
+            connection,
             wanted.filter((id) => !renew.includes(id)),
           );
-        if (renew.length || wanted.length !== this.sent.size || wanted.some((id) => !this.sent.has(id))) await this.post(stream, wanted);
+        if (renew.length || wanted.length !== this.sent.size || wanted.some((id) => !this.sent.has(id)))
+          await this.post(stream, connection, wanted);
+        if (this.connection !== connection) return;
         this.sent = new Set(wanted);
+        // A session new to the set starts with its snapshot: the line has something to say now.
+        if ([...this.readers].some((reader) => reader.waiting && this.sent.has(reader.session!))) this.watchdog?.expect(this.answerMs);
       } catch (error) {
-        if (error instanceof StreamGone) {
-          // The server no longer knows the stream: drop it, and every reader follows on with a new one.
-          if (this.connection === connection) this.end(error);
+        if (this.connection !== connection) return;
+        if (error instanceof StreamGone || (error as Error).name === "TimeoutError") {
+          // The server no longer knows the stream, or can't be reached: every reader follows on with a new one.
+          this.end(error as Error);
         } else {
           // Not heard (offline, a refusal): the sessions still waiting for their snapshot try again after a while.
           for (const reader of this.readers) if (reader.waiting) reader.end(error as Error);
@@ -223,11 +255,12 @@ export class LiveLine {
     });
   }
 
-  private async post(stream: string, sessions: string[]) {
+  private async post(stream: string, connection: AbortController, sessions: string[]) {
     const response = await fetch(`/api/live/${stream}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ rev: ++this.rev, sessions }),
+      signal: AbortSignal.any([connection.signal, AbortSignal.timeout(this.answerMs)]),
     });
     if (response.status === 404) throw new StreamGone();
     if (!response.ok) throw new Error("Observation refused");
@@ -297,21 +330,15 @@ export class Retry {
 
 /**
  * Pull-based SSE reader: one bounded incomplete frame, no accumulating browser event queue. Comment
- * lines (the server's pings) are skipped; anything else it doesn't know fails the stream. Connecting and
- * reading are both watched: `silenceMs` without a byte ends it with an error.
+ * lines (the server's pings) are skipped; anything else it doesn't know fails the stream. Once
+ * connected, `silenceMs` without a byte ends it with an error, unless `watchdog` is told to expect one sooner.
  */
-async function* frames<T>(url: string, signal: AbortSignal, silenceMs: number): AsyncGenerator<T> {
-  const silent = new AbortController();
-  let watchdog = setTimeout(() => silent.abort(new Error("Observation silent")), silenceMs);
-  const heard = () => {
-    clearTimeout(watchdog);
-    watchdog = setTimeout(() => silent.abort(new Error("Observation silent")), silenceMs);
-  };
+async function* frames<T>(url: string, signal: AbortSignal, watchdog: Watchdog, silenceMs: number): AsyncGenerator<T> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.any([signal, silent.signal]) });
+    const response = await fetch(url, { signal: AbortSignal.any([signal, watchdog.signal]) });
     if (!response.ok || !response.headers.get("content-type")?.startsWith("text/event-stream") || !response.body)
       throw new Error("Observation unavailable");
-    heard();
+    watchdog.expect(silenceMs);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let pending = "";
@@ -319,7 +346,7 @@ async function* frames<T>(url: string, signal: AbortSignal, silenceMs: number): 
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        heard();
+        watchdog.expect(silenceMs);
         if (value.byteLength > FRAME_LIMIT) throw new Error("Observation chunk limit");
         pending += decoder.decode(value, { stream: true });
         let end: number;
@@ -338,6 +365,6 @@ async function* frames<T>(url: string, signal: AbortSignal, silenceMs: number): 
       await reader.cancel().catch(() => {});
     }
   } finally {
-    clearTimeout(watchdog);
+    watchdog.stop();
   }
 }
