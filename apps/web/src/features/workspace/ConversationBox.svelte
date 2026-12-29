@@ -48,7 +48,7 @@
     <div class="notices"><SessionNotices /></div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="scroll" bind:this={scroller} tabindex="0" role="group" aria-label="Messages">
-      {#if session.doc}<Conversation />{:else}<p role="status" class="opening">Opening…</p>{/if}
+      <Conversation />
     </div>
     {#if reply}
       <div class="dock">
@@ -108,11 +108,6 @@
     min-height: 0;
     overflow-y: auto;
     outline-offset: -2px;
-  }
-  .opening {
-    padding: 1rem var(--conversation-gutter);
-    font-size: var(--text-sm);
-    color: var(--muted-foreground);
   }
   .dock {
     flex-shrink: 0;

@@ -40,14 +40,12 @@ test("a live stream the server ends on purpose is followed on at once, and the s
     lost: () => {},
     ...noViews,
   });
-  const timers = vi.spyOn(globalThis, "setTimeout");
   try {
     await session.show();
+    // Within a second, so without a pause: the reconnect delay, a second at least, is only for a stream that failed.
     await waitFor(() => expect(server.pages[1]?.following).toEqual(["s"]));
     expect(session.connection).toBe("Live");
     expect(states).toEqual(["Live"]);
-    // No pause before following on: the reconnect delay is only for a stream that failed.
-    expect(timers.mock.calls.some(([, delay]) => (delay ?? 0) > 1000 && (delay ?? 0) <= 15_000)).toBe(false);
   } finally {
     session.hide();
     transport.close();

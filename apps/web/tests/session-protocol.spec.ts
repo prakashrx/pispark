@@ -102,6 +102,30 @@ test("a failing extension handler is a visible notice and the session keeps work
   await expect(page.getByRole("button", { name: "Send message", exact: true })).not.toHaveAttribute("aria-disabled", "true");
 });
 
+test("a session's messages show before its live connection answers; sending waits for it", async ({ page }) => {
+  await page.goto("/");
+  const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
+  await expect(page.getByRole("button", { name: "Start session", exact: true })).not.toHaveAttribute("aria-disabled", "true");
+  await ask.fill("shown-early");
+  await ask.press("Enter");
+  const reply = page.getByText("local:shown-early", { exact: true });
+  const send = page.getByRole("button", { name: "Send message", exact: true });
+  await expect(reply).toBeVisible();
+  await expect(send).not.toHaveAttribute("aria-disabled", "true");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/live/*", async (route) => {
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  await page.reload();
+  await expect(reply).toBeVisible();
+  await page.getByRole("textbox", { name: "Reply to session" }).fill("later");
+  await expect(send).toHaveAttribute("aria-disabled", "true");
+  release();
+  await expect(send).not.toHaveAttribute("aria-disabled", "true");
+});
+
 for (const mode of ["ask", "reply"] as const) {
   test(`${mode}: delayed acceptance preserves newer draft revision, including edited away and back`, async ({ page }) => {
     await page.goto("/");
