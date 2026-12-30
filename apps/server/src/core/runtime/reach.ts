@@ -2,8 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { UUID } from "../../contract/ids.js";
 import type { Answer } from "../../contract/verbs.js";
-import { WOKEN_ENTRY } from "../../contract/wake-protocol.js";
-import { textOf } from "./message-text.js";
+import { readSaid, type Said } from "./said.js";
 import type { SessionAccess } from "./session-access.js";
 import { titleOf } from "./session-access.js";
 import type { SessionMetadata } from "./storage.js";
@@ -53,55 +52,26 @@ function repositoryOf(dir: string, git: string): string | undefined {
   }
 }
 
-/** What the person and the agent said in a session, oldest first: tool calls, their output and system text left out. */
-export interface Said {
-  who: "person" | "agent" | "message";
-  at: string;
-  text: string;
-}
-
 /** The words of a query: lowercased, at most eight, each at least two characters. */
 const termsOf = (query: string) =>
   [...new Set(query.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_.-]*/gu) ?? [])].filter((t) => t.length > 1).slice(0, 8);
 
-/**
- * What a session said, read from Pi's transcript without loading the session. `terms`: only lines
- * holding one of them are parsed, which keeps a search over many transcripts cheap.
- */
-export function readSaid(path: string, terms?: string[]): Said[] {
-  let content: string;
-  try {
-    content = readFileSync(path, "utf8");
-  } catch {
-    return [];
-  }
-  if (terms && !terms.some((term) => content.toLowerCase().includes(term))) return [];
-  const out: Said[] = [];
-  for (const line of content.split("\n")) {
-    if (!line || (terms && !terms.some((term) => line.toLowerCase().includes(term)))) continue;
-    let entry: {
-      type?: string;
-      timestamp?: string;
-      customType?: string;
-      content?: unknown;
-      message?: { role?: string; content?: unknown };
-    };
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const at = entry.timestamp ?? "";
-    if (entry.type === "message" && (entry.message?.role === "user" || entry.message?.role === "assistant")) {
-      const text = textOf(entry.message.content);
-      if (text) out.push({ who: entry.message.role === "user" ? "person" : "agent", at, text });
-    } else if (entry.type === "custom_message" && entry.customType === WOKEN_ENTRY) {
-      const text = textOf(entry.content);
-      if (text) out.push({ who: "message", at, text });
-    }
-  }
-  return out;
+/** Something said that holds words of a query, and which of them. */
+interface Hit {
+  said: Said;
+  terms: string[];
 }
+/** What a session said that holds any of the words, oldest first. */
+async function hitsIn(path: string, terms: string[]): Promise<Hit[]> {
+  const hits: Hit[] = [];
+  for await (const said of readSaid(path)) {
+    const text = said.text.toLowerCase();
+    const held = terms.filter((term) => text.includes(term));
+    if (held.length) hits.push({ said, terms: held });
+  }
+  return hits;
+}
+const WHO: Record<Said["who"], string> = { person: "Person", agent: "Agent", message: "Message" };
 
 /** A short passage around the first term found: about 300 characters, on one line. */
 function passage(text: string, terms: string[]): string {
@@ -144,32 +114,24 @@ export class Reach {
     // Many sessions share a folder: each folder's place is worked out once.
     const places = new Map<string, string>();
     const placeOfCached = (cwd: string) => places.get(cwd) ?? places.set(cwd, placeOf(cwd)).get(cwd)!;
-    const found = storage
-      .list()
-      .filter((each) => each.id !== owner && (!agent || each.agent === agent) && placeOfCached(each.cwd) === place)
-      .map((each) => {
-        const path = storage.transcript(each.id);
-        const said = path ? readSaid(path, terms) : [];
-        const title = (each.title ?? "").toLowerCase();
-        const matched = new Set(terms.filter((term) => title.includes(term) || said.some((s) => s.text.toLowerCase().includes(term))));
-        const best = said
-          .map((s) => ({ s, score: terms.filter((term) => s.text.toLowerCase().includes(term)).length }))
-          .filter((each) => each.score > 0)
-          .sort((a, b) => b.score - a.score || b.s.at.localeCompare(a.s.at))
-          .slice(0, 2);
-        return { each, score: matched.size, best, last: storage.lastActivity(each) };
-      })
-      .filter((hit) => hit.score > 0)
-      .sort((a, b) => b.score - a.score || b.last.localeCompare(a.last));
+    const found = [];
+    for (const each of storage.list()) {
+      if (each.id === owner || (agent && each.agent !== agent) || placeOfCached(each.cwd) !== place) continue;
+      const path = storage.transcript(each.id);
+      const hits = path ? await hitsIn(path, terms) : [];
+      const title = (each.title ?? "").toLowerCase();
+      const score = new Set([...terms.filter((term) => title.includes(term)), ...hits.flatMap((hit) => hit.terms)]).size;
+      if (!score) continue;
+      const best = hits.sort((a, b) => b.terms.length - a.terms.length || b.said.at.localeCompare(a.said.at)).slice(0, 2);
+      found.push({ each, score, best, last: storage.lastActivity(each) });
+    }
+    found.sort((a, b) => b.score - a.score || b.last.localeCompare(a.last));
     if (!found.length) return { ok: true, text: `No session here mentions ${terms.join(", ")}.`, data: { sessions: [] } };
     const shown = found.slice(0, MAX_SESSIONS);
     const lines = shown.map(({ each, best, last }) =>
       [
         `- "${titleOf(each)}" (${linkOf(each.id)}), ${each.agent}, last active ${day(last)}${each.archived ? ", archived" : ""}`,
-        ...best.map(
-          ({ s }) =>
-            `  ${s.who === "person" ? "Person" : s.who === "agent" ? "Agent" : "Message"}, ${day(s.at)}: ${passage(s.text, terms)}`,
-        ),
+        ...best.map(({ said }) => `  ${WHO[said.who]}, ${day(said.at)}: ${passage(said.text, terms)}`),
       ].join("\n"),
     );
     const more = found.length > shown.length ? `\n(${found.length - shown.length} more; narrow the words to see them)` : "";
@@ -192,26 +154,24 @@ export class Reach {
     if (query !== undefined) {
       const terms = termsOf(query);
       if (!terms.length) return { ok: false, text: "Give a few words to find in it." };
-      const hits = readSaid(path, terms)
-        .map((s) => ({ s, score: terms.filter((term) => s.text.toLowerCase().includes(term)).length }))
-        .filter((each) => each.score > 0);
+      const hits = await hitsIn(path, terms);
       if (!hits.length) return { ok: true, text: `${head}\nNothing in it mentions ${terms.join(", ")}.` };
-      const best = hits.sort((a, b) => b.score - a.score || a.s.at.localeCompare(b.s.at)).slice(0, MAX_PASSAGES);
-      best.sort((a, b) => a.s.at.localeCompare(b.s.at));
+      const best = hits.sort((a, b) => b.terms.length - a.terms.length || a.said.at.localeCompare(b.said.at)).slice(0, MAX_PASSAGES);
+      best.sort((a, b) => a.said.at.localeCompare(b.said.at));
       return {
         ok: true,
         text: [
           head,
-          ...best.map(
-            ({ s }) =>
-              `${s.who === "person" ? "Person" : s.who === "agent" ? "Agent" : "Message"}, ${s.at.slice(0, 16).replace("T", " ")}:\n${cut(s.text, 1500)}`,
-          ),
+          ...best.map(({ said }) => `${WHO[said.who]}, ${said.at.slice(0, 16).replace("T", " ")}:\n${cut(said.text, 1500)}`),
         ].join("\n\n"),
       };
     }
-    const said = readSaid(path);
-    const asked = said.find((s) => s.who === "person");
-    const last = [...said].reverse().find((s) => s.who === "agent");
+    let asked: Said | undefined;
+    let last: Said | undefined;
+    for await (const said of readSaid(path)) {
+      if (said.who === "person") asked ??= said;
+      if (said.who === "agent") last = said;
+    }
     return {
       ok: true,
       text: [
