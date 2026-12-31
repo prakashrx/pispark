@@ -30,7 +30,7 @@ export async function ask(
       await response.body?.cancel();
       const status = response.status;
       if (status === 401 || status === 403) throw new ServiceError(`${name} refused its key.`, "refused");
-      if (status === 402 || status === 432) throw new ServiceError(`${name} is out of credit.`, "refused");
+      if (status === 402 || status === 432) throw new ServiceError(`${name} is out of credit.`, "credit");
       if (status === 429) throw new ServiceError(`${name} is busy.`, "busy");
       throw new ServiceError(`${name} answered with an error (HTTP ${status}).`);
     }

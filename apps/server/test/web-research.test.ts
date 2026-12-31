@@ -8,10 +8,15 @@ type Answer = { content: [{ text: string }]; details?: { service?: string; skipp
 
 /** A session with web-research loaded: its tools, its settings, what it placed and the choices it gives. */
 function session(settings: Record<string, string> = {}) {
-  const tools = new Map<string, { execute(id: string, input: object, signal?: AbortSignal): Promise<Answer> }>();
+  const tools = new Map<
+    string,
+    { execute(id: string, input: object, signal?: AbortSignal, update?: undefined, ctx?: object): Promise<Answer> }
+  >();
   const handlers = new Map<string, () => void>();
   const flags = new Map<string, string | undefined>();
   const placed = new Map<string, { activity?: object }>();
+  const notices: string[] = [];
+  const ctx = { ui: { notify: (message: string, kind: string) => notices.push(`${kind}: ${message}`) } };
   let choices: (() => Choice[]) | undefined;
   const pispark = {
     ui: { place: (point: string, placement: { activity?: object }) => placed.set(point, placement) },
@@ -29,9 +34,10 @@ function session(settings: Record<string, string> = {}) {
   return {
     flags,
     placed,
+    notices,
     choices: () => choices!(),
     newRun: () => handlers.get("agent_start")?.(),
-    run: (name: "search" | "read", input: object) => tools.get(`web_${name}`)!.execute("call", input),
+    run: (name: "search" | "read", input: object) => tools.get(`web_${name}`)!.execute("call", input, undefined, undefined, ctx),
   };
 }
 
@@ -120,6 +126,53 @@ test("when every service fails, the search fails with each one's reason", async 
   });
   const s = session({ "tavily-api-key": "t", "exa-api-key": "e" });
   await assert.rejects(s.run("search", { query: "one" }), /Tavily refused its key\. Exa answered with an error \(HTTP 500\)\./);
+});
+
+test("search that stops until the person acts is told once, and again after it worked; the agent reads the same directions", async (t) => {
+  let status = 432;
+  services(t, {
+    [TAVILY]: () => (status === 200 ? Response.json({ results: pages(1) }) : new Response("", { status })),
+    "https://api.tavily.com/extract": () => new Response("", { status }),
+  });
+  const s = session({ "tavily-api-key": "t" });
+  const credit = "Tavily is out of credit. Add credit, or another service's key, in Settings › Extensions & MCP › web-research.";
+  await assert.rejects(s.run("search", { query: "one" }), { message: credit });
+  await assert.rejects(s.run("search", { query: "two" }), { message: credit });
+  await assert.rejects(s.run("read", { url: "https://example.com/a", focus: "price" }), { message: credit });
+  assert.deepEqual(s.notices, [`warning: Web search isn't working: ${credit}`]);
+  status = 200;
+  await s.run("search", { query: "three" });
+  status = 401;
+  await assert.rejects(s.run("search", { query: "four" }));
+  assert.deepEqual(s.notices.slice(1), [
+    "warning: Web search isn't working: Tavily refused its key. Replace the key, or add another service's, in Settings › Extensions & MCP › web-research.",
+  ]);
+});
+
+test("a service that is only busy isn't told, until it stops too; the one still resting is named with it", async (t) => {
+  let exa = 429;
+  services(t, { [TAVILY]: () => new Response("", { status: 432 }), [EXA]: () => new Response("", { status: exa }) });
+  const s = session({ "tavily-api-key": "t", "exa-api-key": "e" });
+  await assert.rejects(s.run("search", { query: "one" }), { message: "Tavily is out of credit. Exa is busy." });
+  assert.deepEqual(s.notices, []);
+  exa = 401;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
+  await assert.rejects(s.run("search", { query: "two" }));
+  assert.equal(s.notices.length, 1);
+  assert.match(s.notices[0]!, /Tavily is out of credit\. Exa refused its key\. Add credit/);
+});
+
+test("when only reading stops, the warning says reading", async (t) => {
+  services(t, {
+    "https://api.tavily.com/extract": () => new Response("", { status: 432 }),
+    [BRAVE]: () => Response.json({ web: { results: pages(1) } }),
+  });
+  const s = session({ "tavily-api-key": "t", "brave-api-key": "b", service: "brave" });
+  await assert.rejects(s.run("read", { url: "https://example.com/a", focus: "price" }));
+  await s.run("search", { query: "one" });
+  await assert.rejects(s.run("read", { url: "https://example.com/a", focus: "price" }));
+  assert.equal(s.notices.length, 1);
+  assert.match(s.notices[0]!, /^warning: Reading web pages isn't working: Tavily is out of credit\./);
 });
 
 test("a search gives distinct public sources, five at most, and lists them for the conversation", async (t) => {

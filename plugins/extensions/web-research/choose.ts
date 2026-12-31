@@ -13,6 +13,22 @@ export interface Done<T> {
   skipped: Skipped[];
 }
 
+/** Every service that could have done it failed: why each did, and how to fix it when only the person can. */
+export class AllFailed extends Error {
+  /** None will work until the person acts: each refused its key or is out of credit. */
+  readonly lasting: boolean;
+
+  constructor(
+    readonly services: readonly Service[],
+    failures: readonly ServiceError[],
+  ) {
+    const lasting = failures.every((f) => f.rest !== "busy");
+    const fix = failures.some((f) => f.rest === "credit") ? ADD_CREDIT : REPLACE_KEY;
+    super([...failures.map((f) => f.message), ...(lasting ? [fix] : [])].join(" "));
+    this.lasting = lasting;
+  }
+}
+
 /**
  * Chooses the service for each search or page read: the chosen one first, then the others the
  * person set up, in their order. One that fails is skipped for the next and left alone for a
@@ -20,7 +36,8 @@ export interface Done<T> {
  * research doesn't keep trying it.
  */
 export class Chooser {
-  private readonly resting = new Map<string, number>();
+  /** Each service that failed last time: how, and until when it is left alone. */
+  private readonly resting = new Map<string, { failure: ServiceError; until: number }>();
 
   constructor(
     private readonly services: readonly Service[],
@@ -42,7 +59,7 @@ export class Chooser {
   async run<T>(reads: boolean, task: (service: Service, key: string) => Promise<T>, signal: AbortSignal): Promise<Done<T>> {
     const ready = this.ready(reads);
     if (!ready.length) throw new Error(reads ? NO_READER : NO_SERVICE);
-    const awake = ready.filter((s) => (this.resting.get(s.id) ?? 0) <= this.now());
+    const awake = ready.filter((s) => (this.resting.get(s.id)?.until ?? 0) <= this.now());
     // When every one is resting, trying them beats giving up.
     const order = awake.length ? awake : ready;
     const skipped: Skipped[] = [];
@@ -54,14 +71,20 @@ export class Chooser {
       } catch (error) {
         signal.throwIfAborted();
         const failure = error instanceof ServiceError ? error : new ServiceError(`${service.name} failed.`);
-        this.resting.set(service.id, this.now() + REST[failure.rest]);
+        this.resting.set(service.id, { failure, until: this.now() + REST[failure.rest] });
         skipped.push({ service: service.name, why: failure.message });
       }
     }
-    throw new Error(skipped.map((s) => s.why).join(" "));
+    // Those still resting count too: they are why the others had to be tried.
+    throw new AllFailed(
+      ready,
+      ready.flatMap((s) => this.resting.get(s.id)?.failure ?? []),
+    );
   }
 }
 
 const WHERE = "Settings › Extensions & MCP › web-research";
+const ADD_CREDIT = `Add credit, or another service's key, in ${WHERE}.`;
+const REPLACE_KEY = `Replace the key, or add another service's, in ${WHERE}.`;
 export const NO_SERVICE = `Web search needs a search service: add a key for one in ${WHERE}, then try again.`;
 export const NO_READER = `Reading a page needs a service that reads pages (Tavily, Exa or Parallel): add a key for one in ${WHERE}, then try again.`;
