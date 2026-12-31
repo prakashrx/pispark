@@ -260,7 +260,7 @@ export class Processes {
     child.stderr?.on("data", output);
     // It has ended once its last output is on disk, so whoever is told reads all of it.
     child.on("error", () => void log.idle().then(() => this.ended(record, live, null)));
-    child.on("close", (code) => void log.idle().then(() => this.ended(record, live, code)));
+    child.on("close", (code, signal) => void log.idle().then(() => this.ended(record, live, code, signal)));
     if (input.stopAfterSeconds)
       live.timer = setTimeout(() => this.stop(id, "timeout"), Math.min(input.stopAfterSeconds, 7 * 86_400) * 1000).unref();
     this.save(sessionId);
@@ -319,7 +319,7 @@ export class Processes {
     }
     for (const wake of live.waiters) wake();
   }
-  private ended(record: Stored, live: Live, code: number | null): void {
+  private ended(record: Stored, live: Live, code: number | null, signal?: NodeJS.Signals | null): void {
     if (!this.live.delete(record.id)) return;
     if (live.timer) clearTimeout(live.timer);
     const stoppedBy = live.stoppedBy;
@@ -328,7 +328,7 @@ export class Processes {
       state: ended ? "stopped" : code === 0 ? "exited" : "failed",
       endedAt: new Date().toISOString(),
       ...(code !== null ? { exitCode: code } : {}),
-      ...(ended ? { ended } : {}),
+      ...(ended ? { ended } : signal ? { signal } : {}),
       // Whoever stopped it knows it ended.
       ...(stoppedBy === "agent" || stoppedBy === "person" ? { taken: true as const } : {}),
     });
@@ -343,9 +343,11 @@ export class Processes {
           ? "was stopped at its time limit"
           : code === 0
             ? "exited 0"
-            : code === null
-              ? "could not start"
-              : `exited ${code}`;
+            : signal
+              ? `was killed (${signal}), not by PiSpark`
+              : code === null
+                ? "could not start"
+                : `exited ${code}`;
     this.host.tell(record.sessionId, {
       process: view(record),
       how,

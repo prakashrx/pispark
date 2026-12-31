@@ -11,6 +11,9 @@ import type { SessionAccess } from "./session-access.js";
 
 type Stored = ReturnType<Processes["get"]>;
 
+/** How a process killed by something other than PiSpark reads. */
+const killed = (p: ProcessInfo) => (p.signal ? `killed (${p.signal})` : undefined);
+
 /**
  * Background processes as one kind of thing a session can start: starting one, looking at it,
  * stopping it, waiting for it and changing what it raises on; what its session hears when it ends
@@ -103,7 +106,7 @@ export class SessionProcesses implements Kind {
     if (result === "ended") {
       this.processes.takeEnd(process.id);
       const tail = this.processes.tail(process).trim();
-      const how = `${process.ended ?? process.state}${process.exitCode !== undefined ? ` ${process.exitCode}` : ""}`;
+      const how = `${killed(process) ?? process.ended ?? process.state}${process.exitCode !== undefined ? ` ${process.exitCode}` : ""}`;
       return {
         words: `${this.describe(process)}\n${until ? "It ended before the output showed that.\n" : ""}Last output:\n${tail || "(none)"}`,
         how,
@@ -202,7 +205,7 @@ export class SessionProcesses implements Kind {
     return `${p.title ? `${p.title} (${p.command})` : p.command} — ${
       p.state === "running"
         ? `running since ${p.startedAt}`
-        : `${p.ended ? p.ended.replace("-", " ") : p.state}${p.exitCode !== undefined ? ` (exit ${p.exitCode})` : ""}`
+        : `${killed(p) ?? p.ended?.replace("-", " ") ?? p.state}${p.exitCode !== undefined ? ` (exit ${p.exitCode})` : ""}`
     }`;
   }
   /** What its session has not read yet. Reading an ended process's output takes its end, so it is not told again. */

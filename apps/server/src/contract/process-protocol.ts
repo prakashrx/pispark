@@ -13,6 +13,8 @@ export interface ProcessInfo {
   state: "running" | "exited" | "stopped" | "failed";
   endedAt?: string;
   exitCode?: number;
+  /** The signal that ended it, when something other than PiSpark killed it. */
+  signal?: string;
   /** Why it ended besides its own exit: stopped by the person or the agent, or PiSpark stopped. */
   ended?: "stopped" | "pispark-stopped" | "timeout";
   /** A regular expression: a line of output that matches is raised with its session. */
