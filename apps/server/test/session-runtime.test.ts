@@ -393,6 +393,35 @@ test("SessionRuntime: interrupted marker retains native history without replay, 
   }
 });
 
+test("SessionRuntime: a reply cut off by PiSpark stopping is left interrupted; one stopped before is not", async () => {
+  const f = await fixture();
+  const next = new SessionRuntime(f.configuration);
+  try {
+    const [cut, cancelled, unloaded, done] = [await f.create("a"), await f.create("b"), await f.create("a"), await f.create("b")];
+    const runs = [cut, cancelled, unloaded].map(({ id }) => f.runtime.start(id, "work"));
+    await eventually(() => f.provider.active === 3);
+    await f.runtime.cancel(cancelled.id);
+    await f.runtime.stop(unloaded.id);
+    f.provider.automatic = true;
+    await f.runtime.start(done.id, "work").completion;
+    await f.runtime.shutdown();
+    await Promise.all(runs.map((run) => run.completion));
+
+    const interrupted = (id: string) => next.list().find((session) => session.id === id)!.interrupted;
+    assert.deepEqual(
+      [cut, cancelled, unloaded, done].map(({ id }) => interrupted(id)),
+      [true, false, false, false],
+    );
+    // It opens with the mark, and carrying on clears it.
+    assert.equal((await next.open(cut.id)).interrupted, true);
+    await next.start(cut.id, "Continue").completion;
+    assert.equal(interrupted(cut.id), false);
+  } finally {
+    await next.shutdown();
+    await f.cleanup();
+  }
+});
+
 test("SessionRuntime: queue race with cancel clears delayed input, bounded queues and graceful shutdown", async () => {
   const f = await fixture();
   try {

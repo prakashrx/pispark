@@ -6,7 +6,7 @@
 
   /**
    * Where a reply ended early (design set 8/4: a card in the conversation, where it happened):
-   * cancelled, or failed and why, in plain words with the provider's own under Details. On the
+   * stopped, or failed and why, in plain words with the provider's own under Details. On the
    * session's last reply the card offers Retry and the remedy that fits.
    */
   let { segment }: { segment: Extract<Segment, { kind: "stopped" }> } = $props();
@@ -57,7 +57,7 @@
 </script>
 
 {#if segment.reason === "aborted"}
-  <p class="text-sm text-subtle italic">Cancelled</p>
+  <p class="text-sm text-subtle italic">Stopped</p>
 {:else}
   <div role="alert" class="failed">
     <p class="said">{said}</p>

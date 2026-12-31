@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { hostedTest as test } from "./isolated-host";
+import { hostedTest as test, isolatedHost } from "./isolated-host";
 
 test("saved assistant Markdown stays inert and keeps normal formatting after reopen", async ({ page, request }) => {
   await page.goto("/");
@@ -74,4 +74,36 @@ test("a long reply is shown whole in the conversation, not clipped", async ({ pa
   // Both the question and the answer arrive complete: nothing needs a "read full message" step.
   await expect(page.getByText(/^local:long reply a+ END-OF-REPLY$/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Read full message" })).toHaveCount(0);
+});
+
+test("a reply cut off by a restart reads Interrupted and offers Continue; one you stop does not", async ({ page }, info) => {
+  const host = await isolatedHost(info);
+  try {
+    await host.start();
+    await page.goto(host.baseURL);
+    // The browser host's model holds a prompt that says "hold" until it is stopped.
+    const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
+    await ask.fill("hold this one");
+    await ask.press("Enter");
+    await page.getByRole("button", { name: "Stop response" }).click();
+    await expect(page.getByText("Stopped", { exact: true })).toHaveCount(1);
+    const notice = page.getByText("This session was interrupted.");
+    await expect(notice).toHaveCount(0);
+
+    const reply = page.getByRole("textbox", { name: "Reply to session" });
+    await reply.fill("hold again");
+    await reply.press("Enter");
+    await expect(page.getByRole("button", { name: "Stop response" })).toBeVisible();
+    await host.stop();
+    await host.start();
+    await page.reload();
+    await expect(notice).toBeVisible();
+    await expect(page.getByText("Stopped", { exact: true })).toHaveCount(2);
+    await expect(page.getByRole("navigation", { name: "Sessions" }).getByText("Interrupted")).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.getByText("local:Continue", { exact: true })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  } finally {
+    await host.dispose();
+  }
 });

@@ -247,6 +247,8 @@ interface Run {
   cancelled: boolean;
   /** The person cancelled it, with Stop. */
   byPerson?: true;
+  /** PiSpark itself stopped while it worked: the session is left interrupted, to carry on from. */
+  cutOff?: true;
   settled: boolean;
   /** Pi is deciding whether the run goes on: no new steer or follow-up may join it. It opens again when Pi goes on. */
   admissionClosed?: boolean;
@@ -1432,7 +1434,7 @@ export class Session {
       run.settled = true;
       if (!run.cancelled) this.error ??= run.providerError;
       this.metadata.active = !!this.error;
-      this.metadata.interrupted ||= !!this.error;
+      this.metadata.interrupted ||= !!this.error || !!run.cutOff;
       try {
         host.storage.write(this.metadata);
       } catch {
@@ -1676,7 +1678,11 @@ export class Session {
     if (!this.stopping) {
       this.shutdownReason = reason;
       this.status = "stopping";
-      if (this.run) this.run.cancelled = true;
+      if (this.run) {
+        // Everything stops with PiSpark: a run nobody had cancelled is cut off, not cancelled.
+        if (!this.run.settled && !this.run.cancelled && !this.host.accepting()) this.run.cutOff = true;
+        this.run.cancelled = true;
+      }
       this.changed();
       this.stopping = this.dispose();
     }

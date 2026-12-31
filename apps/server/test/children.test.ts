@@ -988,6 +988,36 @@ test("reaching in: telling a child that works for its parent is noted for the pa
 
 // ---- For clients: where each child's ask stands, from the session list alone ----
 
+test("a child cut off by a PiSpark restart: the session list and its parent say so", async () => {
+  const f = await fixture();
+  let next: SessionRuntime | undefined;
+  try {
+    const parent = await f.runtime.create({ folder: f.folder });
+    // The parent's replies are let through; the child's is still being written when PiSpark stops.
+    f.provider.automatic = false;
+    const asked = f.runtime.start(parent.id, say("start_session", { brief: "study", title: "Study", keep: true }));
+    await eventually(() => f.provider.requests.length === 1);
+    f.provider.requests[0]!.release();
+    await eventually(() => f.provider.requests.length === 3);
+    f.provider.requests.find((request) => request.context.messages.at(-1)?.role === "toolResult")!.release();
+    await asked.completion;
+    const child = f.children(parent.id)[0]!;
+    assert.equal(child.status, "running");
+    await f.runtime.shutdown();
+
+    f.provider.automatic = true;
+    next = new SessionRuntime({ ...f.configuration, wakeTickMs: 0 });
+    assert.deepEqual(next.list().find((session) => session.id === child.id)!.ask, { state: "stopped", detail: "by a PiSpark restart" });
+    await next.open(parent.id);
+    await next.start(parent.id, say("look", { id: "session-1" })).completion;
+    const looked = next.items(parent.id, {}).items.filter((item) => item.role === "toolResult");
+    assert.match(text(looked.at(-1)!), /^"Study" — stopped by a PiSpark restart\n/);
+  } finally {
+    await next?.shutdown();
+    await f.cleanup();
+  }
+});
+
 test("the session list says where each child's ask stands: working, waiting and for what, asked, answered, stopped and by whom", async () => {
   const f = await fixture();
   try {
