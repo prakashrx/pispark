@@ -114,7 +114,7 @@ export interface QuestionChoice {
  */
 export interface Ask {
   state: "working" | "waiting" | "asked" | "answered" | "stopped" | "failed";
-  /** What it waits for ("for tests", "for you, in it"), or who stopped it ("by you"). */
+  /** What it waits for ("for tests", "for you, in it"), or what stopped it ("by you", "by a PiSpark restart"). */
   detail?: string;
   /** Its last note to its parent, since it was asked. */
   note?: string;

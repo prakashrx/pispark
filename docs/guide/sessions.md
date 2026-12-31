@@ -28,7 +28,7 @@ The sidebar lists your sessions by when they were last active: **Today**, **Yest
 
 - **Working:** it's on it.
 - **Needs you:** it asked you something. The question waits above the message box.
-- **Failed** or **Interrupted:** the last reply didn't finish. Open it to retry or carry on.
+- **Failed** or **Interrupted:** the last reply didn't finish, because something went wrong or PiSpark restarted. Open it to retry or carry on.
 - **Bold with a dot:** something new since you looked.
 
 **Search** finds sessions by name. When you're done with one, **Archive** it from its **⋯** menu, or with a long press on a phone. Archived sessions wait at the bottom of the list, where you can restore or delete them.

@@ -532,7 +532,9 @@ export class Children implements Kind {
     if (child.raise) return { state: "asked", question: child.raise, ...note };
     const due = child.ask ? this.sessions.waitingFor(child.id) : undefined;
     if (due) return { state: "waiting", detail: due, ...note };
-    if (session?.status === "error" || child.interrupted) return { state: "failed", ...note };
+    if (session?.status === "error") return { state: "failed", ...note };
+    // Interrupted without having failed: PiSpark stopped while it worked.
+    if (child.interrupted && child.ended?.state !== "failed") return { state: "stopped", detail: "by a PiSpark restart", ...note };
     return { ...(child.ended ?? { state: "answered" }), ...note };
   }
 
@@ -540,7 +542,7 @@ export class Children implements Kind {
     if (child.archived) return "put away";
     const { state, detail } = this.stand(child);
     if (state === "waiting") return this.sessions.live(child.id)?.asking ? "waiting for the person" : `waiting ${detail}`;
-    if (state === "stopped") return detail === "by you" ? "stopped by the person" : "stopped";
+    if (state === "stopped") return detail === "by you" ? "stopped by the person" : ["stopped", detail].filter(Boolean).join(" ");
     return { working: "working", asked: "waiting for your answer", answered: "at rest", failed: "failed" }[state];
   }
 
