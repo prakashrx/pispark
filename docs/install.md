@@ -144,8 +144,11 @@ The newest two versions are kept, so a failed update can switch straight back.
 
 `pispark` (in `apps/launcher`) runs the server as its child process.
 
-- **Crashes:** it restarts the server after a crash, and gives up after five quick crashes.
-- **Port in use:** when another program holds the port, the server says so and stops; the launcher tries again every 5 seconds until the port is free. Only the server it started counts as answering: each start gets its own id in `/api/health`.
+- **Crashes:** it restarts the server after a crash. After five quick crashes it tries again every 5 minutes.
+- **Hangs:** it asks a running server for its health every 30 seconds, and restarts it after five misses in a row (about three minutes).
+- **Out of memory (Linux):** when a program an agent started uses up the memory, the system ends that program and PiSpark keeps running (`OOMPolicy=continue` in the systemd service).
+- **The systemd service (Linux):** the launcher rewrites its unit file when a version changes it. Put your own settings in a drop-in (`systemctl --user edit pispark`), which it never touches.
+- **Port in use:** when another program holds the port, the server says so and stops; the launcher tries again every 5 seconds until the port is free. Its log names the program, where the system tells. Only the server it started counts as answering: each start gets its own id in `/api/health`.
 - **Graceful stop:** it stops the server over Node's IPC channel, which works on Windows, where a child process gets no SIGTERM.
 - **Windows:** it runs from `node/pispark.exe`, which it makes from the release's Node when installed. It is the same program with its header marked windowed, so Windows opens no console for it. It also shows the tray.
 - **Control channel:** the command line talks to the running launcher over a named pipe (Windows) or a socket in the program folder (Linux).

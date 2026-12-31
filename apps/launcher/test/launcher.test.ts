@@ -17,7 +17,9 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Install, NAME, Release, ensureWindowless, identity, windows } from "../src/install.ts";
 import { expectedSum, find, pick } from "../src/updates.ts";
-import { Supervisor, openLog, trimLog } from "../src/supervisor.ts";
+import { Supervisor, openLog, trimLog, type SupervisorOptions } from "../src/supervisor.ts";
+import { holderFromSs, pidFromNetstat, portHolder } from "../src/port.ts";
+import { refreshService, serviceText } from "../src/desktop.ts";
 import { PORT_IN_USE_EXIT } from "../../server/src/contract/host-protocol.ts";
 
 const release = (tag: string, prerelease: boolean, names = ["linux-x64", "win-x64"]) => ({
@@ -230,39 +232,54 @@ test("a log past 5 MB moves to .1 while its writer keeps appending at the start"
   }
 });
 
-// A stand-in server: exits as "port in use" while `busy` exists, else answers health as `answer` says,
-// after starting for `slowMs`.
-const standInScript = (busy: string, answer: string, slowMs: number) => `
-const { existsSync } = require("node:fs");
-const busy = ${JSON.stringify(busy)}, answer = ${JSON.stringify(answer)};
-if (existsSync(busy)) process.exit(${PORT_IN_USE_EXIT});
+// A stand-in server: exits as "port in use" while `busy` exists and crashes while `crash` does; else
+// answers health as `answer` says, after starting for `slowMs`. Asked while `hang` exists, it hangs (once).
+const standInScript = (root: string, answer: string, slowMs: number) => `
+const { existsSync, rmSync } = require("node:fs");
+const file = (name) => require("node:path").join(${JSON.stringify(root)}, name);
+const answer = ${JSON.stringify(answer)};
+if (existsSync(file("busy"))) process.exit(${PORT_IN_USE_EXIT});
+if (existsSync(file("crash"))) process.exit(1);
 setTimeout(() => require("node:http").createServer((_, res) => {
+  if (existsSync(file("hang"))) {
+    rmSync(file("hang"));
+    for (;;);
+  }
   const instance = answer === "own" ? process.env.PISPARK_INSTANCE : "someone-else";
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify({ status: "ok", service: "pispark", instance }));
 }).listen(Number(process.env.PORT), "127.0.0.1"), ${slowMs});
 `;
 
-async function standIn(t: TestContext, answer: "own" | "other", slowMs = 0) {
+async function standIn(t: TestContext, answer: "own" | "other", slowMs = 0, timing: SupervisorOptions["timing"] = {}) {
   const root = mkdtempSync(join(tmpdir(), "pispark-supervisor-"));
   const busy = join(root, "busy");
   const script = join(root, "server.cjs");
-  writeFileSync(script, standInScript(busy, answer, slowMs));
+  writeFileSync(script, standInScript(root, answer, slowMs));
   const port = await freePort();
   let ready = 0;
+  const trouble: string[] = [];
   const supervisor = new Supervisor({
     port,
     logFile: join(root, "server.log"),
     onMessage: () => {},
     onState: () => {},
     onReady: () => ready++,
+    onTrouble: (what) => trouble.push(what),
+    timing,
   });
   const release = { node: process.execPath, server: script } as unknown as Release;
   t.after(async () => {
     await supervisor.stop(2000);
     rmSync(root, { recursive: true, force: true });
   });
-  return { supervisor, release, busy, ready: () => ready };
+  return { supervisor, release, root, busy, trouble, ready: () => ready };
+}
+
+async function until(what: () => boolean, withinMs = 30_000) {
+  const end = Date.now() + withinMs;
+  while (!what() && Date.now() < end) await new Promise((done) => setTimeout(done, 50));
+  assert.ok(what(), `not within ${withinMs} ms: ${what}`);
 }
 
 function freePort(): Promise<number> {
@@ -275,16 +292,16 @@ function freePort(): Promise<number> {
 }
 
 test("a server whose port answers for another program is waited for, not counted as a crash", async (t) => {
-  const { supervisor, release, busy, ready } = await standIn(t, "own");
+  const { supervisor, release, busy, ready, trouble } = await standIn(t, "own");
   writeFileSync(busy, "");
   assert.equal(await supervisor.start(release, 5000), false);
   assert.equal(supervisor.portInUse, true);
   // Well past five quick crashes' worth of tries, it is still waiting rather than given up.
   await new Promise((done) => setTimeout(done, 6000));
   assert.equal(supervisor.state, "starting");
+  assert.equal(trouble.length, 1, "said once, not at every try");
   rmSync(busy);
-  const until = Date.now() + 15_000;
-  while (!ready() && Date.now() < until) await new Promise((done) => setTimeout(done, 200));
+  await until(() => ready() > 0);
   assert.equal(ready(), 1);
   assert.equal(supervisor.state, "running");
   assert.equal(supervisor.portInUse, false);
@@ -307,8 +324,68 @@ test("a start given up on in time is still watched, and becomes running when the
   const { supervisor, release, ready } = await standIn(t, "own", 3000);
   assert.equal(await supervisor.start(release, 500), false);
   assert.equal(supervisor.state, "starting");
-  const until = Date.now() + 15_000;
-  while (!ready() && Date.now() < until) await new Promise((done) => setTimeout(done, 200));
+  await until(() => ready() > 0);
   assert.equal(supervisor.state, "running");
   assert.equal(ready(), 1);
+});
+
+test("a server that keeps crashing is tried again later, and runs once it can", async (t) => {
+  const { supervisor, release, root, ready } = await standIn(t, "own", 0, { slowRetryMs: 1000 });
+  writeFileSync(join(root, "crash"), "");
+  assert.equal(await supervisor.start(release), false);
+  await until(() => supervisor.state === "crashed");
+  rmSync(join(root, "crash"));
+  await until(() => ready() === 1);
+  assert.equal(supervisor.state, "running");
+});
+
+test("a running server that stops answering is ended and started again", async (t) => {
+  const { supervisor, release, root, ready, trouble } = await standIn(t, "own", 0, { healthEveryMs: 100, healthTimeoutMs: 200 });
+  assert.equal(await supervisor.start(release), true);
+  // Healthy for well more than five checks: left alone.
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.deepEqual(trouble, []);
+  writeFileSync(join(root, "hang"), "");
+  await until(() => ready() === 2);
+  assert.equal(supervisor.state, "running");
+  assert.match(trouble[0]!, /missed 5 health checks/);
+});
+
+test("the program holding a port is named", async (t) => {
+  assert.equal(holderFromSs('LISTEN 0 511 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=123,fd=23))\n'), "node (process 123)");
+  assert.equal(holderFromSs("LISTEN 0 511 127.0.0.1:3000 0.0.0.0:*\n"), undefined);
+  const netstat = [
+    "  Proto  Local Address          Foreign Address        State           PID",
+    "  TCP    127.0.0.1:3000         127.0.0.1:50111        ESTABLISHED     7",
+    "  TCP    127.0.0.1:13000        0.0.0.0:0              LISTENING       8",
+    "  TCP    127.0.0.1:3000         0.0.0.0:0              ABHÖREN         9",
+  ].join("\r\n");
+  assert.equal(pidFromNetstat(netstat, 3000), "9");
+  assert.equal(pidFromNetstat(netstat, 4000), undefined);
+  const server = createNetServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  assert.match(portHolder((server.address() as AddressInfo).port) ?? "", new RegExp(`process ${process.pid}\\b`));
+});
+
+test("Linux: another install's service is never rewritten", { skip: windows }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pispark-service-"));
+  const before = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = root;
+  t.after(() => {
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = before;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const install = new Install(join(root, "mine"));
+  assert.equal(refreshService(install), false, "no service: none is made");
+  const units = join(root, "systemd", "user");
+  mkdirSync(units, { recursive: true });
+  const unit = join(units, "pispark.service");
+  const other = serviceText(new Install(join(root, "other"))).replace("OOMPolicy=continue\n", "");
+  writeFileSync(unit, other);
+  assert.equal(refreshService(install), false);
+  assert.equal(readFileSync(unit, "utf8"), other);
+  writeFileSync(unit, serviceText(install));
+  assert.equal(refreshService(install), false, "already up to date");
 });

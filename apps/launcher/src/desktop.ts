@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { identity, system32, windows, type Install } from "./install.ts";
@@ -40,25 +40,44 @@ export function enableAutostart(install: Install) {
   writeStartScript(install);
   const unit = systemdUnit(install);
   mkdirSync(join(unit, ".."), { recursive: true });
-  writeFileSync(
-    unit,
-    [
-      "[Unit]",
-      `Description=${names(install).label}`,
-      "After=network-online.target",
-      "",
-      "[Service]",
-      `ExecStart=${join(install.root, "pispark-start")}`,
-      "Restart=on-failure",
-      "RestartSec=2",
-      "",
-      "[Install]",
-      "WantedBy=default.target",
-      "",
-    ].join("\n"),
-  );
+  writeFileSync(unit, serviceText(install));
   run("systemctl", ["--user", "daemon-reload"]);
   run("systemctl", ["--user", "enable", names(install).unit]);
+}
+
+const execStart = (install: Install) => `ExecStart=${join(install.root, "pispark-start")}`;
+
+/** The systemd user service. */
+export function serviceText(install: Install) {
+  return [
+    "[Unit]",
+    `Description=${names(install).label}`,
+    "After=network-online.target",
+    "# Never give up starting it, however often it fails.",
+    "StartLimitIntervalSec=0",
+    "",
+    "[Service]",
+    execStart(install),
+    "Restart=on-failure",
+    "RestartSec=2",
+    "# When a program an agent started uses up the memory, only that program ends, not PiSpark.",
+    "OOMPolicy=continue",
+    "",
+    "[Install]",
+    "WantedBy=default.target",
+    "",
+  ].join("\n");
+}
+
+/** Brings the service setup wrote up to date with this version, and says whether it changed. Only this install's own. */
+export function refreshService(install: Install): boolean {
+  const unit = systemdUnit(install);
+  const text = serviceText(install);
+  const now = existsSync(unit) ? readFileSync(unit, "utf8") : "";
+  if (now === text || !now.split("\n").includes(execStart(install))) return false;
+  writeFileSync(unit, text);
+  run("systemctl", ["--user", "daemon-reload"]);
+  return true;
 }
 
 export function disableAutostart(install: Install) {
