@@ -4,7 +4,7 @@ import type { Server } from "node:net";
 import { join } from "node:path";
 import type { HostAction, LauncherStatus, RunningWork, ServerMessage, UpdateState } from "../../server/src/contract/host-protocol.ts";
 import { callControl, serveControl, type ControlRequest, type ControlStatus } from "./control.ts";
-import { autostartEnabled, openFolder, openWindow, underSystemd } from "./desktop.ts";
+import { autostartEnabled, openFolder, openWindow, refreshService, underSystemd } from "./desktop.ts";
 import { Install, LAUNCHER_VERSION, Release, VERSION, identity, windows } from "./install.ts";
 import { Supervisor, killTree, trimLog } from "./supervisor.ts";
 import { Tray, type TrayChoice } from "./tray.ts";
@@ -58,6 +58,7 @@ export class Daemon {
         this.showTray();
       },
       onReady: () => this.push(),
+      onTrouble: (what) => this.note(what),
     });
   }
 
@@ -70,6 +71,11 @@ export class Daemon {
       process.exit(0);
     }
     this.note(`launcher ${this.own.info.version} (launcher ${LAUNCHER_VERSION}) starting`);
+    try {
+      if (underSystemd() && refreshService(this.install)) this.note("systemd service updated");
+    } catch (error) {
+      this.note(`updating the systemd service failed: ${(error as Error).message}`);
+    }
     // Both logs keep growing while PiSpark runs (the server's output goes straight to its file).
     const trimLogs = () => [this.log, join(this.install.logs, "server.log")].forEach(trimLog);
     trimLogs();
@@ -99,7 +105,6 @@ export class Daemon {
       this.install.confirm();
       this.install.prune([this.own.info.version]);
     }
-    if (!ok) this.note(this.supervisor.portInUse ? `${this.portMessage()}; waiting for it` : "server stopped while starting");
     this.schedule(60_000);
   }
 
@@ -133,7 +138,7 @@ export class Daemon {
     if (!this.tray) return;
     const version = this.supervisor.runningRelease?.info.version ?? this.own.info.version;
     const state =
-      { starting: "starting", running: "running", stopping: "stopping", stopped: "stopped", crashed: "stopped after repeated crashes" }[
+      { starting: "starting", running: "running", stopping: "stopping", stopped: "stopped", crashed: "keeps crashing, will try again" }[
         this.supervisor.state
       ] ?? this.supervisor.state;
     const u = this.update;
@@ -424,7 +429,7 @@ export class Daemon {
     const exit = this.supervisor.lastExit;
     // Another program on the port is not the version's fault: it is offered again.
     if (this.supervisor.portInUse)
-      return this.rollBack(old, version, `${this.portMessage()}. PiSpark starts again once it is free.`, false);
+      return this.rollBack(old, version, `${this.supervisor.portMessage()}. PiSpark starts again once it is free.`, false);
     await this.rollBack(
       old,
       version,
@@ -432,10 +437,6 @@ export class Daemon {
         ? `It stopped while starting (exit code ${exit.code ?? exit.signal}). See the server log.`
         : `It did not answer within ${HEALTH_MS / 1000} seconds. See the server log.`,
     );
-  }
-
-  private portMessage() {
-    return `Port ${this.install.choices().port} is in use by another program`;
   }
 
   /** After a switch: up to date as of the last real check, never a check that did not happen. */

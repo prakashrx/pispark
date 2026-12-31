@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { RELEASE_CHANNELS, compareVersions, type ReleaseChannel } from "../../server/src/contract/host-protocol.ts";
 
 /** Bumped when the launcher changes; a release whose launcher differs switches launchers too. */
-export const LAUNCHER_VERSION = 3;
+export const LAUNCHER_VERSION = 4;
 export const windows = process.platform === "win32";
 /** A Windows program by its full path under System32 (`WindowsPowerShell\v1.0\powershell.exe` too), so one on PATH is never run instead. */
 export const system32 = (...path: string[]) => join(process.env.SystemRoot ?? "C:\\Windows", "System32", ...path);
