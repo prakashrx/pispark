@@ -1,3 +1,5 @@
+import { get } from "node:http";
+import { text } from "node:stream/consumers";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { once } from "node:events";
@@ -101,6 +103,11 @@ test("/api/host: version and what runs; changes refused when no launcher runs th
   assert.equal(status.managed, false);
   assert.equal(status.version, "development");
   assert.equal(status.address, origin);
+  // Asked for with no port (port 80, or a tunnel to it), this computer is still plain HTTP.
+  const portless = await new Promise<string>((resolve, reject) =>
+    get(`${origin}/api/host`, { headers: { Host: "localhost" } }, (response) => resolve(text(response))).on("error", reject),
+  );
+  assert.equal(JSON.parse(portless).address, "http://localhost");
   assert.deepEqual(status.running, { replies: [], processes: [] });
   const post = (body: unknown) =>
     fetch(`${origin}/api/host`, {

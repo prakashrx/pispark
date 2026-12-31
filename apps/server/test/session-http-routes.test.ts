@@ -163,5 +163,25 @@ test("notification test and pending need the device's push endpoint", async (t) 
   assert.deepEqual(await (await send(f.base, "/api/notifications/apps", { agent: "ai-feed", muted: true })).json(), { muted: ["ai-feed"] });
   assert.equal((await send(f.base, "/api/notifications/apps", { agent: "ai-feed" })).status, 400);
   assert.equal((await send(f.base, "/api/notifications/apps", { agent: "../x", muted: true })).status, 400);
+  assert.equal((await send(f.base, "/api/notifications/apps", { agent: "-feed", muted: true })).status, 400);
   assert.deepEqual(await (await send(f.base, "/api/notifications/apps", { agent: "ai-feed", muted: false })).json(), { muted: [] });
+});
+
+test("an app's name that isn't one is refused on every route that takes it", async (t) => {
+  const f = await httpFixture(t);
+  for (const id of ["-feed", "Feed", "a".repeat(49), "x%2Ffeed"]) {
+    assert.equal((await fetch(`${f.base}/api/apps/${id}/data`)).status, 400, id);
+    assert.equal((await fetch(`${f.base}/api/apps/${id}/log`)).status, 400, id);
+    assert.equal((await send(f.base, `/api/apps/${id}/delete`, {})).status, 400, id);
+    assert.equal((await send(f.base, `/api/routines/${id}/morning`, { on: true })).status, 400, id);
+    assert.equal((await send(f.base, `/api/routines/${id}/morning/run`, {})).status, 400, id);
+    assert.equal((await fetch(`${f.base}/api/extensions/search/choices/model?agent=${id}`)).status, 400, id);
+    assert.equal((await fetch(`${f.base}/api/agents/${id}/icon`)).status, 404, id);
+    assert.equal((await fetch(`${f.base}/api/examples/${id}/icon`)).status, 404, id);
+    assert.equal((await send(f.base, `/api/examples/${id}/add`, {})).status, 404, id);
+  }
+  for (const name of ["-search", "search.", "a".repeat(65), "x%2Fsearch"]) {
+    assert.equal((await fetch(`${f.base}/api/extensions/${name}/icon`)).status, 404, name);
+    assert.equal((await fetch(`${f.base}/api/extensions/${name}/choices/model`)).status, 404, name);
+  }
 });

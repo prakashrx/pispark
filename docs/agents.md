@@ -196,7 +196,7 @@ All endpoints use the shared loopback Host/Origin/Fetch Metadata guard and exact
 | `POST /api/agents/file/write`       | `{target, path, expectedRevision \| null, text}` → `{text, revision}`; `target` may also be `{library: "shared"}`, which changes the file for every agent that selects it and selects nothing                                                                                                                                                                                     |
 | `POST /api/agents/file/delete`      | `{target, path, expectedRevision}`; a skill is removed with its folder                                                                                                                                                                                                                                                                                                            |
 
-Editable paths are `instructions/<name>.md`, `prompts/<name>.md` and `skills/<name>/SKILL.md`; any other file in a skill's folder can be read. Reordering a layer's instructions is a `save` with its `resources.instructions` in the new order. Failures are `{error, requestId, detail?}` with safe codes; details are agent IDs, never file contents.
+Editable paths are `instructions/<name>.md`, `prompts/<name>.md` and `skills/<name>/SKILL.md`; any other file in a skill's folder can be read. Reordering a layer's instructions is a `save` with its `resources.instructions` in the new order. Failures are `{error, detail?}` with safe codes; details are agent IDs, never file contents.
 
 ## Trust
 

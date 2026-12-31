@@ -332,7 +332,7 @@ const updates = await fetch(url, { signal: pispark.signal });
 
 Folder extensions only: a component file must live inside the extension's folder, so a single-file extension that wants a view becomes a folder (`extensions/<name>/index.ts`).
 
-The `session.*` points in the table are the ones the workspace draws (`apps/server/src/http/workspace-points.ts`). The core knows the items of the history (`item.tool:`, `item.custom:`), that `session.view` takes whole views, and the points its host names; any other point is refused with a notice. `Point` in `@pispark/extension` names them all. Points for a place (a folder shared by several sessions), an agent and the whole workspace are planned ([VISION.md](../VISION.md) §7) and not built.
+The `session.*` points in the table are the ones the workspace draws (`apps/server/src/contract/extension.ts`). The core knows the items of the history (`item.tool:`, `item.custom:`), that `session.view` takes whole views, and the points its host names; any other point is refused with a notice. `Point` in `@pispark/extension` names them all. Points for a place (a folder shared by several sessions), an agent and the whole workspace are planned ([VISION.md](../VISION.md) §7) and not built.
 
 Earlier builds used slot names (`tool:<name>`, `session.page`, `reply.*` and the event field `slot`). They are refused like any unknown point; there are no aliases.
 

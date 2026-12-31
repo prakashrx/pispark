@@ -5,7 +5,7 @@ import { extname, resolve } from "node:path";
 import type { SessionHttp } from "./session-http.js";
 import { silentLogger, type SafeLogger } from "../core/logger.js";
 import { isInside } from "../core/files.js";
-import { logFailure } from "./io.js";
+import { logFailure, sendJson } from "./io.js";
 
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -18,13 +18,6 @@ const contentTypes: Record<string, string> = {
 };
 /** Files at the root of the built web app that are served as they are (the PWA's manifest, worker and icons). */
 const ROOT_FILES = new Set(["/favicon.svg", "/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png"]);
-
-function json(response: ServerResponse, status: number, body: unknown) {
-  response.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-  });
-  response.end(JSON.stringify(body));
-}
 
 /**
  * The encoding to answer a static file with: the build writes a Brotli and a gzip copy beside each
@@ -98,11 +91,11 @@ export function createAppServer({
         // Read the raw path, not a URL-normalized path which could hide traversal segments.
         path = decodeURIComponent((request.url ?? "/").split("?")[0] ?? "/");
       } catch {
-        json(response, 400, { error: "invalid-input" });
+        sendJson(response, 400, { error: "invalid-input" });
         return;
       }
       if (!path.startsWith("/") || /[\\\0]/.test(path) || path.split("/").some((part) => part.startsWith("."))) {
-        json(response, 400, { error: "invalid-input" });
+        sendJson(response, 400, { error: "invalid-input" });
         return;
       }
       // A service returns the browser to /oauth/callback after a sign-in PiSpark started.
@@ -110,18 +103,18 @@ export function createAppServer({
         if (sessions && path !== "/api/health") {
           await sessions.handle(request, response);
         } else if (path !== "/api/health") {
-          json(response, 404, { error: "not-found" });
+          sendJson(response, 404, { error: "not-found" });
         } else if (request.method === "GET") {
-          json(response, 200, { status: "ok", service: "pispark", ...(instance ? { instance } : {}) });
+          sendJson(response, 200, { status: "ok", service: "pispark", ...(instance ? { instance } : {}) });
         } else {
           response.setHeader("Allow", "GET");
-          json(response, 405, { error: "invalid-input" });
+          sendJson(response, 405, { error: "invalid-input" });
         }
         return;
       }
       if (request.method !== "GET" && request.method !== "HEAD") {
         response.setHeader("Allow", "GET, HEAD");
-        json(response, 405, { error: "invalid-input" });
+        sendJson(response, 405, { error: "invalid-input" });
         return;
       }
       const accepted = request.headers["accept-encoding"];
@@ -135,12 +128,12 @@ export function createAppServer({
         (await serveStatic("/", root, response, false, accepted))
       )
         return;
-      json(response, 404, { error: "not-found" });
+      sendJson(response, 404, { error: "not-found" });
     } catch (error) {
       // Request errors can contain provider/tool secrets: the logger keeps only what kind of error it was.
       logFailure(logger, request, error, { status: 500, code: "execution" });
       if (response.headersSent) response.end();
-      else json(response, 500, { error: "execution" });
+      else sendJson(response, 500, { error: "execution" });
     }
   });
 }

@@ -34,6 +34,9 @@ export function sendJson(response: ServerResponse, status: number, body: unknown
   response.end(packed);
 }
 
+/** Whether a Host header names this computer, on any port (or none): possibly through an SSH tunnel. */
+export const isLoopbackHost = (host: string) => /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i.test(host);
+
 /** The code a failure answers with: a runtime error's own, else `execution`. */
 export function failure(error: unknown) {
   return error instanceof RuntimeError ? error.code : "execution";

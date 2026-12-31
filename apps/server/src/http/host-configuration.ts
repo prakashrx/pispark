@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { loadEnvFile } from "node:process";
+import { POINTS } from "../contract/extension.js";
 import type { RuntimeConfiguration } from "../core/runtime/configuration.js";
 import { resolveHome } from "../core/home.js";
 import { bundledTransportPatched } from "../core/runtime/transport-gate.js";
-import { WORKSPACE_POINTS } from "./workspace-points.js";
 
 /** Resolve the data root first, then load its optional startup environment. */
 export function hostConfiguration(): RuntimeConfiguration {
@@ -20,5 +20,5 @@ export function hostConfiguration(): RuntimeConfiguration {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT")
       throw new Error("Could not load the PiSpark environment file at " + envFile + ".");
   }
-  return { home, points: WORKSPACE_POINTS };
+  return { home, points: POINTS };
 }

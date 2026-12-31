@@ -1,8 +1,8 @@
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOG_LEVELS, MAX_LOG_DATA, MAX_LOG_TEXT, type LogEntry, type LogLevel } from "../contract/log.js";
+import { validAgentId } from "./agents/format.js";
 
-const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 /** Past this size the oldest half of an agent's log goes. */
 const MAX_BYTES = 256 * 1024;
 
@@ -20,7 +20,7 @@ export class AppLogs {
 
   /** Adds a line; a bad agent id or level writes nothing. Never throws: a log must not break what it logs. */
   write(agent: string | undefined, line: { level: LogLevel; text: string; data?: unknown; from: LogEntry["from"] }): void {
-    if (!agent || !ID.test(agent) || !LOG_LEVELS.includes(line.level)) return;
+    if (!validAgentId(agent) || !LOG_LEVELS.includes(line.level)) return;
     try {
       let data: string | undefined;
       try {
@@ -49,7 +49,7 @@ export class AppLogs {
 
   /** The newest lines, newest first. */
   read(agent: string, limit = 50): LogEntry[] {
-    if (!ID.test(agent)) return [];
+    if (!validAgentId(agent)) return [];
     let text: string;
     try {
       text = readFileSync(this.file(agent), "utf8");
