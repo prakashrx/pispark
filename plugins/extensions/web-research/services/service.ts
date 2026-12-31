@@ -25,8 +25,10 @@ export interface Service {
 export const REST = {
   /** Busy, or failing for now. */
   busy: 60_000,
-  /** The key was refused, or the credit ran out: not worth trying for a while. */
+  /** The key was refused: not worth trying for a while. */
   refused: 15 * 60_000,
+  /** The credit ran out: the same. */
+  credit: 15 * 60_000,
 } as const;
 
 /** A service's own failure, in words for the agent, and how long to leave the service alone. */

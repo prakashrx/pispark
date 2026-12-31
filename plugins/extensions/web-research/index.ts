@@ -1,7 +1,9 @@
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { extension } from "@pispark/extension";
 import { Type } from "typebox";
-import { Chooser, type Skipped } from "./choose.js";
+import { AllFailed, Chooser, type Done, type Skipped } from "./choose.js";
 import { SERVICES } from "./services/index.js";
+import type { Service } from "./services/service.js";
 import { webUrl } from "./web-url.js";
 
 const SEARCH = "web_search";
@@ -69,6 +71,30 @@ export default extension((pi, pispark) => {
     () => flag(SERVICE_FLAG),
   );
 
+  /** Services the person was told have stopped, until each works again. */
+  const told = new Set<string>();
+  /** Has a service do it. When none will until the person acts, says so once in the conversation. */
+  async function ask<T>(
+    reads: boolean,
+    task: (service: Service, key: string) => Promise<T>,
+    signal: AbortSignal,
+    ctx: ExtensionContext,
+  ): Promise<Done<T>> {
+    try {
+      const done = await chooser.run(reads, task, signal);
+      told.delete(done.service.id);
+      return done;
+    } catch (error) {
+      if (error instanceof AllFailed && error.lasting && error.services.some((s) => !told.has(s.id))) {
+        for (const s of error.services) told.add(s.id);
+        // Reading can stop alone, when a service that only searches still works.
+        const what = chooser.ready(false).every((s) => told.has(s.id)) ? "Web search" : "Reading web pages";
+        ctx.ui.notify(`${what} isn't working: ${error.message}`, "warning");
+      }
+      throw error;
+    }
+  }
+
   pi.on("session_start", () => {
     const component = new URL("./Found.svelte", import.meta.url);
     pispark.ui.place(`item.tool:${SEARCH}`, {
@@ -118,7 +144,7 @@ export default extension((pi, pispark) => {
       { query: Type.String({ minLength: 1, maxLength: MAX_FOCUS, description: "Public web search query." }) },
       { additionalProperties: false },
     ),
-    async execute(_id, { query }, signal) {
+    async execute(_id, { query }, signal, _update, ctx) {
       const topic = query.trim();
       if (!topic) throw new Error("Give a web search query.");
       const id = SEARCH + ":" + topic.toLowerCase().replace(/\s+/g, " ");
@@ -126,7 +152,7 @@ export default extension((pi, pispark) => {
       if (denied) return result(denied);
       const stop = signal ?? new AbortController().signal;
       try {
-        const done = await chooser.run(false, (service, key) => service.search(topic, key, stop), stop);
+        const done = await ask(false, (service, key) => service.search(topic, key, stop), stop, ctx);
         const details: Details = { service: done.service.name, ...(done.skipped.length ? { skipped: done.skipped } : {}), sources: [] };
         let text = "";
         let found = false;
@@ -164,7 +190,7 @@ export default extension((pi, pispark) => {
       },
       { additionalProperties: false },
     ),
-    async execute(_id, parameters, signal) {
+    async execute(_id, parameters, signal, _update, ctx) {
       const url = webUrl(parameters.url);
       const focus = parameters.focus.trim();
       if (!url || !focus) throw new Error("Give a public web URL and what to look for.");
@@ -173,7 +199,7 @@ export default extension((pi, pispark) => {
       if (denied) return result(denied);
       const stop = signal ?? new AbortController().signal;
       try {
-        const done = await chooser.run(true, (service, key) => service.read!(url, focus, key, stop), stop);
+        const done = await ask(true, (service, key) => service.read!(url, focus, key, stop), stop, ctx);
         const details: Details = { service: done.service.name, ...(done.skipped.length ? { skipped: done.skipped } : {}) };
         const pageText = clean(done.value, true);
         if (!pageText) return result("No page passages were available. Try another public source.", details);

@@ -17,6 +17,8 @@ Add **web-research** to an agent from Bundled in its **Extensions** section, or 
 
 **Search with** picks the service to try first. On Auto, the services are tried in the order above. When one fails, the next with a key is tried; it rests for a minute, or for 15 minutes when it refused its key or ran out of credit. Reading a page uses a service that reads pages, even when the chosen one only searches.
 
+When every service you set up has refused its key or run out of credit, a warning in the conversation says so and where to fix it: once, and again only if search works and then stops again.
+
 Keys stay on the server, in your Secrets; they never enter the conversation.
 
 ## Tools
