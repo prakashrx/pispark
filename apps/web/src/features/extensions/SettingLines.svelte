@@ -33,16 +33,26 @@
 
   const labelOf = (s: ResolvedSetting) => s.label ?? s.name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
   const own = (s: ResolvedSetting) => s.setBy?.id === here;
-  const set = (name: string, value: ExtensionSettingValue | undefined) => onset(name, value);
-  function typed(s: ResolvedSetting, text: string) {
+  const shown = (s: ResolvedSetting) => (s.value === undefined ? "" : String(s.value));
+  /** The number setting whose last entry wasn't a number, until the next change. */
+  let notNumber = $state<string>();
+  function set(name: string, value: ExtensionSettingValue | undefined) {
+    notNumber = undefined;
+    return onset(name, value);
+  }
+  /** Saves what was typed; whatever came of it, the box then shows the value that stands. */
+  async function typed({ name, type }: ResolvedSetting, input: HTMLInputElement) {
+    const text = input.value;
     const trimmed = text.trim();
-    if (!trimmed) return set(s.name, undefined);
-    if (s.type === "number") {
-      const n = Number(trimmed);
-      if (Number.isFinite(n)) set(s.name, n);
-      return;
+    const value = trimmed && type === "number" ? Number(trimmed) : trimmed || undefined;
+    try {
+      if (typeof value === "number" && !Number.isFinite(value)) notNumber = name;
+      else await set(name, value);
+    } finally {
+      const now = settings.find((s) => s.name === name);
+      // Typed in again while it saved: that text is theirs.
+      if (now && input.value === text) input.value = shown(now);
     }
-    set(s.name, trimmed);
   }
 </script>
 
@@ -56,6 +66,7 @@
             {labelOf(s)}{#if s.required && s.value === undefined}<span class="needed">needed</span>{/if}
           </span>
           {#if s.help}<span class="help">{s.help}</span>{/if}
+          {#if notNumber === s.name}<span class="error" id={`${id}-error`} role="alert">Enter a number</span>{/if}
         </span>
         <span class="value">
           {#if s.type === "secret"}
@@ -97,10 +108,12 @@
               data-appearance="inline"
               aria-labelledby={id}
               inputmode={s.type === "number" ? "decimal" : undefined}
-              value={s.value === undefined ? "" : String(s.value)}
+              aria-invalid={notNumber === s.name || undefined}
+              aria-describedby={notNumber === s.name ? `${id}-error` : undefined}
+              value={shown(s)}
               placeholder="Not set"
               {disabled}
-              onchange={(e) => typed(s, e.currentTarget.value)}
+              onchange={(e) => typed(s, e.currentTarget)}
               onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
           {/if}
@@ -162,6 +175,10 @@
   .help {
     font-size: var(--text-xs);
     color: var(--muted-foreground);
+  }
+  .error {
+    font-size: var(--text-xs);
+    color: var(--danger-foreground);
   }
   .value {
     display: flex;
