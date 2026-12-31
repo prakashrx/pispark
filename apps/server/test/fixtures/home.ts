@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RuntimeConfiguration } from "../../src/core/runtime/configuration.js";
 import { ITEM_TYPES, type AgentDefinition, type AgentResources, type ItemType } from "../../src/contract/agent-protocol.js";
-import { WORKSPACE_POINTS } from "../../src/http/workspace-points.js";
+import { POINTS } from "../../src/contract/extension.js";
 import { DEFAULT_TOOLS } from "../../src/core/agents/format.js";
 import { LocalProviderControl } from "./local-provider.js";
 
@@ -120,7 +120,7 @@ export async function testHome(prefix = "pispark-test-") {
   const provider = new LocalProviderControl();
   const configuration: RuntimeConfiguration = {
     home,
-    points: WORKSPACE_POINTS,
+    points: POINTS,
     fixedModel: { provider: provider.provider, id: "deterministic" },
   };
   /** A working folder under the test root. */

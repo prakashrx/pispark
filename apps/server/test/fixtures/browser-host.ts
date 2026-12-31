@@ -9,7 +9,7 @@ import { SessionHttp } from "../../src/http/session-http.js";
 import { createAppServer } from "../../src/http/server.js";
 import { localProviderSettings } from "./provider-settings.js";
 import { ProviderHttp } from "../../src/http/provider-http.js";
-import { WORKSPACE_POINTS } from "../../src/http/workspace-points.js";
+import { POINTS } from "../../src/contract/extension.js";
 import { addAppExtension, addBenchExtension, addControlledExtension, addFrontendExtension, addViewExtension, writeAgent } from "./home.js";
 
 // Optional harness-owned persistent state; never a production configuration switch.
@@ -73,7 +73,7 @@ await settingsFixture.settings.setModels([
   { provider: "pispark-local-test", id: "deterministic" },
   { provider: "pispark-local-test", id: "second" },
 ]);
-const runtime = new SessionRuntime({ home, points: WORKSPACE_POINTS }, settingsFixture.settings);
+const runtime = new SessionRuntime({ home, points: POINTS }, settingsFixture.settings);
 const sessions = new SessionHttp(runtime, process.env.PISPARK_DEV_ORIGIN, new ProviderHttp(settingsFixture.settings));
 const server = createAppServer({
   sessions,

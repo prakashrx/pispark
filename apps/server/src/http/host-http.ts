@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { body, sendJson } from "./io.js";
+import { body, isLoopbackHost, sendJson } from "./io.js";
 import { validHostAction, type HostStatus } from "../contract/host-protocol.js";
 import type { HostLink } from "../core/host-link.js";
 import { releaseNotes } from "../core/release-notes.js";
@@ -33,7 +33,7 @@ export class HostHttp {
       version,
       name: this.name(),
       // A loopback Host is plain HTTP; the remote address (Tailscale Serve) is HTTPS.
-      address: `${/^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(request.headers.host ?? "") ? "http" : "https"}://${request.headers.host}`,
+      address: `${isLoopbackHost(request.headers.host ?? "") ? "http" : "https"}://${request.headers.host}`,
       ...(this.self() ? { self: this.self() } : {}),
       data: this.data,
       ...(launcher ? { launcher: rest as HostStatus["launcher"] } : {}),

@@ -21,9 +21,10 @@ import { AgentHttp } from "./agent-http.js";
 import { Commands, validCommand } from "./commands.js";
 import { attentionOf } from "../contract/attention.js";
 import { HOST_CONTRACT, hostApps, nowSummary, type ServerNow } from "../contract/host-bridge.js";
+import { validAgentId } from "../core/agents/format.js";
 import { listAgents } from "../core/agents/resolve.js";
 import { HostHttp } from "./host-http.js";
-import { body, failure, logFailure, routeShape, sendJson, statusOf } from "./io.js";
+import { body, failure, isLoopbackHost, logFailure, routeShape, sendJson, statusOf } from "./io.js";
 import { LiveStreams, MAX_FOLLOWED } from "./live-streams.js";
 import { exact, shaped, Uuid, type Same } from "./shape.js";
 import { Notifications } from "./notifications.js";
@@ -51,8 +52,6 @@ function forwarded(request: IncomingMessage): boolean {
 
 /** A history page may carry one large item. */
 const ITEMS_FRAME = 1024 * 1024;
-/** A loopback Host, on any port (or none): this computer, possibly through an SSH tunnel. */
-const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
 
 const word = (pattern: string) => Type.String({ pattern });
 /** An extension component's call: which placement, which of its functions, and optional JSON data (the body limit bounds it). */
@@ -72,7 +71,7 @@ const validNotify = {
   subscribe: shaped(exact({ endpoint, events: Type.Array(Type.String()) })),
   endpoint: shaped(exact({ endpoint })),
   presence: shaped(exact({ page: word("^[\\w-]{1,64}$"), visible: Type.Boolean() })),
-  apps: shaped(exact({ agent: Type.Optional(word("^[a-z0-9][a-z0-9-]{0,47}$")), muted: Type.Optional(Type.Boolean()) })),
+  apps: shaped(exact({ agent: Type.Optional(Type.String()), muted: Type.Optional(Type.Boolean()) })),
 };
 /** The sessions a page follows on its live stream: each once, at most 16. */
 const FollowShape = exact({
@@ -193,7 +192,7 @@ export class SessionHttp {
     const socket = request.socket.localAddress;
     if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(socket ?? "")) return;
     const host = request.headers.host;
-    const local = !!host && LOOPBACK_HOST.test(host);
+    const local = !!host && isLoopbackHost(host);
     if (!host || (!local && !this.remote?.accepts(host))) return;
     // A forwarded request is never this computer, even if a proxy rewrote its Host to a loopback one.
     if (local && forwarded(request)) return;
@@ -272,11 +271,11 @@ export class SessionHttp {
       const receipt = this.commands.receipt(path.split("/").at(-1)!);
       return sendJson(response, receipt ? 200 : 404, receipt ?? { error: "unknown-receipt" });
     }
-    const appData = /^\/api\/apps\/([a-z0-9-]+)\/data$/.exec(path);
+    const appData = /^\/api\/apps\/([^/]+)\/data$/.exec(path);
     if (appData && method === "GET" && plain) return sendJson(response, 200, await this.runtime.appData(appData[1]!));
-    const appDelete = /^\/api\/apps\/([a-z0-9-]+)\/delete$/.exec(path);
+    const appDelete = /^\/api\/apps\/([^/]+)\/delete$/.exec(path);
     if (appDelete && method === "POST" && plain) return sendJson(response, 200, (await this.runtime.deleteApp(appDelete[1]!), {}));
-    const appLog = /^\/api\/apps\/([a-z0-9-]+)\/log$/.exec(path);
+    const appLog = /^\/api\/apps\/([^/]+)\/log$/.exec(path);
     if (appLog && method === "GET" && plain) return sendJson(response, 200, this.runtime.appLog(appLog[1]!));
     if (method === "GET" && path === "/api/catalog" && plain)
       return sendJson(response, 200, {
@@ -416,7 +415,7 @@ export class SessionHttp {
       sendJson(response, 200, this.runtime.listRoutines(), 1024 * 1024);
       return true;
     }
-    const routine = /^\/api\/routines\/([a-z0-9-]+)\/([A-Za-z0-9._-]+)(?:\/(run))?$/.exec(path);
+    const routine = /^\/api\/routines\/([^/]+)\/([^/]+)(?:\/(run))?$/.exec(path);
     if (routine && method === "POST" && plain) {
       const [, agent, id, action] = routine;
       if (action === "run") {
@@ -486,7 +485,8 @@ export class SessionHttp {
       case "/api/notifications/apps": {
         // Whose news never notifies is the person's, on every device; it needs no subscription.
         const { agent, muted } = validNotify.apps(input);
-        if ((agent === undefined) !== (muted === undefined)) throw new RuntimeError("invalid-input");
+        if ((agent === undefined) !== (muted === undefined) || (agent !== undefined && !validAgentId(agent)))
+          throw new RuntimeError("invalid-input");
         if (agent !== undefined && muted !== undefined) this.notifications.muteApp(agent, muted);
         return sendJson(response, 200, { muted: this.notifications.mutedApps() } satisfies AppNotifications);
       }

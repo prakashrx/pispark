@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { RuntimeError } from "../src/core/runtime/errors.js";
-import { routeShape, statusOf } from "../src/http/io.js";
+import { isLoopbackHost, routeShape, statusOf } from "../src/http/io.js";
 
 test("a failure's status says whose it was", () => {
   const status = (code: ConstructorParameters<typeof RuntimeError>[0]) => statusOf(new RuntimeError(code));
@@ -17,6 +17,13 @@ test("a failure's status says whose it was", () => {
   // Anything that is not a refusal of the runtime's is the server's own failure.
   assert.equal(statusOf(new TypeError("x")), 500);
   assert.equal(statusOf(undefined), 500);
+});
+
+test("a Host is this computer on any port or none, in any case, and only by its own names", () => {
+  for (const host of ["localhost", "localhost:3000", "LocalHost:80", "127.0.0.1", "127.0.0.1:3300", "[::1]", "[::1]:3000"])
+    assert.equal(isLoopbackHost(host), true, host);
+  for (const host of ["", "localhost:", "localhost.evil.test", "127.0.0.1.evil.test:3000", "evil.test", "desk.tail0.ts.net:3000"])
+    assert.equal(isLoopbackHost(host), false, host);
 });
 
 test("a path's shape keeps the API's words and drops every id and name", () => {

@@ -52,7 +52,7 @@ export interface RuntimeConfiguration {
   maxRunning?: number;
   /**
    * The contribution points the client draws, besides the items of a session's history (the
-   * workspace's are in `http/workspace-points.ts`). `item.tool:` and `item.custom:` need no entry.
+   * workspace's are in `contract/extension.ts`). `item.tool:` and `item.custom:` need no entry.
    */
   points?: readonly string[];
   /** How long an extension component's call may take (default 30 s). */

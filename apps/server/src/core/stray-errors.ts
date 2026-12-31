@@ -21,7 +21,7 @@ export function strayErrorSource(error: unknown, folders: { app: string; data: s
   for (const line of stack.split("\n")) {
     const file = frameFile(line);
     if (!file || (app(file) && !plugins(file) && !data(file))) continue;
-    const agentId = /[\\/]agents[\\/]([a-z0-9][a-z0-9-]{0,47})[\\/]/.exec(file)?.[1];
+    const agentId = /[\\/]agents[\\/]([^\\/]+)[\\/]/.exec(file)?.[1];
     return agentId ? { file, agentId } : { file };
   }
   return undefined;

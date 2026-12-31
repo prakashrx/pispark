@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { UUID } from "../contract/ids.js";
+import { validAgentId } from "./agents/format.js";
 
 const events = [
   "host.start",
@@ -138,7 +139,7 @@ export class SafeLogger {
     for (const key of ["requestId", "operationId", "sessionId"] as const)
       if (typeof context[key] === "string" && UUID.test(context[key])) record[key] = context[key];
     // Agent IDs are short slugs ("dev") chosen at creation.
-    if (typeof context.agentId === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(context.agentId)) record.agentId = context.agentId;
+    if (validAgentId(context.agentId)) record.agentId = context.agentId;
     if (Number.isFinite(fields.durationMs) && fields.durationMs! >= 0)
       record.durationMs = Math.min(Math.round(fields.durationMs!), 86_400_000);
     if (["completed", "failed", "cancelled", "rejected"].includes(fields.outcome ?? "")) record.outcome = fields.outcome;
