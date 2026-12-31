@@ -9,6 +9,7 @@ export function processState(process: ProcessInfo, now = Date.now()): string {
   if (process.ended === "pispark-stopped") return "Ended when PiSpark stopped";
   if (process.ended === "timeout") return "Stopped at its time limit";
   if (process.ended === "stopped") return "Stopped";
+  if (process.signal) return `Killed (${process.signal})`;
   if (process.exitCode === undefined) return "Could not start";
   return `Exited ${process.exitCode}`;
 }

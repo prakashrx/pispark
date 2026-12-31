@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { validVerb } from "../src/core/runtime/verbs.js";
@@ -201,6 +201,54 @@ test("a failing command wakes its session with the exit code and its last output
   }
 });
 
+/** What the session was told when its process ended. */
+const told = async (runtime: SessionRuntime, id: string) => {
+  await eventually(() => runtime.items(id, {}).items.some((item) => item.customType === WOKEN_ENTRY), 15_000);
+  const items = runtime.items(id, {}).items;
+  return text(items[items.findIndex((item) => item.customType === WOKEN_ENTRY) + 1]!);
+};
+const posix = { skip: process.platform === "win32" && "Windows has no kill signals" };
+
+test("a process killed by something other than PiSpark says so, with the signal", posix, async () => {
+  const f = await fixture();
+  try {
+    const session = await f.runtime.create({ folder: f.folder });
+    // The shell gets the signal itself, as when someone kills it from a terminal.
+    const command = "echo '[4 / 10]'; sleep 1.5; kill -TERM $$";
+    await f.runtime.start(session.id, say("start_process", { command, title: "render" })).completion;
+    assert.match(
+      await told(f.runtime, session.id),
+      /^The process "render" \(process-1\) was killed \(SIGTERM\), not by PiSpark\.\n\nLast output:\n\[4 \/ 10\]/,
+    );
+    const [render] = f.runtime.listProcesses(session.id);
+    assert.deepEqual([render!.state, render!.signal, render!.exitCode, render!.ended], ["failed", "SIGTERM", undefined, undefined]);
+    const waited = await f.run(session.id, steps(["start_process", { command }], ["wait", { ids: ["process-2"], seconds: 20 }]));
+    assert.match(waited, /^process-2: .* — killed \(SIGTERM\)\nLast output:\n\[4 \/ 10\]$/);
+    assert.match(await f.run(session.id, say("look", { id: "process-1" })), /^render .* — killed \(SIGTERM\)\n/);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test(
+  "a process that never started says it could not start",
+  { skip: posix.skip || (process.getuid?.() === 0 && "root may enter any folder") },
+  async () => {
+    const f = await fixture();
+    try {
+      const session = await f.runtime.create({ folder: f.folder });
+      const locked = join(f.root, "locked");
+      mkdirSync(locked);
+      chmodSync(locked, 0o000);
+      await f.runtime.start(session.id, say("start_process", { command: "echo hi", folder: locked, title: "greet" })).completion;
+      assert.match(await told(f.runtime, session.id), /^The process "greet" \(process-1\) could not start\./);
+      assert.equal(f.runtime.listProcesses(session.id)[0]!.signal, undefined);
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
 test("a process raises a line of its output that matches raise_on; send changes or clears the pattern", async () => {
   const f = await fixture();
   try {
@@ -280,7 +328,9 @@ test("the agent's stop answers once the process has ended", async () => {
   try {
     const session = await f.runtime.create({ folder: f.folder });
     assert.equal(await f.run(session.id, steps(["start_process", { command: SERVER }], ["stop", { id: "process-1" }])), "Stopped.");
-    assert.equal(f.runtime.listProcesses(session.id)[0]!.state, "stopped");
+    const [stopped] = f.runtime.listProcesses(session.id);
+    assert.equal(stopped!.state, "stopped");
+    assert.equal(stopped!.signal, undefined, "PiSpark's own stop is not a kill from outside");
   } finally {
     await f.cleanup();
   }
