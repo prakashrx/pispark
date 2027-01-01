@@ -10,11 +10,11 @@ It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, th
 
 ## Tools
 
-| Tool | What it does |
-| --- | --- |
-| `browser_open` | Opens a web address at a size (`phone`, `tablet`, `desktop`, or `1024x768`) and reads the page |
-| `browser_look` | Reads the page as it is now, optionally at another size or in dark mode, narrowed with `find`, `in` or `depth`, with a picture on request, of the window or the whole page, sent or saved to a file |
-| `browser_act` | Does one thing and says what changed: `click`, `fill`, `type`, `press`, `select`, `hover`, `scroll`, `drag`, `upload`, `back`, `wait` for words to appear or go (or a plain pause), or `run` JavaScript in the page |
+| Tool           | What it does                                                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browser_open` | Opens a web address at a size (`phone`, `tablet`, `desktop`, or `1024x768`) and reads the page                                                                                                                      |
+| `browser_look` | Reads the page as it is now, optionally at another size or in dark mode, narrowed with `find`, `in` or `depth`, with a picture on request, of the window or the whole page, sent or saved to a file                 |
+| `browser_act`  | Does one thing and says what changed: `click`, `fill`, `type`, `press`, `select`, `hover`, `scroll`, `drag`, `upload`, `back`, `wait` for words to appear or go (or a plain pause), or `run` JavaScript in the page |
 
 - **A page is read once it has settled:** nothing loading and nothing changing for a moment. A page that has just loaded is given a little longer. A page that never settles (it streams, polls or animates) is read after three seconds, and the reading says so. What a page does on a timer cannot be seen coming, so one that fills itself in well after it loads is read before it has.
 - **Three ways to read** (`read`): the `outline` (one line per element, each with a reference such as `e12`), the `controls` (only what can be acted on, one line each), or the `text` (the page's words: its one `article`, else its `main` part, else all of it). `in` reads one part of the page; `find` shows the lines that hold some words.
@@ -28,6 +28,20 @@ It uses a browser the machine PiSpark runs on already has: Edge, then Chrome, th
 - **A new tab** the page opens becomes the page; closing it brings the one before back. There is still one page at a time.
 - **A picture** is sent only when asked for, and only to a model that takes images. With `in` it is a picture of that part, with `full` of the whole page. PiSpark shows it in the tool's card. `save` writes one to a `.png` or `.jpg` file in the working folder instead, to keep or to show the person.
 - **A large page** is not forced into the conversation. The outline has a budget of 6 KiB and the text 12 KiB; a reading that does not fit is saved whole in the session's folder and the reply says where.
+
+- **Before something is sent** to a site on the web, the person is asked (`sending.ts`): see below. `browser_hand_over` gives the person the page for what only they can do.
+
+## Asking, and handing over
+
+**Before a form or a file goes to a site**, the conversation shows what goes, field by field, with pictures as pictures, and to which site: **Send**, **Don't send**, or **Always send to this site**. What counts is read from the page before the click or Enter: a form with something typed into it, a file chosen, a button that says it pays or orders, and, outside a form, a button whose English words say it sends ("Send", "Post", "Book") near something typed. A search, a form sent as an address (`method="get"`) and a form the page itself would not let go yet do not ask. Nor does a page on this machine or its network. A password is never shown. Afterwards "Sent to …" stays in the conversation and unfolds to what went.
+
+Sites the person always sends to are the extension's list setting, **Sends without asking**. **Ask next time**, beside what was sent, takes one back.
+
+It is a courtesy, not a security boundary: a script the agent runs in the page, or a button that sends without saying so, goes without a question.
+
+**A sign-in, a code or a robot check** is the person's (`browser_hand_over`). The page fills a phone's screen, with what to do and **Done**. While it is theirs, no step or picture is kept and the agent is told only that they are done. A password left in a field is cleared before the agent reads the page. The browser stays awake while it waits.
+
+**With fingers**, two zoom the page and one moves it, and a field that is tapped is typed into in a text box above the keyboard.
 
 ## The Browser view
 

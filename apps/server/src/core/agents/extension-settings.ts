@@ -6,12 +6,20 @@ import { isFolderExtension } from "./resources.js";
 
 /** A Pi flag's name, as `pi.registerFlag` takes it and `package.json` keys it. */
 export const FLAG_NAME = /^[a-z][a-z0-9-]{0,63}$/;
-const TYPES = new Set(["secret", "text", "number", "boolean", "choice"]);
+const TYPES = new Set(["secret", "text", "number", "boolean", "choice", "list"]);
 const MAX_SETTINGS = 32;
 const MAX_TEXT = 4096;
+const MAX_LINES = 500;
 
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const short = (value: unknown, max: number) => typeof value === "string" && value.length <= max && !/[\r\n]/.test(value);
+
+/** A list's lines: each once, none empty. */
+const lines = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.length <= MAX_LINES &&
+  new Set(value).size === value.length &&
+  value.every((line) => short(line, 512) && !!(line as string).trim());
 
 /**
  * The settings an extension folder declares in its `package.json`, under `pispark.settings`. What
@@ -58,6 +66,8 @@ export function fits(setting: ExtensionSetting, value: unknown): value is Extens
       return typeof value === "number" && Number.isFinite(value);
     case "choice":
       return typeof value === "string" && (setting.supplied ? short(value, 512) : !!setting.options?.includes(value));
+    case "list":
+      return lines(value);
     case "secret":
       return typeof value === "string" && SECRET_NAME.test(value);
     default:
@@ -77,7 +87,10 @@ export function validExtensionSettings(value: unknown): boolean {
         Object.entries(values).every(
           ([name, v]) =>
             FLAG_NAME.test(name) &&
-            (typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= MAX_TEXT)),
+            (typeof v === "boolean" ||
+              (typeof v === "number" && Number.isFinite(v)) ||
+              (typeof v === "string" && v.length <= MAX_TEXT) ||
+              lines(v)),
         ),
     )
   );

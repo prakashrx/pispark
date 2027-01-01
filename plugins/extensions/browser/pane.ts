@@ -76,6 +76,9 @@ export class Pane {
   /** Pictures being written or deleted, so the session's end can wait for them. */
   private readonly busy = new Set<Promise<unknown>>();
 
+  /** The person has the page, to do what the agent can't: it has the whole screen, and what they do is not kept. */
+  private handed = false;
+
   /** The view, once placed. */
   private view?: Placed;
 
@@ -109,6 +112,15 @@ export class Pane {
   now(doing: string): void {
     this.doing = doing;
     this.offer();
+  }
+
+  /** The page is the person's, until it is handed back. */
+  hand(over: boolean): void {
+    this.handed = over;
+    this.offer();
+  }
+  get theirs(): boolean {
+    return this.handed;
   }
 
   /** Shows this page, and follows it as it changes. A tab the page opened, or the page a sleeping browser woke on, carries on the same steps. */
@@ -259,7 +271,7 @@ export class Pane {
       key: "browser",
       title: "Browser",
       wide: true,
-      sheet: true,
+      sheet: this.handed ? "full" : true,
       component: new URL("./Browser.svelte", import.meta.url),
       files: this.folder,
       props: { ...this.at, title: this.title, doing: this.doing, frame: this.frame, steps: this.steps, asleep },

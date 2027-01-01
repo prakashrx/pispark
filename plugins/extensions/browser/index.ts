@@ -5,11 +5,13 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { extension, type PiSpark } from "@pispark/extension";
 import type { Page } from "playwright-core";
 import { Type } from "typebox";
-import { ACTIONS, act, isStep, middle, present, reason, told } from "./act.js";
+import { ACTIONS, act, isStep, middle, present, reason, told, type Request } from "./act.js";
 import { PROBLEMS, READS, REFUSED, look, overlay, picture, type Asked } from "./look.js";
 import { changed, fit } from "./outline.js";
 import { Pane, type Step } from "./pane.js";
 import { person } from "./person.js";
+import { givesFiles, sending, type Sending } from "./sending.js";
+import type { Asking } from "./shown.svelte.js";
 import { Visit, address, launch, own, sizeName, sizeOf } from "./visit.js";
 
 const CHANGE_BYTES = 3 * 1024;
@@ -75,6 +77,10 @@ function unlessStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Pr
 
 /** Where this extension keeps a session's files: a reading too large to send, and the view's pictures. */
 const folder = (ctx: ExtensionContext) => join(ctx.sessionManager.getSessionDir(), "extensions", "browser");
+/** What the extension's list setting is called in `package.json`: the sites the person lets it send to without asking. */
+const ALLOWED = "sends-without-asking";
+/** A browser with a question open stays awake: what was filled in is still there when the person answers. */
+const AWAKE_MS = 60_000;
 /** How many things the person did are kept for the agent's next look. */
 const MAX_DONE = 10;
 const SLEPT = "The browser had gone to sleep and opened this page again: anything unsaved in it is gone.";
@@ -107,7 +113,15 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
   /** What the person did on the page since the agent last looked. */
   const done: string[] = [];
   const pane = new Pane(pispark.ui);
-  const calls = person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what));
+  const allowed = pispark.settings.list(ALLOWED);
+  const calls = {
+    ...person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what)),
+    /** The person takes back "Always send to this site". */
+    askAgain: async (site: unknown) => {
+      if (typeof site === "string") allowed.remove(site);
+      inConversation();
+    },
+  };
   pane.calls = calls;
   visit.onClose = (asleep) => (asleep ? pane.asleep() : pane.gone());
   pi.on("session_shutdown", async () => {
@@ -121,8 +135,8 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
   /** What the extension draws in the conversation and above the reply box. Its pictures have a folder from the first page on. */
   function inConversation(): void {
     const files = existsSync(pane.folder) ? { files: pane.folder } : {};
-    const inChat = { component: new URL("./InChat.svelte", import.meta.url), calls, ...files };
-    for (const tool of ["open", "look", "act"]) pispark.ui.place(`item.tool:browser_${tool}`, { ...inChat, group: "browser" });
+    const inChat = { component: new URL("./InChat.svelte", import.meta.url), calls, ...files, props: { allowed: allowed.lines() } };
+    for (const tool of ["open", "look", "act", "hand_over"]) pispark.ui.place(`item.tool:browser_${tool}`, { ...inChat, group: "browser" });
     pispark.ui.place("session.input.above", { ...inChat, key: "browser" });
   }
   pane.onFolder = inConversation;
@@ -138,6 +152,49 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       }
     },
   });
+
+  /** Asks the person something the conversation shows with the page (`Question.svelte`), for as long as they take. */
+  async function ask(title: string, asking: Asking, signal: AbortSignal | undefined): Promise<string | undefined> {
+    const awake = setInterval(() => visit.touch(), AWAKE_MS);
+    try {
+      return await unlessStopped(pispark.ui.ask(title, { data: asking, signal }), signal);
+    } finally {
+      clearInterval(awake);
+      visit.touch();
+    }
+  }
+
+  /** Pictures of files given to sites, by the file's name: a form they are in shows them again. */
+  const pictures = new Map<string, string>();
+  /**
+   * Before something the agent filled in, or a file, goes to a site on the web, the person sees what
+   * goes and says so, unless they let it send to that site. A page on this machine or its network
+   * never asks. It is a courtesy, not a wall: a script run in the page can send without it.
+   */
+  async function agreed(
+    page: Page,
+    request: Request,
+    from: string,
+    signal: AbortSignal | undefined,
+  ): Promise<{ sent?: Sending & { always?: true }; kept?: Sending }> {
+    if (own(page.url())) return {};
+    const read = () => sending(page, request, { from, kept: pane.folder, pictures });
+    const goes = await read();
+    if (!goes) return {};
+    if (allowed.lines().includes(goes.site)) return { sent: { ...goes, always: true } };
+    const title = givesFiles(request)
+      ? `Give ${goes.fields[0]!.files!.length > 1 ? "these files" : "this file"} to ${goes.who}?`
+      : `Send this to ${goes.who}?`;
+    const answer = await ask(title, { browser: "send", site: goes.site, fields: goes.fields }, signal);
+    if (answer !== "send" && answer !== "always") return { kept: goes };
+    if (answer === "always") {
+      allowed.add(goes.site);
+      inConversation();
+    }
+    // What goes is what is there now: the person may have changed it on the page before they agreed.
+    const now = givesFiles(request) ? goes : ((await read()) ?? goes);
+    return { sent: { ...now, ...(answer === "always" ? { always: true } : {}) } };
+  }
 
   let watched = false;
   /** What happened around the page that the agent has not been told: the browser woke, the person is watching, the person did something. */
@@ -309,6 +366,13 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       pane.now(doing);
       const page = await visit.showing();
       const was = { url: page.url(), ...(await front(page)) };
+      const { sent, kept } = await agreed(page, request, ctx.cwd, signal);
+      if (kept)
+        return said(
+          `The person chose not to send this to ${kept.site}. Nothing was sent. Don't try another way: ask them what they want instead.`,
+          undefined,
+          { url: page.url(), kept },
+        );
       const at = await middle(page, request.target);
       visit.answer = dialog;
       const result = await unlessStopped(act(page, request, ctx.cwd), signal)
@@ -342,7 +406,52 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       lines.push(...(await visit.files()));
       lines.push(...listed("The page asked:", visit.asked()), ...listed(building ? PROBLEMS : REFUSED, problems));
       const step = await pane.step(told(request, was.outline), problems, at, isStep(request.action));
-      return said(lines.join("\n"), undefined, { url: now.url(), ...pictured(step) });
+      return said(lines.join("\n"), undefined, { url: now.url(), ...pictured(step), ...(sent ? { sent } : {}) });
+    },
+  });
+
+  pi.registerTool({
+    name: "browser_hand_over",
+    label: "Hand the page to the person",
+    description:
+      "Hand the open page to the person for a part only they can do: signing in, a code they were sent, a check that they are not a robot. They do it on the page and say when it is done, and you get the page as it is then. Open the page where it is done first.",
+    promptSnippet: "Hand the open page to the person to sign in, enter a code or pass a robot check.",
+    promptGuidelines: [
+      "When a page asks for a sign-in, a code or a robot check, hand it to the person with browser_hand_over. Never ask for a password or a code in the conversation, and never try to get past a robot check.",
+    ],
+    parameters: Type.Object(
+      {
+        doing: Type.String({
+          minLength: 1,
+          maxLength: 80,
+          description: 'What the person is to do, in a few plain words they see: "Sign in to GitHub".',
+        }),
+      },
+      { additionalProperties: false },
+    ),
+    async execute(_id, { doing }, signal) {
+      const page = await visit.showing();
+      await pane.follow(page);
+      pane.now(doing);
+      pane.hand(true);
+      const answer = await ask(doing, { browser: "hands", site: new URL(page.url()).hostname.replace(/^www\./, "") }, signal).finally(() =>
+        pane.hand(false),
+      );
+      // A password left in a field is not for the agent to read.
+      const left = await visit.blank();
+      const { page: now, text } = await unlessStopped(read({}), signal);
+      const step = await pane.step(answer === "done" ? `You did: ${doing}` : `You skipped: ${doing}`, []);
+      return said(
+        [
+          answer === "done"
+            ? "The person says it is done. The page now:"
+            : "The person skipped this. Carry on without it, or ask them how. The page now:",
+          ...(left ? ["(A password they left in a field was cleared: signing in is theirs to finish.)"] : []),
+          text,
+        ].join("\n"),
+        undefined,
+        { url: now.url(), ...pictured(step) },
+      );
     },
   });
 }

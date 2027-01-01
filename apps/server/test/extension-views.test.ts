@@ -470,6 +470,7 @@ test("session.view takes offers: a key and a title each, six at most, requests t
 
     // The commands extensions registered with Pi, as Pi names them; descriptions on one line.
     assert.deepEqual(runtime.session(session.id).commands, [
+      { name: "own" },
       { name: "page", description: "Offer the fixture page; 'show' asks to show it" },
       { name: "note" },
     ]);

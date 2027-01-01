@@ -56,6 +56,8 @@ export interface Setup {
   extensionPaths: string[];
   /** Pi flag values from the extensions' declared settings; secrets are not among them (see secretSettings). */
   flags?: { name: string; value: string | boolean }[];
+  /** Its extensions' list settings as they are now: not part of the fingerprint, so a line added asks no session to reload. */
+  lists?: { extension: string; name: string; lines: string[] }[];
   /**
    * Its extensions' secret settings: which flag, the secret it points to (if any) and whether the
    * extension needs it. Read when one of the extension's tools runs, so a secret chosen while a
@@ -319,9 +321,14 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
         ...(typeof s.value === "string" ? { secret: s.value } : {}),
       })),
   );
+  const lists = of("extensions").flatMap((e) =>
+    (e.resolved.settings ?? [])
+      .filter((s) => s.type === "list")
+      .map((s) => ({ extension: e.item.name, name: s.name, lines: (s.value as string[] | undefined) ?? [] })),
+  );
   const flags = of("extensions").flatMap((e) =>
     (e.resolved.settings ?? [])
-      .filter((s) => s.value !== undefined && s.type !== "secret")
+      .filter((s) => s.value !== undefined && s.type !== "secret" && s.type !== "list")
       .map((s) => ({ name: s.name, value: flagValue(s.value!) })),
   );
   const mcpServers = Object.fromEntries(of("mcp").map((e) => [e.item.name, e.item.config!]));
@@ -363,6 +370,7 @@ export function resolveSetup(store: AgentStore, target: AgentTarget): Setup {
     extensionPaths,
     flags,
     secretSettings,
+    lists,
     env,
     envSources: [...envSet].map(([name, v]) => ({ name, ...v })),
     mcpServers,

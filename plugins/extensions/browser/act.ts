@@ -24,8 +24,12 @@ const RESULT_BYTES = 4 * 1024;
 /** A reference as the outline writes it: `e12`, or `f1e2` inside a frame. */
 const REF = /^(f\d+)?e\d+$/;
 /** A point of the window, in its own pixels: `120,300`. */
-const POINT = /^(\d+)\s*,\s*(\d+)$/;
+export const POINT = /^(\d+)\s*,\s*(\d+)$/;
 const DRAG_STEPS = 12;
+
+/** A function kept as text (see `LAYOUT` in look.ts), to run in the page on an element. */
+export const inPage = <Result, Argument = void>(text: string) =>
+  new Function("element", "argument", `return (${text})(element, argument)`) as (element: unknown, argument: Argument) => Result;
 
 /** The element a target names. */
 export function locate(page: Page, target: string): Locator {

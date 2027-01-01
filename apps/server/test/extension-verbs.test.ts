@@ -220,3 +220,75 @@ test("an extension starts a conversation of the person's own: listed with their 
     await f.cleanup();
   }
 });
+
+/** Asks with a component of its own, and keeps what it was told in a list setting. */
+const ASKER = `
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import { extension } from "@pispark/extension";
+export default extension((pi, pispark) => {
+  const came = (ctx, what) => appendFileSync(join(ctx.cwd, "came.jsonl"), JSON.stringify(what) + "\\n");
+  pi.registerCommand("ask", { handler: async (_args, ctx) => {
+    const answer = await pispark.ui.ask("Send it?", { data: { to: "example.com" } });
+    const list = pispark.settings.list("allowed");
+    if (answer === "always") list.add("example.com");
+    came(ctx, { answer: answer ?? null, lines: list.lines() });
+  } });
+  pi.registerCommand("other", { handler: async (_args, ctx) => {
+    try { pispark.settings.list("key").add("x"); } catch (error) { came(ctx, { refused: error.message }); }
+  } });
+});
+`;
+
+test("an extension asks through a component of its own, and adds to a list setting the person sees in Settings", async () => {
+  const f = await fixture();
+  try {
+    await f.agent(
+      "asker",
+      { name: "Asker" },
+      {
+        "extensions/asker/index.mjs": ASKER,
+        "extensions/asker/package.json": JSON.stringify({
+          name: "asker",
+          pi: { extensions: ["./index.mjs"] },
+          pispark: { settings: { allowed: { type: "list" }, key: { type: "secret" } } },
+        }),
+      },
+    );
+    const { id } = await f.runtime.create({ folder: f.folder, agent: "asker" });
+    const file = join(f.folder, "came.jsonl");
+    const came = () =>
+      existsSync(file)
+        ? readFileSync(file, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+        : [];
+    const ask = async (answer: string | null) => {
+      const before = came().length;
+      const run = f.runtime.start(id, "/ask").completion;
+      await eventually(() => f.runtime.session(id).extensions.dialogs.length === 1);
+      const [dialog] = f.runtime.session(id).extensions.dialogs;
+      assert.deepEqual({ ...dialog, id: "" }, { id: "", kind: "own", title: "Send it?", data: { to: "example.com" } });
+      assert.equal(f.runtime.list().find((each) => each.id === id)!.question, "Send it?", "the person is told, as with any question");
+      await f.runtime.answer(id, dialog!.id, answer);
+      await run;
+      await eventually(() => came().length > before);
+    };
+    await ask(null);
+    await ask("always");
+    await ask("once");
+    await f.runtime.start(id, "/other").completion;
+    await eventually(() => came().length === 4);
+    assert.deepEqual(came(), [
+      { answer: null, lines: [] },
+      { answer: "always", lines: ["example.com"] },
+      { answer: "once", lines: ["example.com"] },
+      { refused: 'No extension here declares a list setting named "key".' },
+    ]);
+    const saved = JSON.parse(readFileSync(join(f.home, "extension-settings.json"), "utf8"));
+    assert.deepEqual(saved.values, { asker: { allowed: ["example.com"] } });
+  } finally {
+    await f.cleanup();
+  }
+});

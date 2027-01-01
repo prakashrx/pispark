@@ -6,11 +6,17 @@
    */
   import type { Host, Session } from "@pispark/extension";
   import Picture from "./Picture.svelte";
-  import { onScreen, pageOf } from "./shown.svelte";
+  import { blockId, onScreen, pageOf, questionOf } from "./shown.svelte";
 
   let { host, session }: { host: Host; session: Session } = $props();
   const page = $derived(pageOf(session));
   const away = $derived(onScreen.get(session.id) === false && session.shownView !== "browser");
+  /** What it asks is answered in the conversation, so the line goes there. */
+  const question = $derived(questionOf(session));
+  const go = () =>
+    question
+      ? document.getElementById(blockId(session))?.scrollIntoView({ block: "center", behavior: "smooth" })
+      : session.showView("browser");
   const sent = $derived(session.items.findLast((item) => item.role === "user")?.key);
 
   $effect(() => {
@@ -20,11 +26,11 @@
 </script>
 
 {#if away && page}
-  <button type="button" title="Show the page" onclick={() => session.showView("browser")}>
+  <button type="button" title={question ? "Show the question" : "Show the page"} onclick={go}>
     <span class="small" class:upright={page.size.height > page.size.width}>
       <Picture src={page.frame ? host.file(`page-${page.frame}.jpg`) : undefined} size={page.size} />
     </span>
-    <span class="doing">{page.doing}</span>
+    <span class="doing">{question?.title ?? page.doing}</span>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
       <path d="m9 18 6-6-6-6" />
     </svg>

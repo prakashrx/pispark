@@ -34,16 +34,7 @@ live("the history keeps what was done, and a picture that did not change once", 
 live("the person uses the page from the view and points at it, and the agent is told", async ({ tools, origin }) => {
   await tools.run("open", { url: `${origin}/kit` });
   const calls = tools.view()!.calls!;
-  const middle = async (selector: string) =>
-    JSON.parse(
-      (
-        await tools.run("act", {
-          action: "run",
-          value: `JSON.stringify((({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()))`,
-        })
-      ).text.split("\n")[1]!,
-    ) as { x: number; y: number };
-  const [field, button, said] = [await middle("#note"), await middle("button"), await middle("#said")];
+  const [field, button, said] = [await tools.middle("#note"), await tools.middle("button"), await tools.middle("#said")];
   await calls.click!(field);
   await calls.type!("hi");
   await calls.press!("Backspace");

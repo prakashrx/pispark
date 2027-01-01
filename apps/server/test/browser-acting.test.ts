@@ -5,16 +5,18 @@ import { liveTests, ref, session } from "./fixtures/browser.js";
 
 const live = liveTests();
 
-live("three tools, and nothing is open until one is used", async ({ tools }) => {
-  assert.deepEqual(tools.names, ["browser_open", "browser_look", "browser_act"]);
+live("four tools, and nothing is open until one is used", async ({ tools }) => {
+  assert.deepEqual(tools.names, ["browser_open", "browser_look", "browser_act", "browser_hand_over"]);
   assert.equal(tools.view(), undefined, "no view is offered before a page is open");
   assert.deepEqual(
     tools.drawn.map((each) => [each.point, !!each.component && existsSync(each.component)]),
-    ["item.tool:browser_open", "item.tool:browser_look", "item.tool:browser_act", "session.input.above"].map((point) => [point, true]),
+    ["item.tool:browser_open", "item.tool:browser_look", "item.tool:browser_act", "item.tool:browser_hand_over", "session.input.above"].map(
+      (point) => [point, true],
+    ),
   );
   assert.deepEqual(
     tools.drawn.map((each) => each.group),
-    ["browser", "browser", "browser", undefined],
+    ["browser", "browser", "browser", "browser", undefined],
     "a stretch of browser calls is one thing in the conversation",
   );
   await assert.rejects(tools.run("look", {}), /No page is open\. Open one with browser_open\./);

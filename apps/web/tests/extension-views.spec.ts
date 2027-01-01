@@ -130,6 +130,7 @@ test("an extension offers whole views of the session: the person switches, the c
   // (The agent's other fixture extension registers the first one.)
   await expect(picker.getByRole("listitem")).toHaveText([
     "/unsupported-reload",
+    "/own",
     "/page Offer the fixture page; 'show' asks to show it",
     "/note",
   ]);
@@ -298,6 +299,31 @@ test("on a phone a view offered as a sheet rises over the conversation and goes 
   await expect(sheet).toBeVisible();
   await page.goBack();
   await expect(sheet).toHaveCount(0);
+
+  // One for work that needs the room covers the whole screen.
+  const top = () => sheet.locator("header").evaluate((bar) => bar.getBoundingClientRect().top);
+  await viewsButton.click();
+  expect(await top()).toBeGreaterThan(40);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
+  await reply.fill("/page full");
+  await reply.press("Enter");
+  await viewsButton.click();
+  await expect.poll(top).toBeLessThan(10);
+  await sheet.getByRole("button", { name: "Close" }).click();
+
+  // A question the extension draws itself: the session waits for the person, and PiSpark adds no card.
+  await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
+  await reply.fill("/own");
+  await reply.press("Enter");
+  const own = page.getByRole("button", { name: "Count this? By 5" });
+  await expect(own).toBeVisible();
+  await expect(page.locator(".questions")).toHaveCount(0);
+  // The reply box gives back its room first: under a mouse, unlike a finger, the button would move mid-click.
+  await reply.blur();
+  await own.click();
+  await expect(page.getByText("Count 5", { exact: true })).toBeVisible();
+  await expect(own).toHaveCount(0);
 
   // With room for two columns the same view is beside the conversation.
   await page.setViewportSize({ width: 1440, height: 900 });

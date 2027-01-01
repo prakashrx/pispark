@@ -218,7 +218,7 @@
     <Conversation />
   </Screen>
   {#if view && viewSheet}
-    <Sheet label={view.title ?? view.key} onclose={() => session.showView()}>
+    <Sheet label={view.title ?? view.key} full={view.sheet === "full"} onclose={() => session.showView()}>
       <header class="sheet-bar">
         {#if session.views.length > 1}{@render viewTabs()}{/if}
         <div class="view-own" bind:this={viewBar}></div>

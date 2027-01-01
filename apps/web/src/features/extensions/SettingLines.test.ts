@@ -69,3 +69,16 @@ test("text typed while a save is under way is left alone", async () => {
   await new Promise((done) => setTimeout(done));
   expect(box.value).toBe("Oslo");
 });
+
+test("a list shows its lines, each removed on its own, and an agent doesn't remove what Settings set", async () => {
+  const sites: ResolvedSetting = { name: "sites", type: "list", label: "Sites", value: ["a.com", "b.com"], setBy: base };
+  const onset = vi.fn(async () => {});
+  const view = render(SettingLines, { settings: [sites], here: "settings", extension: "browser", onset });
+  await fireEvent.click(screen.getByRole("button", { name: "Remove a.com" }));
+  expect(onset).toHaveBeenCalledWith("sites", ["b.com"]);
+  await view.rerender({ settings: [{ ...sites, value: [] }] });
+  expect(screen.getByText("None yet")).toBeTruthy();
+  await view.rerender({ settings: [sites], here: agent.id });
+  expect(screen.getByText("from Settings")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove a.com" })).toBeNull();
+});

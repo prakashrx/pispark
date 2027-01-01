@@ -26,7 +26,7 @@ import type { Json } from "../../contract/stream-ops.js";
 import type { SafeLogger } from "../logger.js";
 import type { Setup } from "../agents/resolve.js";
 import { extensionName } from "../agents/resources.js";
-import type { SessionAgent, ThinkingLevel } from "../../contract/agent-protocol.js";
+import type { ExtensionSettingValue, SessionAgent, ThinkingLevel } from "../../contract/agent-protocol.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { sessionTitle } from "../../contract/session-title.js";
 import { TITLE_TOOL, toolSessionTitle } from "./session-title.js";
@@ -165,8 +165,8 @@ export interface SessionHost {
   readonly models?: ModelKinds;
   /** What MCP servers share (sign-ins, log, secrets), for a session whose agent has servers. */
   mcp?(): Promise<McpHome>;
-  /** The person chose a secret for an extension's setting in the conversation: keep it for the agent. */
-  keepSecretSetting?(metadata: SessionMetadata, extension: string, flag: string, secret: string): void;
+  /** An extension's setting got a value in the conversation (a secret chosen, a line added to a list): keep it for the agent. */
+  keepSetting?(metadata: SessionMetadata, extension: string, name: string, value: ExtensionSettingValue): void;
   /** Readies the session's model runtime for a switch to a provider: its key from Secrets, a server added since. */
   readyProvider?(runtime: AgentSession["modelRuntime"], provider: string): Promise<void>;
   /** The model the session runs: a provider's (chosen as Ask, agent and defaults say) or the tests' fixed one. */
@@ -759,7 +759,7 @@ export class Session {
               .replace(/^_+|_+$/g, "")
               .replace(/^[^A-Z]+/, "") || "SECRET";
           const chosen = await ui.askSecret({ extension: setting.extension, setting: setting.flag, label: setting.label, suggested });
-          if (chosen) host.keepSecretSetting?.(metadata, setting.extension, setting.flag, chosen);
+          if (chosen) host.keepSetting?.(metadata, setting.extension, setting.flag, chosen);
           return chosen;
         },
         modelSelected: () => {

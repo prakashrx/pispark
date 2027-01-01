@@ -233,6 +233,8 @@ export type ExtensionDialog = {
    * only, so the value never passes through the session.
    */
   | { kind: "secret"; extension: string; setting: string; suggested: string }
+  /** A component of the extension's own draws it and answers it (`pispark.ui.ask`): a client shows no card for it. */
+  | { kind: "own"; data?: Json }
 );
 /** What extensions currently show through Pi's `ctx.ui`. */
 /**
@@ -255,8 +257,8 @@ export interface ExtensionContribution {
   badge?: string;
   /** At `session.view`: the view asks for about half the screen beside the conversation (a page, a preview) instead of a column. */
   wide?: true;
-  /** At `session.view`: on a phone it rises as a sheet over the conversation, instead of taking its place. */
-  sheet?: true;
+  /** At `session.view`: on a phone it rises as a sheet over the conversation, instead of taking its place; `"full"` covers the whole screen. */
+  sheet?: true | "full";
   /** At `item.tool:<name>`: the calls stay in the activity line, in these words, and the component is a call's opened row. */
   activity?: ToolWords;
   /** At `item.tool:<name>`: calls one after another of the tools with this group are one component. */
