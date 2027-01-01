@@ -25,6 +25,8 @@ live("phone and tablet sizes are touch devices, and the page keeps its sign-ins 
   );
   assert.equal(await device(), "true true 2 yes", "touch, a phone's sharpness, and what the page had stored");
   assert.doesNotMatch(phone.text, /laid out/);
+  const agent = async () => (await tools.run("act", { action: "run", value: "navigator.userAgent" })).text.split("\n")[1]!;
+  assert.match(await agent(), /\(Linux; Android 10; K\).*Chrome\/.* Mobile Safari\//, "sites are told it is a phone");
   assert.match(
     (await tools.run("open", { url: `${origin}/next`, size: "phone" })).text,
     /Layout checks: the page is laid out 980 px wide, wider than the screen, so it is shown small: something is too wide, or it has no viewport meta tag/,
@@ -35,6 +37,7 @@ live("phone and tablet sizes are touch devices, and the page keeps its sign-ins 
   assert.equal(tools.view()!.props!.asleep, false, "the view never saw the page go");
   await tools.run("open", { url: `${origin}/next`, size: "desktop" });
   assert.equal(await device(), "false false 1 yes");
+  assert.doesNotMatch(await agent(), /Mobile/);
   assert.doesNotMatch(
     (await tools.run("look", { depth: 1 })).text,
     /loaded again/,

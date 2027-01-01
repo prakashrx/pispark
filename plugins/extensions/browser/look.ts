@@ -22,8 +22,34 @@ export interface Asked {
   in?: string;
 }
 
+/**
+ * The dialog, list or menu open over the page, when most of what could be used behind it cannot be: it is then
+ * all a person could act on. What is behind is tried, not taken from what the page says of itself,
+ * since pages also call a small panel beside everything else a dialog. A list inside a dialog is part of it.
+ */
+export async function overlay(page: Page): Promise<Locator | undefined> {
+  const open = page.locator("dialog:modal, [role=dialog], [role=alertdialog], [role=listbox], [role=menu]").filter({ visible: true });
+  const at = await open.evaluateAll((all) => {
+    const inTheWay = all.filter((each) => {
+      const behind = [...document.querySelectorAll("a[href], button, input")].flatMap((other) => {
+        const { x, y, width, height } = other.getBoundingClientRect();
+        const at = { x: x + width / 2, y: y + height / 2 };
+        const shown = width > 1 && height > 1 && at.x > 0 && at.y > 0 && at.x < innerWidth && at.y < innerHeight;
+        return shown && !each.contains(other) ? [{ other, hit: document.elementFromPoint(at.x, at.y) }] : [];
+      });
+      const blocked = behind.filter(({ other, hit }) => !other.contains(hit) || other.closest("[aria-hidden=true], [inert]"));
+      return behind.length ? blocked.length > behind.length / 2 : each.matches("dialog:modal, [aria-modal=true]");
+    });
+    const top = inTheWay.at(-1);
+    return top ? all.indexOf(inTheWay.find((each) => each.contains(top))!) : -1;
+  });
+  return at < 0 ? undefined : open.nth(at);
+}
+
 /** What is known about the page besides what it shows. */
 export interface Known {
+  /** Someone is building the page: its layout is checked, and its problems are all told. */
+  checks: boolean;
   /** What the page complained of since it was last read. */
   problems: string[];
   /** The page was still loading or changing when it was read. */
@@ -81,6 +107,9 @@ const LAYOUT = `(small) => {
   };
 }`;
 
+/** What heads the problems of a page someone is building, and, on any other, the answers its site turned away. */
+export const PROBLEMS = "Problems the page reported:";
+export const REFUSED = "The site refused, so what shows may be wrong or missing:";
 const NOTHING = "nothing found";
 const SAME = "same as before";
 const quoted = (names: string[]) => names.map((name) => `"${name}"`).join(", ");
@@ -139,9 +168,10 @@ export async function look(page: Page, part: Locator | undefined, asked: Asked, 
   const of = part ? ` of ${asked.in}` : "";
   const holding = (matches: number, what: string) => `the ${matches} ${what}${matches === 1 ? "" : "s"} holding "${asked.find}"`;
 
+  const problems = known.problems.length ? [known.checks ? PROBLEMS : REFUSED, ...known.problems.map((problem) => `- ${problem}`)] : [];
   if (asked.read === "text") {
     const text = tidy(await (part ?? (await written(page))).innerText());
-    lines.push(...busy);
+    lines.push(...busy, ...problems);
     if (asked.find) {
       const found = near(text, asked.find);
       lines.push(found.matches ? `Text${of}, ${holding(found.matches, "line")}:` : `No text${of} holds "${asked.find}".`);
@@ -151,14 +181,16 @@ export async function look(page: Page, part: Locator | undefined, asked: Asked, 
   }
 
   const size = page.viewportSize();
-  const checked = checks(await page.evaluate<Layout>(`(${LAYOUT})(${SMALL_TARGET})`));
+  const checked = known.checks ? checks(await page.evaluate<Layout>(`(${LAYOUT})(${SMALL_TARGET})`)) : undefined;
   lines.push(
     ...(size ? [`Size: ${sizeName(size)}`] : []),
-    `Layout checks: ${checked === known.told && checked !== NOTHING ? SAME : checked}`,
+    ...(checked ? [`Layout checks: ${checked === known.told && checked !== NOTHING ? SAME : checked}`] : []),
     ...busy,
-    ...(known.problems.length ? ["Problems the page reported:", ...known.problems.map((problem) => `- ${problem}`)] : []),
+    ...problems,
   );
-  const whole = await (part ?? page).ariaSnapshot({ mode: "ai", ...(asked.depth ? { depth: asked.depth } : {}) });
+  const over = part ? undefined : await overlay(page);
+  if (over) lines.push('This is open over the page. Read what is behind it with in: "body".');
+  const whole = await (part ?? over ?? page).ariaSnapshot({ mode: "ai", ...(asked.depth ? { depth: asked.depth } : {}) });
   const [outline, name] = asked.read === "controls" ? [controls(whole), "Controls"] : [whole, "Outline"];
   if (asked.find) {
     const found = find(outline, asked.find);

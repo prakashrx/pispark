@@ -1,14 +1,17 @@
 import { existsSync, readdirSync } from "node:fs";
+import { isIPv4 } from "node:net";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join, parse } from "node:path";
 import {
   chromium,
   type Browser,
   type BrowserContext,
   type BrowserContextOptions,
   type Dialog,
+  type Download,
   type Page,
   type Request,
+  type Response,
 } from "playwright-core";
 
 export interface Size {
@@ -36,12 +39,15 @@ const LOADED_QUIET_MS = 400;
 const SETTLE_MS = 3_000;
 /** A request still open after this long is a stream, not something loading. */
 const STREAM_MS = 2_000;
+/** A file still coming after this long is given up. */
+const DOWNLOAD_MS = 60_000;
 
-/** Resolves once the document has not changed for `quiet` ms, or after `limit` ms. Runs in the page, so it is text (see `LAYOUT` in look.ts). */
+/** Resolves once the document has not changed for `quiet` ms and nothing is moving to its place (an endless animation is not waited for), or after `limit` ms. Runs in the page, so it is text (see `LAYOUT` in look.ts). */
 const UNCHANGED = `([quiet, limit]) => new Promise((done) => {
   let timer;
-  const end = () => { watching.disconnect(); done(); };
-  const again = () => { clearTimeout(timer); timer = setTimeout(end, quiet); };
+  const end = () => { clearTimeout(timer); watching.disconnect(); done(); };
+  const moving = () => document.getAnimations().some((each) => each.playState === "running" && each.effect?.getComputedTiming().endTime < Infinity);
+  const again = () => { clearTimeout(timer); timer = setTimeout(() => (moving() ? again() : end()), quiet); };
   const watching = new MutationObserver(again);
   watching.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   again();
@@ -83,6 +89,25 @@ export function address(text: string): string {
   if (url.protocol !== "http:" && url.protocol !== "https:")
     throw new Error("Only web addresses (http and https) can be opened. Read a file with the file tools.");
   return url.href;
+}
+
+/** Whether an address is on this machine or its own network: a page someone here is building, not a site on the web. */
+export function own(url: string): boolean {
+  const host = new URL(url).hostname;
+  return (
+    !/[.:]/.test(host) ||
+    /\.(localhost|local|internal|ts\.net)$/.test(host) ||
+    (isIPv4(host) && /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(host)) ||
+    host === "[::1]"
+  );
+}
+
+/** The browser's own name for itself, as it is on a phone: sites send a phone's page to a browser that says it is on one. */
+async function phoneAgent(browser: Browser): Promise<string> {
+  const asking = await browser.newBrowserCDPSession();
+  const { userAgent } = await asking.send("Browser.getVersion");
+  await asking.detach();
+  return userAgent.replace(/\([^)]*\)/, "(Linux; Android 10; K)").replace(" Safari/", " Mobile Safari/");
 }
 
 /** Browsers on the path, for machines without Edge or Chrome where Playwright looks for them. */
@@ -189,7 +214,8 @@ async function enter(start: () => Promise<Browser>, options: BrowserContextOptio
       const gone = () => void (held.browser === starting && (held.browser = undefined));
       starting.then((browser) => browser.on("disconnected", gone), gone);
     }
-    const context = await (await held.browser).newContext(options);
+    const browser = await held.browser;
+    const context = await browser.newContext(options.isMobile ? { ...options, userAgent: await phoneAgent(browser) } : options);
     context.on("close", leave);
     return context;
   } catch (error) {
@@ -222,7 +248,8 @@ export class Visit {
   /** The page and the tabs it opened, the one in use last. */
   private pages: Page[] = [];
   private idle?: NodeJS.Timeout;
-  private noticed: string[] = [];
+  private noticed: { line: string; refused: boolean }[] = [];
+  private downloads: Promise<string>[] = [];
   private dialogs: string[] = [];
   /** What is still loading, and since when. */
   private loading = new Map<Request, number>();
@@ -239,6 +266,8 @@ export class Visit {
   constructor(
     private readonly start: () => Promise<Browser> = launch,
     private readonly idleMs = IDLE_MS,
+    /** Where the files a page sends are saved. Without one they are refused. */
+    private readonly folder?: () => string,
   ) {}
 
   /** The page, taken to an address. */
@@ -250,6 +279,8 @@ export class Visit {
       await page.goto(url, { waitUntil: "load", timeout: NAVIGATION_MS });
     } catch (error) {
       const why = error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error);
+      // The address is a file, not a page: it is on its way, and the page stays where it was.
+      if (why.includes("Download is starting")) return page;
       throw new Error(`Could not open ${url}: ${why.replace(/^page\.goto: /, "").replace(/ at http.*$/, "")}`);
     } finally {
       this.rest();
@@ -292,11 +323,19 @@ export class Visit {
     return this.pages.at(-1);
   }
 
-  /** What the page has complained of since this was last asked: console errors, failed requests and error answers. */
-  problems(): string[] {
-    const noticed = this.noticed;
-    this.noticed = [];
-    return noticed;
+  /**
+   * What the page has complained of since this was last asked: console errors, failed requests and
+   * error answers. With `all` off, only what the site refused, which changes what the page shows.
+   */
+  problems(all: boolean): string[] {
+    const told = this.noticed.filter((each) => all || each.refused);
+    this.noticed = this.noticed.filter((each) => !told.includes(each));
+    return told.map((each) => each.line);
+  }
+
+  /** The files the page has sent since this was last asked, once they are here: where each was saved, or why it was not. */
+  async files(): Promise<string[]> {
+    return Promise.all(this.downloads.splice(0));
   }
 
   /** The dialogs the page has shown since this was last asked, each with how it was answered. */
@@ -346,6 +385,7 @@ export class Visit {
     this.pages = [];
     this.noticed = [];
     this.dialogs = [];
+    this.downloads = [];
     this.loading.clear();
     // A page on its way to another window has not closed.
     if (open && !this.carried) this.onClose?.(!!this.where);
@@ -395,7 +435,7 @@ export class Visit {
       this.carried = undefined;
       const context = (this.context = await enter(this.start, {
         viewport,
-        acceptDownloads: false,
+        acceptDownloads: !!this.folder,
         serviceWorkers: "block",
         ...(touch(viewport) ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}),
         ...(carried ? { storageState: carried } : {}),
@@ -421,7 +461,10 @@ export class Visit {
       if (!this.pages.length && this.context) void this.sleep();
     });
     page.on("dialog", (dialog) => void this.answered(dialog));
-    const note = (line: string) => this.noticed.length < MAX_PROBLEMS_NOTICED && this.noticed.push(short(line));
+    page.on("download", (download) => this.folder && this.downloads.push(saved(download, this.folder())));
+    const note = (line: string, refused = false) =>
+      this.noticed.filter((each) => each.refused === refused).length < MAX_PROBLEMS_NOTICED &&
+      this.noticed.push({ line: short(line), refused });
     page.on("request", (request) => {
       // A new page starts here: what the one before complained of is not this one's.
       if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
@@ -455,7 +498,7 @@ export class Visit {
       (response) =>
         response.status() >= 400 &&
         !response.url().endsWith("/favicon.ico") &&
-        note(`${response.status()}: ${response.request().method()} ${response.url()}`),
+        note(`${response.status()}: ${response.request().method()} ${response.url()}`, refused(page, response)),
     );
   }
 
@@ -465,4 +508,28 @@ export class Visit {
     this.dialogs.push(`${dialog.type()} "${short(dialog.message())}": ${accept ? "accepted" : "declined"}`);
     await (accept ? dialog.accept() : dialog.dismiss()).catch(() => {});
   }
+}
+
+/** Whether an error answer is the site turning the page away: the page itself, or something the page asked its own site for. */
+function refused(page: Page, response: Response): boolean {
+  const request = response.request();
+  if (request.isNavigationRequest()) return request.frame() === page.mainFrame();
+  const site = (url: string) => new URL(url).hostname.replace(/^www\./, "");
+  return [401, 403, 429].includes(response.status()) && site(response.url()) === site(page.url());
+}
+
+/** Keeps a file the page sent, under its own name or the next one free, and says where. */
+async function saved(download: Download, folder: string): Promise<string> {
+  const name = basename(download.suggestedFilename());
+  const { name: stem, ext } = parse(name);
+  let file = join(folder, name);
+  for (let n = 2; existsSync(file); n++) file = join(folder, `${stem}-${n}${ext}`);
+  const late = setTimeout(() => void download.cancel().catch(() => {}), DOWNLOAD_MS);
+  return download
+    .saveAs(file)
+    .then(
+      () => `The page sent a file, saved to ${file}`,
+      () => `The page sent a file, ${name}, that did not arrive.`,
+    )
+    .finally(() => clearTimeout(late));
 }
