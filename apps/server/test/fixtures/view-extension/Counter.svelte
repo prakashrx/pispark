@@ -17,9 +17,17 @@
       message = (error as Error).message;
     }
   }
+
+  // An effect that uses `host` runs once, however often the placement is updated.
+  let starts = 0;
+  let root = $state<HTMLElement>();
+  $effect(() => {
+    void host.call;
+    if (root) root.dataset.starts = String(++starts);
+  });
 </script>
 
-<div class="counter">
+<div bind:this={root} class="counter">
   <Label text={`Count ${count}`} />
   <button type="button" onclick={add}>Add one</button>
   <button type="button" onclick={jam}>Jam it</button>

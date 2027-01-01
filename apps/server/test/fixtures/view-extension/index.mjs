@@ -102,7 +102,7 @@ export default extension((pi, pispark) => {
   });
   // A whole view of the session, offered beside the conversation. It imports a static file and
   // reads a data file from `files`. "/page" offers it, "/page show" also asks to be shown,
-  // "/page off" removes it (as its own button does) and "/page second" offers another, with a badge,
+  // "/page sheet" has it rise as a sheet on a phone, "/page off" removes it (as its own button does) and "/page second" offers another, with a badge,
   // which asks for half the screen and puts a control of its own in the panel's bar.
   const page = (how, ctx) => {
     if (how === "off") return show(pi, { point: "session.view", key: "page" });
@@ -119,6 +119,7 @@ export default extension((pi, pispark) => {
       ...(how === "show" ? { attention: true } : {}),
       // The second page says two things wait in it.
       ...(second ? { badge: 2, wide: true } : {}),
+      ...(how === "sheet" ? { sheet: true } : {}),
     });
   };
   pi.registerCommand("page", {
@@ -142,6 +143,8 @@ export default extension((pi, pispark) => {
     });
   };
   show(pi, { point: "item.tool:shout", component: file("./Shout.svelte") });
+  // Calls one after another of this tool are one component.
+  show(pi, { point: "item.tool:chant", component: file("./Chant.svelte"), group: "chant" });
   show(pi, { point: "item.custom:note", component: file("./Note.svelte") });
 
   pi.registerTool({
@@ -152,6 +155,13 @@ export default extension((pi, pispark) => {
     async execute(_id, params) {
       return { content: [{ type: "text", text: params.word.toUpperCase() }], details: { loud: params.word.toUpperCase() } };
     },
+  });
+  pi.registerTool({
+    name: "chant",
+    label: "Chant",
+    description: "Chant a word",
+    parameters: { type: "object", properties: { word: { type: "string" } }, required: ["word"] },
+    execute: async (_id, params) => ({ content: [{ type: "text", text: params.word }], details: {} }),
   });
   pi.registerCommand("note", { handler: async (args) => pi.appendEntry("note", { text: args.trim() }) });
 });

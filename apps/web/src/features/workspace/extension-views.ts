@@ -44,16 +44,25 @@ export const activityWords = (view: ExtensionView | undefined): Map<string, Tool
     ) ?? [],
   );
 
+/** The group of each tool whose calls are drawn together (`group` at `item.tool:<name>`). */
+export const callGroups = (view: ExtensionView | undefined): Map<string, string> =>
+  new Map(
+    view?.views.flatMap((c) =>
+      c.group && c.point.startsWith("item.tool:") ? [[c.point.slice("item.tool:".length), c.group] as const] : [],
+    ) ?? [],
+  );
+
 /** The points that have at least one contribution. */
 export const placedPoints = (view: ExtensionView | undefined): Set<string> =>
   new Set(view?.views.map((contribution) => contribution.point) ?? []);
 
 /**
  * Where a part of a turn can be drawn by an extension, and what its component gets as `data`:
- * a tool's output gets the call, a custom message or entry gets the item.
+ * a tool's output gets the call, a group of them gets the calls, a custom message or entry gets the item.
  */
 export function pointOf(segment: Segment): { point: string; data: unknown } | undefined {
   if (segment.kind === "view") return { point: segment.point, data: segment.call };
+  if (segment.kind === "calls") return { point: segment.point, data: { calls: segment.calls, live: segment.live } };
   if (segment.kind === "custom" && segment.item.customType) return { point: `item.custom:${segment.item.customType}`, data: segment.item };
   return undefined;
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Markdown } from "../../lib/markdown";
   import { go } from "../../routes";
   import AppPart from "../apps/AppPart.svelte";
@@ -28,9 +29,11 @@
   const contributions = $derived(
     contributionsFor(session.doc?.extensions, point).filter((contribution) => only === undefined || contribution.key === only),
   );
-  // One host per placement: it can reach only that placement's functions.
+  // One host per placement: it can reach only that placement's functions. It stays the same while its
+  // placement and data are updated, and a call is not something an effect depends on, so a component's
+  // effect that calls its extension does not start again with each update.
   const hostFor = (key: string): Host => ({
-    call: (name: string, payload?: unknown) => session.call(point, key, name, payload),
+    call: (name: string, payload?: unknown) => untrack(() => session.call(point, key, name, payload)),
     file: (path: string) => session.fileUrl(point, key, path),
     put: (path: string, data: Blob | BufferSource | string) => session.putFile(point, key, path, data),
     Markdown,
@@ -73,11 +76,13 @@
 </script>
 
 {#each contributions as contribution (contribution.key)}
+  {@const key = contribution.key}
+  {@const host = hostFor(key)}
   <div class="extension-view" data-point={point}>
     {#await loadView(contribution.url) then View}
       <!-- Its error goes to the console, where whoever builds the view (a person, an agent's browser) looks. -->
       <svelte:boundary onerror={(error) => console.error(`${contribution.key || point} stopped working:`, error)}>
-        <View {...propsOf(contribution.props)} {data} {session} host={hostFor(contribution.key)} />
+        <View {...propsOf(contribution.props)} {data} {session} {host} />
         {#snippet failed()}<span class="extension-view-failed" role="status">This extension view stopped working.</span>{/snippet}
       </svelte:boundary>
     {:catch}
@@ -89,6 +94,10 @@
 <style>
   .extension-view {
     min-width: 0;
+  }
+  /* A component that draws nothing for now takes no room either. */
+  .extension-view:empty {
+    display: none;
   }
   /* A whole view fills the session's area and grows past it; what is inside is the extension's. */
   .extension-view[data-point="session.view"] {

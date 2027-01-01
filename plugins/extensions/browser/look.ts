@@ -126,12 +126,6 @@ function checks(found: Layout): string {
   return lines.length ? lines.join("; ") : NOTHING;
 }
 
-/** How many layout faults a reading of the page names. */
-export function faults(reading: string): number {
-  const found = /^Layout checks: (.*)$/m.exec(reading)?.[1];
-  return !found || found === NOTHING || found === SAME ? 0 : found.split("; ").length;
-}
-
 /** Text as a person reads it: no trailing spaces, no more than one empty line in a row. */
 const tidy = (text: string) =>
   text

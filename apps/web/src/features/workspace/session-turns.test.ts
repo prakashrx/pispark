@@ -664,3 +664,24 @@ test("an answered question is its own item where it was asked, saved or live; a 
   expect(turn!.segments[1]).toMatchObject({ answered: { question: "Schedule this?", said: "yes" } });
   expect(turn!.segments[4]).toMatchObject({ answered: { question: "Pick one", said: "chose", choice: "two" } });
 });
+
+test("calls of tools in one group are one component; words or other work between them start another", () => {
+  n = 0;
+  const thought = { type: "thinking" as const, text: "hm" };
+  const items = [
+    item("user", [text("go")]),
+    item("assistant", [call("c1", "open"), thought, call("c2", "click")]),
+    item("assistant", [text("found it"), call("c3", "click"), call("c4", "bash"), call("c5", "open")]),
+  ];
+  const options = { placed: (point: string) => /:(open|click)$/.test(point), group: () => "browser" };
+  const shown = (running: boolean) =>
+    buildTurns(items, { running, ...options })[0]!.segments.flatMap((s) =>
+      s.kind === "calls" ? [[s.point, s.calls.map((c) => c.id).join(), s.live]] : [],
+    );
+  expect(shown(true)).toEqual([
+    ["item.tool:open", "c1,c2", false],
+    ["item.tool:click", "c3", false],
+    ["item.tool:open", "c5", true],
+  ]);
+  expect(shown(false).map((each) => each[2])).toEqual([false, false, false]);
+});

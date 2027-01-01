@@ -59,15 +59,19 @@
   const asked = $derived(!!parent && ["working", "waiting", "asked"].includes(session.info!.ask!.state));
   const view = $derived(session.views.find((offer) => offer.key === session.shownView));
   const compact = $derived(layout.size === "compact");
+  /** The view rises over the conversation as a sheet, as Details do. */
+  const viewSheet = $derived(!!view?.sheet && compact);
   /** The views have the whole width where they and the conversation don't fit side by side (a phone, an upright tablet). */
-  const viewFull = $derived(!!view && (compact || !(view.wide ? layout.wideFits : layout.panelFits)));
+  const viewFull = $derived(!!view && !viewSheet && (compact || !(view.wide ? layout.wideFits : layout.panelFits)));
   /** The view has the whole width, not a column beside the conversation. */
   let wide = $state(false);
   /** The bar of the panel or screen a view shows in, for the view's own controls. */
   let viewBar = $state<HTMLElement>();
-  // A question is asked in the conversation, so the conversation comes back beside the view.
+  // A question is asked in the conversation, so the conversation comes back.
   $effect(() => {
-    if (session.info?.waiting) wide = false;
+    if (!session.info?.waiting) return;
+    wide = false;
+    if (untrack(() => viewSheet)) session.showView();
   });
   // A view the person opened takes focus, as Details do; one that was there when the screen opened does not.
   let focusView = $state(false);
@@ -213,7 +217,18 @@
     {#snippet notices()}<SessionNotices />{/snippet}
     <Conversation />
   </Screen>
-  {#if view}
+  {#if view && viewSheet}
+    <Sheet label={view.title ?? view.key} onclose={() => session.showView()}>
+      <header class="sheet-bar">
+        {#if session.views.length > 1}{@render viewTabs()}{/if}
+        <div class="view-own" bind:this={viewBar}></div>
+        <button type="button" class="tap" aria-label="Close" title="Close" onclick={() => session.showView()}>
+          <Icon name="close" class="h-4 w-4" />
+        </button>
+      </header>
+      <div class="sheet-view"><SessionView {view} bar={viewBar} /></div>
+    </Sheet>
+  {:else if view}
     <SidePanel
       title={view.title ?? view.key}
       flush
@@ -375,6 +390,12 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* A view fills the sheet, which is then as tall as a sheet gets. */
+  .sheet-view {
+    flex: 0 1 100dvh;
+    min-height: 0;
+    display: flex;
   }
   .sheet-body {
     flex: 1;

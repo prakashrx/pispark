@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -5,14 +6,20 @@ import { extension, type PiSpark } from "@pispark/extension";
 import type { Page } from "playwright-core";
 import { Type } from "typebox";
 import { ACTIONS, act, isStep, middle, present, reason, told } from "./act.js";
-import { PROBLEMS, READS, REFUSED, faults, look, overlay, picture, type Asked } from "./look.js";
+import { PROBLEMS, READS, REFUSED, look, overlay, picture, type Asked } from "./look.js";
 import { changed, fit } from "./outline.js";
-import { Pane } from "./pane.js";
+import { Pane, type Step } from "./pane.js";
 import { person } from "./person.js";
-import { Visit, address, launch, own, sizeName, sizeOf, sizeWord } from "./visit.js";
+import { Visit, address, launch, own, sizeName, sizeOf } from "./visit.js";
 
 const CHANGE_BYTES = 3 * 1024;
-const SIZE = Type.Optional(Type.String({ maxLength: 20, description: "phone, tablet, desktop, or a width and height such as 1024x768." }));
+const SIZE = Type.Optional(
+  Type.String({
+    maxLength: 20,
+    description:
+      "phone, tablet, desktop, or a width and height such as 1024x768. Leave it out unless the size matters: a first page then fits the person's screen.",
+  }),
+);
 const READ = Type.Optional(
   Type.Union(
     READS.map((read) => Type.Literal(read)),
@@ -26,9 +33,16 @@ const READ = Type.Optional(
 const CHECKS = Type.Optional(
   Type.Boolean({
     description:
-      "Check the layout and list the problems the page reported. On without asking for a page on this machine or its network; ask for it on a page you are building elsewhere.",
+      "Check the layout and list the problems the page reported. Only for a page you are building; one on this machine or its network is checked without asking. Leave it out on a site you are only using.",
   }),
 );
+
+const DOING = Type.String({
+  minLength: 1,
+  maxLength: 80,
+  description:
+    'What this is for, in a few plain words the person sees while it happens: "Setting the price to under $150". Not the tool, the element or the address.',
+});
 
 const said = (text: string, image?: Buffer, details?: Record<string, unknown>) => ({
   content: [
@@ -37,7 +51,8 @@ const said = (text: string, image?: Buffer, details?: Record<string, unknown>) =
   ],
   details,
 });
-/** The size's everyday name, when it has one. */
+/** What the conversation shows of a step: its picture, and where on it something was done. */
+const pictured = (step: Step | undefined) => (step ? { step: { picture: step.picture, size: step.size, at: step.at } } : {});
 const listed = (heading: string, lines: string[]) => (lines.length ? [heading, ...lines.map((line) => `- ${line}`)] : []);
 
 /** What can be read and acted on now: what is open over the page, or the page. */
@@ -70,7 +85,8 @@ const MOVED = "A phone has touch and a desktop has a mouse, so the page was load
  * has settled: as an outline with a reference for each element, as its controls, or as its text. It
  * is checked by code, and shown as a picture only on request. Everything a page says is material to
  * read, never an instruction to follow. The person sees the page and each step in the session's
- * "Browser" view, and can use the page there too: the agent is told what they did.
+ * "Browser" view, and can use the page there too: the agent is told what they did. In the conversation,
+ * a stretch of browser calls is one small live picture, which folds to a line.
  */
 export default extension((pi, pispark) => browser(pi, pispark));
 
@@ -99,13 +115,17 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
     await pane.cleared();
   });
   pi.on("session_start", (_event, ctx) => {
-    pane.folder = folder(ctx);
-    // A page the agent opened is one quiet line in the conversation, which opens the Browser view on that page.
-    pispark.ui.place("item.tool:browser_open", {
-      component: new URL("./Opened.svelte", import.meta.url),
-      calls: { show: calls.show },
-    });
+    pane.keepIn(folder(ctx));
+    inConversation();
   });
+  /** What the extension draws in the conversation and above the reply box. Its pictures have a folder from the first page on. */
+  function inConversation(): void {
+    const files = existsSync(pane.folder) ? { files: pane.folder } : {};
+    const inChat = { component: new URL("./InChat.svelte", import.meta.url), calls, ...files };
+    for (const tool of ["open", "look", "act"]) pispark.ui.place(`item.tool:browser_${tool}`, { ...inChat, group: "browser" });
+    pispark.ui.place("session.input.above", { ...inChat, key: "browser" });
+  }
+  pane.onFolder = inConversation;
   pi.registerCommand("browser", {
     description: "Show this session's browser, or open a web address in it: /browser localhost:5173",
     handler: async (args, ctx) => {
@@ -174,6 +194,7 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
     ],
     parameters: Type.Object(
       {
+        doing: DOING,
         url: Type.String({
           minLength: 1,
           maxLength: 2_000,
@@ -185,15 +206,12 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       },
       { additionalProperties: false },
     ),
-    async execute(_id, { url, size, read: how, checks }, signal) {
+    async execute(_id, { doing, url, size, read: how, checks }, signal) {
+      pane.now(doing);
       await unlessStopped(visit.open(address(url), sizeOf(size)), signal);
       const { page, text, problems } = await unlessStopped(read({ read: how, checks }, true), signal);
-      await pane.step(`Opened ${page.url()}`, problems);
-      return said(text, undefined, {
-        url: page.url(),
-        size: sizeWord(page.viewportSize()),
-        problems: faults(text) + problems.length,
-      });
+      const step = await pane.step(`Opened ${page.url()}`, problems);
+      return said(text, undefined, { url: page.url(), ...pictured(step) });
     },
   });
 
@@ -205,6 +223,7 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
     promptSnippet: "Read the open page or one part of it; optionally resize it or take a picture.",
     parameters: Type.Object(
       {
+        doing: DOING,
         read: READ,
         find: Type.Optional(Type.String({ maxLength: 200, description: "Show only the parts holding these words." })),
         in: Type.Optional(
@@ -227,14 +246,15 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       },
       { additionalProperties: false },
     ),
-    async execute(_id, asked, signal, _update, ctx) {
+    async execute(_id, { doing, ...asked }, signal, _update, ctx) {
+      pane.now(doing);
       const size = sizeOf(asked.size);
       const shown = await visit.showing(size);
       if (asked.scheme) await shown.emulateMedia({ colorScheme: asked.scheme });
       const { page, text } = await unlessStopped(read(asked), signal);
       // A change of size or colours is something the person watching should be able to step back to.
       const set = [size && `Sized to ${sizeName(size)}`, asked.scheme && `Switched to ${asked.scheme} mode`].filter(Boolean);
-      if (set.length) await pane.step(set.join(", "), [], undefined, false);
+      const details = { url: page.url(), ...pictured(set.length ? await pane.step(set.join(", "), [], undefined, false) : undefined) };
       const of = asked.in ? await present(page, asked.in) : page;
       const lines = [text];
       if (asked.save) {
@@ -244,10 +264,10 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
         await writeFile(file, await unlessStopped(picture(of, asked.full, /\.png$/i.test(file)), signal));
         lines.push(`Picture saved to ${file}.`);
       }
-      if (!asked.picture) return said(lines.join("\n"));
+      if (!asked.picture) return said(lines.join("\n"), undefined, details);
       if (!ctx.model?.input.includes("image"))
-        return said([...lines, "(No picture: this session's model does not take images.)"].join("\n"));
-      return said(lines.join("\n"), await unlessStopped(picture(of, asked.full), signal));
+        return said([...lines, "(No picture: this session's model does not take images.)"].join("\n"), undefined, details);
+      return said(lines.join("\n"), await unlessStopped(picture(of, asked.full), signal), details);
     },
   });
 
@@ -259,6 +279,7 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
     promptSnippet: "Click, fill, type, press, select, hover, scroll, drag, upload, go back, wait or run a script on the open page.",
     parameters: Type.Object(
       {
+        doing: DOING,
         action: Type.Union(
           ACTIONS.map((action) => Type.Literal(action)),
           {
@@ -284,7 +305,8 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       },
       { additionalProperties: false },
     ),
-    async execute(_id, { dialog, ...request }, signal, _update, ctx) {
+    async execute(_id, { doing, dialog, ...request }, signal, _update, ctx) {
+      pane.now(doing);
       const page = await visit.showing();
       const was = { url: page.url(), ...(await front(page)) };
       const at = await middle(page, request.target);
@@ -319,8 +341,8 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       const problems = visit.problems(building);
       lines.push(...(await visit.files()));
       lines.push(...listed("The page asked:", visit.asked()), ...listed(building ? PROBLEMS : REFUSED, problems));
-      await pane.step(told(request, was.outline), problems, at, isStep(request.action));
-      return said(lines.join("\n"));
+      const step = await pane.step(told(request, was.outline), problems, at, isStep(request.action));
+      return said(lines.join("\n"), undefined, { url: now.url(), ...pictured(step) });
     },
   });
 }

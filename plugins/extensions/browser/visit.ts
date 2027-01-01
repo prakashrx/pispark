@@ -64,14 +64,9 @@ export function sizeOf(text: string | undefined): Size | undefined {
   return { width: Number(given[1]), height: Number(given[2]) };
 }
 
-/** The word for a size (phone, tablet, desktop), when it is one of them. */
-export function sizeWord(size: Size | null | undefined): string | undefined {
-  return Object.entries(SIZES).find(([, each]) => each.width === size?.width && each.height === size?.height)?.[0];
-}
-
 /** What a size is called, for the model and the person. */
 export function sizeName(size: Size): string {
-  const name = sizeWord(size);
+  const name = Object.entries(SIZES).find(([, each]) => each.width === size.width && each.height === size.height)?.[0];
   return `${size.width}×${size.height}${name ? ` (${name})` : ""}`;
 }
 
@@ -262,6 +257,8 @@ export class Visit {
   private loaded?: "sleep" | "device";
   /** Told when the browser has closed, however that came about: asleep when a next use will wake it. */
   onClose?: (asleep: boolean) => void;
+  /** The size a first page opens at when none is asked for: the person's screen, once it is known. */
+  usual: Size = SIZES.desktop;
 
   constructor(
     private readonly start: () => Promise<Browser> = launch,
@@ -430,7 +427,7 @@ export class Visit {
 
   private async started(size?: Size): Promise<Page> {
     if (!this.page) {
-      const viewport = size ?? SIZES.desktop;
+      const viewport = size ?? this.usual;
       const carried = this.carried;
       this.carried = undefined;
       const context = (this.context = await enter(this.start, {

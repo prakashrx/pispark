@@ -56,8 +56,12 @@ interface Placed {
   badge?: string;
   /** A whole view that asks for half the screen, not a column. */
   wide?: true;
+  /** A whole view that rises as a sheet on a phone. */
+  sheet?: true;
   /** A tool's calls kept in the activity line, in these words. */
   activity?: ToolWords;
+  /** A tool's calls drawn as one component with those around them of the same group. */
+  group?: string;
 }
 
 const PHRASE = /^\P{Cc}{1,60}$/u;
@@ -251,7 +255,7 @@ export class ExtensionViews {
     if (this.closed) return;
     if (!data || typeof data !== "object" || Array.isArray(data))
       throw new Error(
-        "expected { point, component, props?, calls?, files?, writable?, key?, title?, attention?, badge?, wide?, activity? }",
+        "expected { point, component, props?, calls?, files?, writable?, key?, title?, attention?, badge?, wide?, sheet?, activity?, group? }",
       );
     const {
       point,
@@ -260,12 +264,14 @@ export class ExtensionViews {
       attention,
       badge,
       wide,
+      sheet,
       component,
       props,
       calls: given,
       files,
       writable,
       activity,
+      group,
       ...rest
     } = data as Record<string, unknown>;
     if (Object.keys(rest).length) throw new Error(`unknown field ${Object.keys(rest)[0]}`);
@@ -277,7 +283,13 @@ export class ExtensionViews {
     if (!view && attention !== undefined) throw new Error(`${point} takes no attention: only a view does`);
     if (!view && badge !== undefined) throw new Error(`${point} takes no badge: only a view does`);
     if (!view && wide !== undefined) throw new Error(`${point} takes no wide: only a view does`);
+    if (!view && sheet !== undefined) throw new Error(`${point} takes no sheet: only a view does`);
     if (activity !== undefined && !point.startsWith("item.tool:")) throw new Error(`${point} takes no activity: only a tool does`);
+    if (group !== undefined) {
+      if (!point.startsWith("item.tool:")) throw new Error(`${point} takes no group: only a tool does`);
+      if (activity !== undefined) throw new Error("a tool is in the activity line or in a group, not both");
+      if (typeof group !== "string" || !ARGUMENT.test(group)) throw new Error("group must be a short name");
+    }
     const words = activity === undefined ? undefined : activityOf(activity);
     if (!view && title !== undefined && (typeof title !== "string" || !TITLE.test(title.trim())))
       throw new Error("a title is 1 to 40 characters");
@@ -297,6 +309,7 @@ export class ExtensionViews {
       if (typeof title !== "string" || !TITLE.test(title.trim())) throw new Error("a view needs a title of 1 to 40 characters");
       if (attention !== undefined && typeof attention !== "boolean") throw new Error("attention must be true or false");
       if (wide !== undefined && typeof wide !== "boolean") throw new Error("wide must be true or false");
+      if (sheet !== undefined && typeof sheet !== "boolean") throw new Error("sheet must be true or false");
       if (!previous && this.count(point) >= MAX_VIEWS) throw new Error(`at most ${MAX_VIEWS} views at ${point}`);
     }
     const entry: Placed = {
@@ -314,7 +327,9 @@ export class ExtensionViews {
       ...(view ? { attention: (previous?.attention ?? 0) + (attention ? 1 : 0) } : {}),
       ...(view ? { badge: badgeOf(badge) } : {}),
       ...(wide === true ? { wide } : {}),
+      ...(sheet === true ? { sheet } : {}),
       ...(words ? { activity: words } : {}),
+      ...(typeof group === "string" ? { group } : {}),
     };
     this.placed.set(id, entry);
     this.host.changed();
@@ -437,7 +452,7 @@ export class ExtensionViews {
 
   /** What the browser mounts: compiled contributions, in the order they were placed. */
   view(): ExtensionContribution[] {
-    return [...this.placed.values()].flatMap(({ point, key, url, props, title, attention, badge, wide, activity }) =>
+    return [...this.placed.values()].flatMap(({ point, key, url, props, title, attention, badge, wide, sheet, activity, group }) =>
       url
         ? [
             {
@@ -449,7 +464,9 @@ export class ExtensionViews {
               ...(attention ? { attention } : {}),
               ...(badge ? { badge } : {}),
               ...(wide ? { wide } : {}),
+              ...(sheet ? { sheet } : {}),
               ...(activity ? { activity } : {}),
+              ...(group ? { group } : {}),
             },
           ]
         : [],

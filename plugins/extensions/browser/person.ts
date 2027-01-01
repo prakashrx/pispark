@@ -2,11 +2,13 @@ import type { Page } from "playwright-core";
 import { back } from "./act.js";
 import { named } from "./outline.js";
 import type { Pane, Point } from "./pane.js";
-import { address, sizeOf, type Visit } from "./visit.js";
+import { SIZES, address, sizeOf, touch, type Size, type Visit } from "./visit.js";
 
 /** The keys a person's typing sends besides letters. Tab and Escape stay with PiSpark, so the keyboard is never trapped in the page. */
 const KEYS = ["Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"];
 const MAX_TEXT = 2_000;
+/** What a phone's screen keeps above an open page: the sheet's top and its bar. */
+const AROUND_PAGE = 144;
 
 interface Place {
   selector: string;
@@ -90,7 +92,16 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
     /** The view is on screen: the browser stays awake, and the page shows live. */
     watching: async () => {
       visit.touch();
-      await pane.watching();
+      await pane.watching("view");
+    },
+    /** The small picture in the conversation is on screen: the page shows live in it. */
+    glance: () => pane.watching("chat"),
+    /** How large the person's screen is, on the device they are at: a first page opens to fit it. */
+    screen: async (data) => {
+      const { width, height } = (data ?? {}) as Partial<Size>;
+      if (!Number.isInteger(width) || !Number.isInteger(height)) throw new Error("Give the screen's width and height.");
+      const screen = { width: Math.max(320, width!), height: Math.max(480, height! - AROUND_PAGE) };
+      visit.usual = touch(screen) ? screen : SIZES.desktop;
     },
     wake: async () => void (await page()),
     /** Puts the view on screen, on the page the browser has or last had; without one, on the address given. */
