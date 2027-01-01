@@ -4,7 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sectionSeen } from "../../contract/extension.js";
 import { sessionTitle } from "../../contract/session-title.js";
 import { toolOf, type Verb, type VerbName } from "../../contract/verbs.js";
-import { focusOwnCompactions } from "../runtime/compaction.js";
+import { guideSummaries } from "../runtime/compaction.js";
 import { registerExtensionTool } from "../runtime/extension-tool.js";
 import { registerForwardTool } from "../runtime/forward-tool.js";
 import type { OwnTools } from "../runtime/session-requests.js";
@@ -34,7 +34,7 @@ function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
   registerForwardTool(pi, tools);
   // PiSpark's data folder is two above the session's own folder (`<home>/sessions/<id>`).
   guardUnattendedSwitches(pi, (ctx) => dirname(dirname(ctx.sessionManager.getSessionDir())));
-  focusOwnCompactions(pi);
+  guideSummaries(pi);
   pi.registerTool({
     name: TITLE_TOOL,
     label: "Set session title",

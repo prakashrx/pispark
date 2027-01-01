@@ -1,7 +1,8 @@
 import {
   compactionOverrides,
+  bothEnds,
   contextBudget,
-  focusOwnCompactions,
+  guideSummaries,
   keepingLess,
   keepRecentTokens,
   reserveTokens,
@@ -1256,14 +1257,37 @@ test("SessionRuntime: a context past its budget is compacted before the person's
   }
 });
 
-test("focusOwnCompactions: leaves a manual one to Pi, carries over the files of its last one, and lets Pi summarize when it fails", async () => {
+test("bothEnds: a long tool result keeps its start and end in the length Pi passes on; the rest is untouched", () => {
+  const result = (text: string) =>
+    ({ role: "toolResult", toolCallId: "t", toolName: "bash", isError: true, content: [{ type: "text", text }] }) as never;
+  const long = result(`FIRST ${"x".repeat(30_000)} Error: LAST`);
+  const before = JSON.stringify(long);
+  const [{ text }] = (bothEnds(long) as { content: { text: string }[] }).content as [{ text: string }];
+  assert.ok(text.length <= 2_000 && text.startsWith("FIRST") && text.endsWith("Error: LAST"));
+  assert.match(text, /characters left out/);
+  assert.equal(JSON.stringify(long), before, "the session's own message is not changed");
+  const short = result("x".repeat(2_000));
+  assert.equal(bothEnds(short), short);
+  const said = { role: "user", content: "y".repeat(5_000) };
+  assert.equal(bothEnds(said), said);
+});
+
+test("guideSummaries: gives Pi both ends of long results, leaves a manual one to Pi, carries over the files of its last one, and lets Pi summarize when it fails", async () => {
   let handler!: (event: unknown, ctx: unknown) => Promise<unknown>;
-  focusOwnCompactions({ on: (_name: string, on: typeof handler) => (handler = on), getThinkingLevel: () => "off" } as never);
+  guideSummaries({ on: (_name: string, on: typeof handler) => (handler = on), getThinkingLevel: () => "off" } as never);
   const fileOps = { read: new Set<string>(), written: new Set<string>(), edited: new Set<string>() };
+  const long = { role: "toolResult", content: [{ type: "text", text: `${"x".repeat(5_000)}LAST` }] };
   const event = {
     reason: "threshold",
     signal: new AbortController().signal,
-    preparation: { fileOps, messagesToSummarize: [], turnPrefixMessages: [], isSplitTurn: false, firstKeptEntryId: "k", tokensBefore: 1 },
+    preparation: {
+      fileOps,
+      messagesToSummarize: [long],
+      turnPrefixMessages: [],
+      isSplitTurn: false,
+      firstKeptEntryId: "k",
+      tokensBefore: 1,
+    },
     branchEntries: [{ type: "compaction", fromHook: true, details: { readFiles: ["a.ts"], modifiedFiles: ["b.ts"] } }],
   };
   const ctx = {
@@ -1275,6 +1299,7 @@ test("focusOwnCompactions: leaves a manual one to Pi, carries over the files of 
     },
   };
   assert.equal(await handler({ ...event, reason: "manual" }, { ...ctx, modelRegistry: undefined }), undefined);
+  assert.match(JSON.stringify(event.preparation.messagesToSummarize), /left out.*LAST/);
   assert.equal(await handler(event, ctx), undefined);
   assert.deepEqual([[...fileOps.read], [...fileOps.edited]], [["a.ts"], ["b.ts"]]);
 });

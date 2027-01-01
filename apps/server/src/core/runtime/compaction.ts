@@ -1,4 +1,4 @@
-import type { Model, Api, ModelCost } from "@earendil-works/pi-ai";
+import type { Model, Api, ModelCost, ToolResultMessage } from "@earendil-works/pi-ai";
 import { compact, type ExtensionAPI, type SettingsManager } from "@earendil-works/pi-coding-agent";
 
 /**
@@ -85,13 +85,34 @@ export function keepingLess(settings: SettingsManager, model: { provider: string
   return () => keep(before);
 }
 
+/** Pi's summary sees this much of each tool result, from its start. */
+const SUMMARY_RESULT = 2_000;
+
 /**
- * Gives the compactions Pi starts by itself, in the middle of a run, the same focus as the ones
- * PiSpark asks for. Pi takes no instructions for those, so its own `compact` is called here with
- * them. If that fails, Pi goes on and summarizes its own way.
+ * A message as the summary should see it: a long tool result as its start and its end, in the
+ * length Pi passes on. An error or a test's outcome is usually at the end, which Pi would cut.
  */
-export function focusOwnCompactions(pi: ExtensionAPI): void {
+export function bothEnds<T extends { role: string }>(message: T | (T & ToolResultMessage)): T {
+  if (message.role !== "toolResult" || !("content" in message)) return message;
+  const text = message.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+  if (text.length <= SUMMARY_RESULT) return message;
+  const end = SUMMARY_RESULT / 2;
+  const start = end - 100;
+  const shown = `${text.slice(0, start)}\n[... ${text.length - start - end} characters left out ...]\n${text.slice(-end)}`;
+  return { ...message, content: [{ type: "text", text: shown }] };
+}
+
+/**
+ * What PiSpark adds to every summary Pi writes: both ends of long tool results, the files read and
+ * changed since the start, and for the compactions Pi starts by itself, in the middle of a run, the
+ * same focus as the ones PiSpark asks for. Pi takes no instructions for those, so its own `compact`
+ * is called here with them. If that fails, Pi goes on and summarizes its own way.
+ */
+export function guideSummaries(pi: ExtensionAPI): void {
   pi.on("session_before_compact", async ({ preparation, branchEntries, reason, signal }, ctx) => {
+    // Pi summarizes from this same preparation, also when nothing is returned.
+    preparation.messagesToSummarize = preparation.messagesToSummarize.map(bothEnds);
+    preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(bothEnds);
     // Pi carries the files read and changed over from its own last compaction, not from one made here.
     const last = branchEntries.findLast((entry) => entry.type === "compaction");
     if (last?.fromHook) {
