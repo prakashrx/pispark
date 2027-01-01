@@ -1,5 +1,5 @@
 import type { Model, Api, ModelCost } from "@earendil-works/pi-ai";
-import type { SettingsManager } from "@earendil-works/pi-coding-agent";
+import { compact, type ExtensionAPI, type SettingsManager } from "@earendil-works/pi-coding-agent";
 
 /**
  * PiSpark's choices for Pi's compaction. Pi does the work (where to cut, the summary, the
@@ -15,6 +15,11 @@ const PI_KEEP_RECENT = 20_000;
  * this, old tool results are cleared and then the conversation compacted.
  */
 export const CONTEXT_LIMIT = 200_000;
+/**
+ * The most it holds in a long run that gets no message. Higher than between messages: compacting in
+ * the middle of the work loses more, and waiting until here costs about the same.
+ */
+const MID_RUN_LIMIT = 400_000;
 /** Recent conversation kept word for word when a session compacts. */
 export const KEEP_RECENT = 40_000;
 
@@ -39,11 +44,11 @@ export function keepRecentTokens(window: number, cost?: ModelCost): number {
 
 /**
  * Pi's own threshold, for a long run that gets no message from the person: Pi compacts in the
- * middle of the work once the context passes half again the budget. Pi's reserve is what it leaves
- * free of the window, so the reserve is the window less that; never below Pi's own.
+ * middle of the work past `MID_RUN_LIMIT`, or the usable window when that is less. Pi's reserve is
+ * what it leaves free of the window, so the reserve is the window less that; never below Pi's own.
  */
 export function reserveTokens(window: number, cost?: ModelCost): number {
-  return Math.max(16_384, window - Math.floor(contextBudget(window, cost) * 1.5));
+  return Math.max(16_384, window - Math.min(MID_RUN_LIMIT, usableWindow(window, cost)));
 }
 
 /** Pi's per-model compaction settings for a catalog, keyed as Pi reads them. */
@@ -56,7 +61,7 @@ export function compactionOverrides(models: readonly Model<Api>[]): Record<strin
   );
 }
 
-/** Added to Pi's summary prompt when PiSpark compacts, on top of Pi's goal, progress and decisions. */
+/** Added to Pi's summary prompt, on top of Pi's goal, progress and decisions. */
 export const SUMMARY_FOCUS =
   "Also keep the user's requests in their own words (the latest one exactly), approaches that were tried and rejected and why, and errors that are not resolved yet with their exact message.";
 
@@ -78,4 +83,29 @@ export function keepingLess(settings: SettingsManager, model: { provider: string
   const keep = (keepRecentTokens: number) => settings.applyOverrides({ compaction: { modelOverrides: { [key]: { keepRecentTokens } } } });
   keep(PI_KEEP_RECENT);
   return () => keep(before);
+}
+
+/**
+ * Gives the compactions Pi starts by itself, in the middle of a run, the same focus as the ones
+ * PiSpark asks for. Pi takes no instructions for those, so its own `compact` is called here with
+ * them. If that fails, Pi goes on and summarizes its own way.
+ */
+export function focusOwnCompactions(pi: ExtensionAPI): void {
+  pi.on("session_before_compact", async ({ preparation, branchEntries, reason, signal }, ctx) => {
+    // Pi carries the files read and changed over from its own last compaction, not from one made here.
+    const last = branchEntries.findLast((entry) => entry.type === "compaction");
+    if (last?.fromHook) {
+      const files = last.details as { readFiles?: string[]; modifiedFiles?: string[] } | undefined;
+      for (const file of files?.readFiles ?? []) preparation.fileOps.read.add(file);
+      for (const file of files?.modifiedFiles ?? []) preparation.fileOps.edited.add(file);
+    }
+    if (reason === "manual" || !ctx.model) return undefined;
+    const stream: Parameters<typeof compact>[7] = (model, context, options) => ctx.modelRegistry.streamSimple(model, context, options);
+    try {
+      const compaction = await compact(preparation, ctx.model, undefined, undefined, SUMMARY_FOCUS, signal, pi.getThinkingLevel(), stream);
+      return { compaction };
+    } catch {
+      return undefined;
+    }
+  });
 }
