@@ -4,6 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sectionSeen } from "../../contract/extension.js";
 import { sessionTitle } from "../../contract/session-title.js";
 import { toolOf, type Verb, type VerbName } from "../../contract/verbs.js";
+import { guideSummaries } from "../runtime/compaction.js";
 import { registerExtensionTool } from "../runtime/extension-tool.js";
 import { registerForwardTool } from "../runtime/forward-tool.js";
 import type { OwnTools } from "../runtime/session-requests.js";
@@ -33,6 +34,7 @@ function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
   registerForwardTool(pi, tools);
   // PiSpark's data folder is two above the session's own folder (`<home>/sessions/<id>`).
   guardUnattendedSwitches(pi, (ctx) => dirname(dirname(ctx.sessionManager.getSessionDir())));
+  guideSummaries(pi);
   pi.registerTool({
     name: TITLE_TOOL,
     label: "Set session title",
@@ -291,6 +293,9 @@ function own(pi: ExtensionAPI, tools: OwnTools | undefined): void {
       pisparkContext(ctx.sessionManager.getSessionDir()),
       active.includes(TITLE_TOOL)
         ? "PiSpark hosts this session. In your first reply, once its purpose is clear, call pispark_set_title with a short title of a few words; change it only when the topic meaningfully changes."
+        : "",
+      active.includes("bash") || active.includes("powershell")
+        ? "What a command prints stays in the conversation and is read again at every step, so print only what you need. In a long file, find the place with a search first, then read that part; read a whole file when you need all of it. Don't dump minified or generated files, logs or data: filter, count or cut them (long lines too, as with cut -c1-300)."
         : "",
       has("schedule")
         ? "When the person asks to do something later or repeatedly in this session, use pispark_schedule; PiSpark asks them to confirm."

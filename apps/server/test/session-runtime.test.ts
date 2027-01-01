@@ -1,6 +1,8 @@
 import {
   compactionOverrides,
+  bothEnds,
   contextBudget,
+  guideSummaries,
   keepingLess,
   keepRecentTokens,
   reserveTokens,
@@ -1178,15 +1180,18 @@ test("contextBudget: 200k at most, or 70% of the window, or of the input tokens 
   assert.equal(contextBudget(200_000, { ...rates, tiers: [{ ...rates, inputTokensAbove: 272_000 }] }), 140_000);
 });
 
-test("keepRecentTokens and reserveTokens: 40k kept (half the budget in a small window); Pi compacts mid-run past 1.5 budgets", () => {
+test("keepRecentTokens and reserveTokens: 40k kept (half the budget in a small window); Pi compacts mid-run past 400k, or where the window or its price ends", () => {
   assert.equal(keepRecentTokens(1_000_000), 40_000);
   assert.equal(keepRecentTokens(128_000), 40_000);
   assert.equal(keepRecentTokens(32_000), 11_200);
-  assert.equal(reserveTokens(1_000_000), 700_000, "Pi compacts in a run at 300k");
-  assert.equal(reserveTokens(128_000), 16_384, "Pi's own reserve where 1.5 budgets don't fit");
+  assert.equal(reserveTokens(1_000_000), 600_000, "Pi compacts in a run at 400k");
+  assert.equal(reserveTokens(272_000), 16_384, "Pi's own reserve in a window under the limit");
+  const rates = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+  const tiered = { ...rates, tiers: [{ ...rates, inputTokensAbove: 272_000 }] };
+  assert.equal(1_050_000 - reserveTokens(1_050_000, tiered), 272_000, "never into the higher price");
   const model = (provider: string, id: string, contextWindow: number) => ({ provider, id, contextWindow }) as never;
   assert.deepEqual(compactionOverrides([model("anthropic", "claude-opus-5-5", 1_000_000), model("local", "small", 32_000)]), {
-    "anthropic/claude-opus-5-5": { keepRecentTokens: 40_000, reserveTokens: 700_000 },
+    "anthropic/claude-opus-5-5": { keepRecentTokens: 40_000, reserveTokens: 600_000 },
     "local/small": { keepRecentTokens: 11_200, reserveTokens: 16_384 },
   });
 });
@@ -1252,7 +1257,54 @@ test("SessionRuntime: a context past its budget is compacted before the person's
   }
 });
 
-test("SessionRuntime: Pi's own compaction in a run shows as compacting, and its summary says the size before", async () => {
+test("bothEnds: a long tool result keeps its start and end in the length Pi passes on; the rest is untouched", () => {
+  const result = (text: string) =>
+    ({ role: "toolResult", toolCallId: "t", toolName: "bash", isError: true, content: [{ type: "text", text }] }) as never;
+  const long = result(`FIRST ${"x".repeat(30_000)} Error: LAST`);
+  const before = JSON.stringify(long);
+  const [{ text }] = (bothEnds(long) as { content: { text: string }[] }).content as [{ text: string }];
+  assert.ok(text.length <= 2_000 && text.startsWith("FIRST") && text.endsWith("Error: LAST"));
+  assert.match(text, /characters left out/);
+  assert.equal(JSON.stringify(long), before, "the session's own message is not changed");
+  const short = result("x".repeat(2_000));
+  assert.equal(bothEnds(short), short);
+  const said = { role: "user", content: "y".repeat(5_000) };
+  assert.equal(bothEnds(said), said);
+});
+
+test("guideSummaries: gives Pi both ends of long results, leaves a manual one to Pi, carries over the files of its last one, and lets Pi summarize when it fails", async () => {
+  let handler!: (event: unknown, ctx: unknown) => Promise<unknown>;
+  guideSummaries({ on: (_name: string, on: typeof handler) => (handler = on), getThinkingLevel: () => "off" } as never);
+  const fileOps = { read: new Set<string>(), written: new Set<string>(), edited: new Set<string>() };
+  const long = { role: "toolResult", content: [{ type: "text", text: `${"x".repeat(5_000)}LAST` }] };
+  const event = {
+    reason: "threshold",
+    signal: new AbortController().signal,
+    preparation: {
+      fileOps,
+      messagesToSummarize: [long],
+      turnPrefixMessages: [],
+      isSplitTurn: false,
+      firstKeptEntryId: "k",
+      tokensBefore: 1,
+    },
+    branchEntries: [{ type: "compaction", fromHook: true, details: { readFiles: ["a.ts"], modifiedFiles: ["b.ts"] } }],
+  };
+  const ctx = {
+    model: { id: "m", provider: "p", maxTokens: 1000, contextWindow: 1000 },
+    modelRegistry: {
+      streamSimple() {
+        throw new Error("unavailable");
+      },
+    },
+  };
+  assert.equal(await handler({ ...event, reason: "manual" }, { ...ctx, modelRegistry: undefined }), undefined);
+  assert.match(JSON.stringify(event.preparation.messagesToSummarize), /left out.*LAST/);
+  assert.equal(await handler(event, ctx), undefined);
+  assert.deepEqual([[...fileOps.read], [...fileOps.edited]], [["a.ts"], ["b.ts"]]);
+});
+
+test("SessionRuntime: Pi's own compaction in a run shows as compacting, and its summary has the focus and says the size before", async () => {
   const f = await fixture();
   try {
     const a = await f.create("a");
@@ -1276,6 +1328,8 @@ test("SessionRuntime: Pi's own compaction in a run shows as compacting, and its 
     assert.equal(f.runtime.session(a.id).compacting, undefined);
     const summary = sessionItems(f.runtime, a.id).find((item) => item.role === "summary");
     assert.equal(summary?.tokensBefore, 90_001);
+    const asked = f.provider.requests.slice(requests + 1).map((request) => JSON.stringify(request.context.messages));
+    assert.ok(asked.length > 0 && asked.every((text) => text.includes(SUMMARY_FOCUS)), "asked once, with the focus");
   } finally {
     await f.cleanup();
   }
