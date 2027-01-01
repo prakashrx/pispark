@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 import type { ExtensionDialog } from "../../../../server/src/contract/protocol";
 import ExtensionQuestion from "./ExtensionQuestion.svelte";
 
-const ask = (dialog: ExtensionDialog) => {
+const ask = (dialog: Exclude<ExtensionDialog, { kind: "own" }>) => {
   const onanswer = vi.fn();
   render(ExtensionQuestion, { dialog, onanswer });
   return onanswer;

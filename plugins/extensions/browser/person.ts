@@ -1,7 +1,8 @@
-import type { Page } from "playwright-core";
-import { back } from "./act.js";
+import type { ElementHandle, Frame, Page } from "playwright-core";
+import { back, inPage } from "./act.js";
 import { named } from "./outline.js";
 import type { Pane, Point } from "./pane.js";
+import type { Field } from "./shown.svelte.js";
 import { SIZES, address, sizeOf, touch, type Size, type Visit } from "./visit.js";
 
 /** The keys a person's typing sends besides letters. Tab and Escape stay with PiSpark, so the keyboard is never trapped in the page. */
@@ -67,6 +68,42 @@ async function place(page: Page, at: Point): Promise<(Place & { name: string }) 
   return { ...found, name: called.includes('"') || !found.text ? called : `${called} "${found.text}"` };
 }
 
+/** The element that has the keyboard, inside a frame when it is in one. */
+async function focused(page: Page): Promise<ElementHandle<HTMLElement> | undefined> {
+  const inside = async (frame: Frame): Promise<ElementHandle<HTMLElement> | undefined> => {
+    const found = (await frame.evaluateHandle<HTMLElement | null>("document.activeElement")).asElement();
+    const deeper = await found?.contentFrame();
+    return deeper ? inside(deeper) : (found ?? undefined);
+  };
+  return inside(page.mainFrame());
+}
+
+/** A field as the view shows it beside the keyboard. A password's own text stays in the page. */
+const FIELD = `(element) => {
+  const text = element.matches("textarea, [contenteditable=true]");
+  if (!text && !(element.matches("input") && !/^(button|submit|reset|image|checkbox|radio|file|range|color)$/.test(element.type))) return null;
+  if (element.readOnly || element.disabled) return null;
+  const label = element.getAttribute("aria-label") || element.labels?.[0]?.innerText || element.placeholder || element.name || "Text";
+  return {
+    label: label.trim().replace(/\\s+/g, " ").slice(0, 60),
+    type: text ? "text" : element.type,
+    value: element.type === "password" ? "" : (element.value ?? element.innerText ?? ""),
+    letters: element.maxLength === 1,
+  };
+}`;
+/** The field the keyboard is in, for the view to type into: none when it is in something else. */
+async function field(page: Page): Promise<Field | undefined> {
+  try {
+    const element = await focused(page);
+    const found = await element?.evaluate(inPage<Omit<Field, "box"> | null>(FIELD));
+    const box = found && (await element!.boundingBox());
+    return found && box ? { ...found, box } : undefined;
+  } catch {
+    // The click led to another page.
+    return undefined;
+  }
+}
+
 /**
  * What the person does to the page from the Browser view: go somewhere, click, type, scroll, and
  * point at something to talk about. Each thing done is a step in the view, and `did` keeps it for
@@ -84,6 +121,8 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
   const done = async (what: string, at?: Point) => {
     await visit.settle();
     await pane.follow(await visit.showing());
+    // What they do on a page handed to them, such as signing in, is theirs: no picture is kept and the agent isn't told.
+    if (pane.theirs) return;
     await pane.step(what, [], at);
     did(what.replace(/^You /, ""));
   };
@@ -140,7 +179,23 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
       visit.answer = (data as { accept?: unknown }).accept === true ? "accept" : undefined;
       await here.mouse.click(at.x, at.y).finally(() => (visit.answer = undefined));
       await done(`You clicked ${what?.name ?? "the page"}`, at);
-      return { asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")) };
+      return { asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")), field: await field(await visit.showing()) };
+    },
+    /** What the field the keyboard is in should say. A one-letter field, as codes have, passes the rest on to those after it. */
+    write: async (text) => {
+      if (typeof text !== "string" || text.length > MAX_TEXT) throw new Error("Give the text to type.");
+      const here = await page();
+      const into = await focused(here);
+      if (!into) throw new Error("No field is chosen on the page.");
+      if ((await into.evaluate(inPage<number>("(element) => element.maxLength"))) === 1) await here.keyboard.type(text);
+      else await into.fill(text, { timeout: 2000 });
+      await done("You typed");
+    },
+    /** On to the next field, as Tab goes. */
+    next: async () => {
+      const here = await page();
+      await here.keyboard.press("Tab");
+      return { field: await field(here) };
     },
     type: async (text) => {
       if (typeof text !== "string" || !text || text.length > MAX_TEXT) throw new Error("Give the text to type.");

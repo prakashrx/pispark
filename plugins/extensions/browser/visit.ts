@@ -309,6 +309,20 @@ export class Visit {
   }
 
   /** Closes the window and remembers where it was. */
+  /** Empties the password fields of the page and its frames; says whether any had something in it. */
+  async blank(): Promise<boolean> {
+    const emptied = await Promise.all(
+      (this.page?.frames() ?? []).map((frame) =>
+        frame
+          .evaluate<boolean>(
+            `[...document.querySelectorAll("input[type=password]")].filter((field) => field.value && !(field.value = "")).length > 0`,
+          )
+          .catch(() => false),
+      ),
+    );
+    return emptied.includes(true);
+  }
+
   async sleep(): Promise<void> {
     clearTimeout(this.idle);
     const context = this.context;

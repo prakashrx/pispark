@@ -2,7 +2,8 @@
   /**
    * An extension's declared settings (`pispark.settings` in its package.json), as quiet lines: the
    * label on the left, the value on the right. A secret is a pill; yes/no a switch; a choice a
-   * select; text and numbers read as text until clicked. "from <layer>" when the value comes from
+   * select; text and numbers read as text until clicked; a list its lines underneath, each with
+   * Remove (the extension adds them). "from <layer>" when the value comes from
    * further down (Settings, Default, a parent), "reset" once set here. Used by Settings › Extensions
    * & MCP (the values every agent starts from) and an agent's Extensions tab (its overrides).
    */
@@ -34,6 +35,7 @@
   const labelOf = (s: ResolvedSetting) => s.label ?? s.name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
   const own = (s: ResolvedSetting) => s.setBy?.id === here;
   const shown = (s: ResolvedSetting) => (s.value === undefined ? "" : String(s.value));
+  const linesOf = (s: ResolvedSetting) => (Array.isArray(s.value) ? s.value : []);
   /** The number setting whose last entry wasn't a number, until the next change. */
   let notNumber = $state<string>();
   function set(name: string, value: ExtensionSettingValue | undefined) {
@@ -60,7 +62,7 @@
   <ul class="lines">
     {#each settings as s (s.name)}
       {@const id = `setting-${extension}-${s.name}`}
-      <li class="line">
+      <li class="line" class:list={s.type === "list"}>
         <span class="text">
           <span class="label" {id}>
             {labelOf(s)}{#if s.required && s.value === undefined}<span class="needed">needed</span>{/if}
@@ -69,7 +71,9 @@
           {#if notNumber === s.name}<span class="error" id={`${id}-error`} role="alert">Enter a number</span>{/if}
         </span>
         <span class="value">
-          {#if s.type === "secret"}
+          {#if s.type === "list"}
+            {#if !linesOf(s).length}<span class="from">None yet</span>{/if}
+          {:else if s.type === "secret"}
             <SecretField
               label={labelOf(s)}
               value={typeof s.value === "string" ? s.value : undefined}
@@ -118,7 +122,7 @@
             />
           {/if}
           {#if s.setBy && !own(s)}<span class="from">from {s.setBy.name}</span>
-          {:else if own(s) && !readOnly}<button
+          {:else if own(s) && !readOnly && s.type !== "list"}<button
               type="button"
               class="from reset"
               aria-label={`Reset ${labelOf(s)}`}
@@ -128,6 +132,28 @@
               reset
             </button>{/if}
         </span>
+        {#if s.type === "list" && linesOf(s).length}
+          <ul class="entries" aria-labelledby={id}>
+            {#each linesOf(s) as entry (entry)}
+              <li>
+                <span>{entry}</span>
+                {#if own(s) && !readOnly}<button
+                    type="button"
+                    class="from reset"
+                    aria-label={`Remove ${entry}`}
+                    {disabled}
+                    onclick={() =>
+                      set(
+                        s.name,
+                        linesOf(s).filter((each) => each !== entry),
+                      )}
+                  >
+                    Remove
+                  </button>{/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </li>
     {/each}
   </ul>
@@ -214,6 +240,28 @@
       text-align: left;
       padding-left: 0;
     }
+  }
+  .line.list {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+  .list .value {
+    width: auto;
+  }
+  .entries {
+    width: 100%;
+  }
+  .entries li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 2.25rem;
+    font-size: var(--text-sm);
+  }
+  .entries span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .from {
     font-size: var(--text-xs);

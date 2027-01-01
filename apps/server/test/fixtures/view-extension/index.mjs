@@ -45,6 +45,14 @@ export default extension((pi, pispark) => {
       },
     });
   counter();
+  // A question the counter draws itself, where PiSpark would show a card.
+  pi.registerCommand("own", {
+    handler: async () => {
+      const answer = await pispark.ui.ask("Count this?", { data: { by: 5 } });
+      if (answer === "yes") count += 5;
+      counter();
+    },
+  });
 
   let on = false;
   const toggle = () =>
@@ -119,7 +127,7 @@ export default extension((pi, pispark) => {
       ...(how === "show" ? { attention: true } : {}),
       // The second page says two things wait in it.
       ...(second ? { badge: 2, wide: true } : {}),
-      ...(how === "sheet" ? { sheet: true } : {}),
+      ...(how === "sheet" ? { sheet: true } : how === "full" ? { sheet: "full" } : {}),
     });
   };
   pi.registerCommand("page", {

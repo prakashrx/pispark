@@ -15,6 +15,11 @@
         "type": "text",
         "label": "Browser",
         "help": "The path of a browser to use. Leave empty to use Edge, then Chrome, then a Chromium on the path, then the Chromium Playwright downloaded."
+      },
+      "sends-without-asking": {
+        "type": "list",
+        "label": "Sends without asking",
+        "help": "Agents can send forms and files to these sites without asking you first."
       }
     }
   },

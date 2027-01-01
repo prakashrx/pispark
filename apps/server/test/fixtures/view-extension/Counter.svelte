@@ -2,7 +2,10 @@
   import Label from "./Label.svelte";
 
   type Host = { call: (name: string, data?: unknown) => Promise<unknown> };
-  let { count, host }: { count: number; host: Host } = $props();
+  type Question = { id: string; kind: string; title: string; data?: { by: number } };
+  type Session = { doc?: { extensions: { dialogs: Question[] } }; answer(id: string, value: string): Promise<void> };
+  let { count, host, session }: { count: number; host: Host; session: Session } = $props();
+  const question = $derived(session.doc?.extensions.dialogs.find((dialog) => dialog.kind === "own"));
   let presses = $state(0);
   let message = $state("");
 
@@ -32,6 +35,9 @@
   <button type="button" onclick={add}>Add one</button>
   <button type="button" onclick={jam}>Jam it</button>
   <span class="presses">{presses} pressed here</span>
+  {#if question}
+    <button type="button" onclick={() => session.answer(question.id, "yes")}>{question.title} By {question.data?.by}</button>
+  {/if}
   {#if message}<span class="message">{message}</span>{/if}
 </div>
 

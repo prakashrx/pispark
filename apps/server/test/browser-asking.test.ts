@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { liveTests } from "./fixtures/browser.js";
+
+const live = liveTests();
+const said = 'document.querySelector("#said").textContent';
+
+live("before a form goes to a site the person sees what goes, and nothing goes without their yes", async ({ tools, site, dir }) => {
+  const now = async () => (await tools.run("act", { action: "run", value: said })).text;
+  await tools.run("open", { url: `${site}/quote` });
+  // The page itself would not let it go: no question.
+  await tools.run("act", { action: "click", target: 'button "Get a quote"' });
+  await tools.run("act", { action: "fill", target: 'searchbox "Search"', value: "bumper" });
+  await tools.run("act", { action: "click", target: 'button "Go"' });
+  assert.equal(tools.asked.length, 0, "a search is not something sent");
+
+  await tools.run("open", { url: `${site}/quote` });
+  await tools.run("act", { action: "fill", target: "#name_", value: "Alex Morgan" });
+  await tools.run("act", { action: "fill", target: "#pass", value: "hunter2" });
+  await tools.run("act", { action: "click", target: "#garage" });
+  await writeFile(join(dir, "scratch.png"), "picture");
+  tools.answers.push("send");
+  await tools.run("act", { action: "upload", target: "#photos", value: "scratch.png" });
+  assert.equal(tools.asked[0]!.title, "Give this file to Rapid Repairs?");
+
+  tools.answers.push("no");
+  const refused = await tools.run("act", { action: "click", target: 'button "Get a quote"' });
+  assert.match(refused.text, /chose not to send this to shop\.localhost/);
+  assert.match(await now(), /Nothing sent/);
+  const { title, data } = tools.asked[1]!;
+  assert.equal(title, "Send this to Rapid Repairs?");
+  const picture = (data.fields!.at(-1) as { files: { picture: string }[] }).files[0]!.picture;
+  assert.deepEqual(data.fields, [
+    { name: "Name", value: "Alex Morgan" },
+    { name: "Car", value: "Mazda" },
+    { name: "Garage", value: "Yes" },
+    { name: "Password", value: "••••••••" },
+    { name: "Photos", files: [{ name: "scratch.png", picture }] },
+  ]);
+  assert.ok(existsSync(join(tools.view()!.files!, picture)), "a picture is shown as one");
+
+  tools.answers.push("send");
+  const sent = await tools.run("act", { action: "press", target: "#name_", value: "Enter" });
+  assert.match(await now(), /Got Alex Morgan/);
+  assert.equal((sent.details!.sent as { fields: unknown[] }).fields.length, 5, "what went is kept with the step");
+});
+
+live("a site the person always sends to is not asked about, until they take it back", async ({ tools, site }) => {
+  const asked = tools.asked.length;
+  await tools.run("open", { url: `${site}/quote` });
+  await tools.run("act", { action: "fill", target: "#message", value: "Hello" });
+  await tools.run("act", { action: "click", target: 'button "Clear"' });
+  assert.equal(tools.asked.length, asked, "a button that does not say it sends is only a button");
+  tools.answers.push("always");
+  const post = () => tools.run("act", { action: "click", target: 'button "Post"' });
+  await post();
+  assert.deepEqual(tools.allowed, ["shop.localhost."]);
+  assert.equal(((await post()).details!.sent as { always: boolean }).always, true);
+  assert.equal(tools.asked.length, asked + 1);
+  await tools.view()!.calls!.askAgain!("shop.localhost.");
+  await post();
+  assert.equal(tools.asked.length, asked + 2);
+});
+
+live("a page on this machine never asks", async ({ tools, origin }) => {
+  const asked = tools.asked.length;
+  await tools.run("open", { url: `${origin}/quote` });
+  await tools.run("act", { action: "fill", target: "#message", value: "Hello" });
+  await tools.run("act", { action: "click", target: 'button "Post"' });
+  assert.equal(tools.asked.length, asked);
+});
+
+live("a page handed to the person is theirs: they type into its fields, and no picture of it is kept", async ({ tools, site }) => {
+  await tools.run("open", { url: `${site}/quote` });
+  const steps = () => tools.view()!.props!.steps.length;
+  const before = steps();
+  tools.answers.push(async () => {
+    const { calls, sheet } = tools.view()!;
+    assert.equal(sheet, "full");
+    const box = await tools.middle("#name_");
+    const { field } = (await calls!.click!(box)) as { field: { label: string } };
+    assert.equal(field.label, "Name *");
+    await calls!.write!("Alex");
+    await calls!.write!("Alex M");
+    // On through the fields after it, to the password.
+    await calls!.next!(undefined);
+    await calls!.next!(undefined);
+    const last = (await calls!.next!(undefined)) as { field: { type: string; value: string } };
+    assert.deepEqual([last.field.type, last.field.value], ["password", ""]);
+    await calls!.write!("hunter2");
+    assert.equal(steps(), before);
+    return "done";
+  });
+  const { text } = await tools.run("hand_over", { doing: "Sign in to Rapid Repairs" });
+  assert.deepEqual(tools.asked.at(-1)!.data, { browser: "hands", site: "shop.localhost." });
+  assert.match(text, /The person says it is done[^]*password they left in a field was cleared[^]*Alex M/);
+  assert.doesNotMatch(text, /hunter2|the person: /);
+  assert.equal(tools.view()!.sheet, true);
+  assert.match((await tools.run("hand_over", { doing: "Sign in" })).text, /The person skipped this/);
+});

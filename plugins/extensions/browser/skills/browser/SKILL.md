@@ -50,6 +50,11 @@ On a page someone is building (an address on this machine or its network, or any
 - **A failed action tells you why:** nothing matches the target, something covers it, or it is disabled. Deal with that. Do not repeat the same action unchanged.
 - **Anything else:** `run` evaluates JavaScript in the page and returns its value, for example `document.querySelectorAll("tr").length`.
 
+## Sending, and what only the user can do
+
+- **The user is asked before a form or a file goes to a site on the web**, and sees what goes. Fill everything in first, then send. You don't need to ask in the conversation as well. If they choose not to send it, nothing went: ask what they want instead, and don't try another way, a script included.
+- **A sign-in, a code or a robot check:** open the page where it is done, then `browser_hand_over` with what they are to do ("Sign in to GitHub"). You get the page back when they are done. Never ask for a password or a code in the conversation.
+
 ## When you built the page
 
 - Check `size: "phone"` and `size: "desktop"`. `phone` and `tablet` are touch devices, as real ones are: sites are told it is a phone, touch rules apply, and a page that is too wide, or has no viewport meta tag, is shown small. The checks say so.

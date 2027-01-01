@@ -20,8 +20,9 @@ export function withoutSession(models: ModelKinds | undefined, lists?: ChoiceLis
       choices: (setting, list) => {
         if (typeof setting === "string" && typeof list === "function") lists?.set(setting, list);
       },
+      list: () => ({ lines: () => [], add: notHere, remove: notHere }),
     },
-    ui: { place: () => ({ update() {}, ask() {}, remove() {} }) },
+    ui: { place: () => ({ update() {}, ask() {}, remove() {} }), ask: notHere },
     sessions: { start: notHere, startForPerson: notHere, get: notHere, find: notHere },
     processes: { start: notHere, get: notHere },
     schedules: { add: notHere, get: notHere },

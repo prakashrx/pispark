@@ -15,7 +15,8 @@
    * prefill) and answers with a value, or skips with `null`. A replacement view would take the
    * same input and call the same `onanswer`.
    */
-  let { dialog, onanswer }: { dialog: ExtensionDialog; onanswer: (value: string | boolean | null) => void } = $props();
+  let { dialog, onanswer }: { dialog: Exclude<ExtensionDialog, { kind: "own" }>; onanswer: (value: string | boolean | null) => void } =
+    $props();
 
   // Each question mounts once (keyed by id); its editor starts from the prefill.
   let text = $state(untrack(() => (dialog.kind === "editor" ? (dialog.prefill ?? "") : "")));

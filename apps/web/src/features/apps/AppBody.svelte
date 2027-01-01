@@ -53,7 +53,7 @@
 {:else}
   <div class="note" role="status"><p>Opening {name}…</p></div>
 {/if}
-{#if session && frame.stage !== "failed" && (session.doc?.extensions.dialogs.length || session.doc?.holdAsked || frame.raised)}
+{#if session && frame.stage !== "failed" && (session.doc?.extensions.dialogs.some((dialog) => dialog.kind !== "own") || session.doc?.holdAsked || frame.raised)}
   <div class="asks">
     <SessionQuestions />
     {#if session.doc?.holdAsked}<div class="hold"><HoldAsk app /></div>{/if}

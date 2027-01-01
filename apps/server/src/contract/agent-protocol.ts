@@ -65,11 +65,14 @@ export interface RoutineDefinition {
 export interface ExtensionSetting {
   /** The Pi flag's name. */
   name: string;
-  /** `secret` holds a secret's name; PiSpark gives the extension its value. Numbers and choices reach Pi as text. */
-  type: "secret" | "text" | "number" | "boolean" | "choice";
+  /**
+   * `secret` holds a secret's name; PiSpark gives the extension its value. Numbers and choices reach Pi as text.
+   * A `list` holds lines the extension adds and the person can remove: it is no Pi flag (`pispark.settings.list`).
+   */
+  type: "secret" | "text" | "number" | "boolean" | "choice" | "list";
   label?: string;
   help?: string;
-  default?: string | number | boolean;
+  default?: ExtensionSettingValue;
   /** The extension can't do its work without it. */
   required?: true;
   /** For `choice`. */
@@ -77,7 +80,7 @@ export interface ExtensionSetting {
   /** A `choice` the extension fills in when it loads (`pispark.settings.choices`): its options are asked for when shown. */
   supplied?: true;
 }
-export type ExtensionSettingValue = string | number | boolean;
+export type ExtensionSettingValue = string | number | boolean | string[];
 /** The first required setting that is empty, or names a secret that isn't there: what an extension needs before it can do its work. */
 export function missingSetting(settings: ResolvedSetting[] | undefined, hasSecret: (name: string) => boolean): ResolvedSetting | undefined {
   return settings?.find((s) => s.required && (s.value === undefined || (s.type === "secret" && !hasSecret(String(s.value)))));

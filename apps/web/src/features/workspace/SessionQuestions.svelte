@@ -4,10 +4,11 @@
 
   /**
    * The questions the session's extensions asked through Pi's `ctx.ui` and that wait for an answer:
-   * above the reply box in a session, at the foot of an app's frame.
+   * above the reply box in a session, at the foot of an app's frame. One its extension draws itself
+   * (`pispark.ui.ask`) is not among them.
    */
   const session = useSession();
-  const dialogs = $derived(session.doc?.extensions.dialogs ?? []);
+  const dialogs = $derived(session.doc?.extensions.dialogs.flatMap((dialog) => (dialog.kind === "own" ? [] : [dialog])) ?? []);
 </script>
 
 {#if dialogs.length}

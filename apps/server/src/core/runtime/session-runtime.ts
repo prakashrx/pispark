@@ -15,7 +15,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Provider } from "@earendil-works/pi-ai";
 import type { AppData, CompactKeep, HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
-import type { SessionAgent, AgentSummary, AgentTarget } from "../../contract/agent-protocol.js";
+import type { AgentSummary, AgentTarget, ExtensionSettingValue, SessionAgent } from "../../contract/agent-protocol.js";
 import type { AppAnswer } from "../../contract/app.js";
 import { providerErrorMessages, type ModelChoice } from "../../contract/provider-protocol.js";
 import { ProviderError } from "./provider-errors.js";
@@ -260,7 +260,7 @@ export class SessionRuntime {
       secret: (name) => this.secrets.field(name),
       models: this.models,
       mcp: () => this.mcp(),
-      keepSecretSetting: (metadata, extension, flag, secret) => this.keepSecretSetting(metadata, extension, flag, secret),
+      keepSetting: (metadata, extension, name, value) => this.keepSetting(metadata, extension, name, value),
       model: (metadata, setup) => this.model(metadata, setup),
       readyProvider: async (runtime, provider) => this.providers?.ready(runtime, provider),
       summary: (session) => this.summary(session.metadata, session),
@@ -612,18 +612,18 @@ export class SessionRuntime {
     };
   }
   /**
-   * A secret chosen in a conversation for an extension's setting: kept on the session's agent if it
-   * sets that one itself, else in Settings, so every agent has it. Not part of the setup's
-   * fingerprint, so no session is asked to reload for it.
+   * A value for an extension's setting that came about in a conversation (a secret chosen, a line
+   * added to a list): kept on the session's agent if it sets that one itself, else in Settings, so
+   * every agent has it. Not part of the setup's fingerprint, so no session is asked to reload for it.
    */
-  private keepSecretSetting(metadata: SessionMetadata, extension: string, flag: string, secret: string) {
+  private keepSetting(metadata: SessionMetadata, extension: string, name: string, value: ExtensionSettingValue) {
     const own = { agent: metadata.agent };
     try {
       const { definition, revision } = this.agents.read(own);
-      if (definition.extensionSettings?.[extension]?.[flag] === undefined) return this.agents.setExtensionValue(extension, flag, secret);
+      if (definition.extensionSettings?.[extension]?.[name] === undefined) return this.agents.setExtensionValue(extension, name, value);
       const extensionSettings = {
         ...definition.extensionSettings,
-        [extension]: { ...definition.extensionSettings[extension], [flag]: secret },
+        [extension]: { ...definition.extensionSettings[extension], [name]: value },
       };
       this.agents.save(own, revision, { ...definition, extensionSettings });
     } catch (error) {

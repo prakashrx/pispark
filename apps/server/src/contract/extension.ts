@@ -57,8 +57,8 @@ export interface Placement {
   badge?: string | number;
   /** At `session.view`: about half the screen beside the conversation, not a column. */
   wide?: boolean;
-  /** At `session.view`: on a phone it rises as a sheet over the conversation, instead of taking its place. */
-  sheet?: boolean;
+  /** At `session.view`: on a phone it rises as a sheet over the conversation, instead of taking its place; `"full"` covers the whole screen. */
+  sheet?: boolean | "full";
   /**
    * At `item.tool:<name>`: keep the tool's calls in the conversation's activity line, in these
    * words, with the component as what a call's row shows once opened. Without it the component is
@@ -226,6 +226,13 @@ export interface Choice {
   group?: string;
 }
 
+/** A `list` setting's lines: read anew each time, and changed one at a time. */
+export interface SettingList {
+  lines(): string[];
+  add(line: string): void;
+  remove(line: string): void;
+}
+
 /**
  * Everything on `pispark` that can fail throws an `Error` saying what went wrong in words. Where
  * there is more for code, the error carries it as `data`: a start refused over its agent has
@@ -260,10 +267,23 @@ export interface PiSpark {
    */
   settings: {
     choices(setting: string, list: (options: { signal: AbortSignal }) => Promise<Choice[]> | Choice[]): void;
+    /**
+     * A `list` setting the extension declares: lines it adds as the person agrees to them, which
+     * they see and can remove where the setting is shown. Nothing else of the settings can be changed.
+     */
+    list(setting: string): SettingList;
   };
   /** Components of the extension's own, in a session's points. */
   ui: {
     place(point: Point, placement: Placement): Placed;
+    /**
+     * Asks the person something a component of the extension's own draws, where Pi's `ctx.ui` would
+     * draw a card. The session waits for them (they are told, as with any question) until the
+     * component answers: it finds the question in `session.doc.extensions.dialogs` (`kind: "own"`,
+     * with `data`) and calls `session.answer(id, "…")`. Resolves with that answer, or `undefined`
+     * when it was dismissed or the run stopped.
+     */
+    ask(title: string, options?: { data?: unknown; signal?: AbortSignal }): Promise<string | undefined>;
   };
   sessions: {
     /** Resolves with it; `session` is its real id, for the page (`session.open`, `host.openSession`). */

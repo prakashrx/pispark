@@ -1,5 +1,10 @@
 <script lang="ts" module>
-  import type { Size, Spot } from "./shown.svelte";
+  import type { Sent, Size, Spot } from "./shown.svelte";
+
+  interface Going {
+    site: string;
+    fields: Sent[];
+  }
 
   /** One call of a browser tool, as the conversation has it. */
   export interface Call {
@@ -8,7 +13,7 @@
     args?: { doing?: string; url?: string };
     status: "running" | "done" | "error" | "blocked" | "unfinished";
     result?: {
-      details?: { url?: string; step?: { picture: number; size: Size; at?: Spot } };
+      details?: { url?: string; step?: { picture: number; size: Size; at?: Spot }; sent?: Going & { always?: true }; kept?: Going };
       parts?: { type: string; text?: string }[];
     };
   }
@@ -23,9 +28,10 @@
   import type { Host, Session } from "@pispark/extension";
   import { tick } from "svelte";
   import Picture from "./Picture.svelte";
-  import { onScreen, pageOf, siteOf } from "./shown.svelte";
+  import Fields from "./Fields.svelte";
+  import { blockId, onScreen, pageOf, questionOf, siteOf } from "./shown.svelte";
 
-  let { calls, live, host, session }: { calls: Call[]; live: boolean; host: Host; session: Session } = $props();
+  let { calls, live, allowed, host, session }: { calls: Call[]; live: boolean; allowed: string[]; host: Host; session: Session } = $props();
   let open = $state(false);
   /** The step shown large. */
   let large = $state<string>();
@@ -33,6 +39,16 @@
   let film = $state<HTMLElement>();
 
   const page = $derived(pageOf(session));
+  const question = $derived(live ? questionOf(session) : undefined);
+  /** What was sent to a site, or was about to be and was not. */
+  const sends = $derived(
+    calls.flatMap(({ id, result }) => {
+      const going = result?.details?.sent ?? result?.details?.kept;
+      return going ? [{ id, ...going, kept: !!result?.details?.kept, always: !!result?.details?.sent?.always }] : [];
+    }),
+  );
+  /** The one whose fields are unfolded. */
+  let shown = $state<string>();
   const current = $derived(calls.at(-1)!);
   const done = $derived(calls.filter((call) => call.status === "done"));
   /** What changed the page: a reading of it is not a step. */
@@ -109,8 +125,23 @@
   }
 </script>
 
+{#snippet chevron(open: boolean)}
+  <svg
+    class="go"
+    class:open
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    aria-hidden="true"
+  >
+    <path d="m9 18 6-6-6-6" />
+  </svg>
+{/snippet}
+
 {#if live}
-  <button type="button" class="live" title="Show the page" bind:this={block} onclick={show}>
+  <button type="button" class="live" id={blockId(session)} title="Show the page" bind:this={block} onclick={show}>
     <span class="box" class:upright={size.height > size.width}>
       <Picture
         src={newestPicture && host.file(newestPicture)}
@@ -119,10 +150,30 @@
       />
     </span>
     <span class="said">
-      <span class="doing" role="status">{doing}</span>
-      <span class="where">{site}</span>
+      <span class="doing" role="status">{question?.title ?? doing}</span>
+      <span class="where">{question?.asking.site ?? site}</span>
     </span>
   </button>
+  {#if question}
+    {@const { id, asking } = question}
+    {@const answer = (said: string) => void session.answer(id, said)}
+    <div class="asks">
+      {#if asking.browser === "send"}
+        <Fields fields={asking.fields} {host} />
+        <p class="answers">
+          <button type="button" class="ui-button" data-variant="primary" onclick={() => answer("send")}>Send</button>
+          <button type="button" class="ui-button" onclick={() => answer("no")}>Don't send</button>
+        </p>
+        <button type="button" class="line" onclick={() => answer("always")}>Always send to this site</button>
+      {:else}
+        <p>I can't do this part. Do it on the page, then I'll carry on.</p>
+        <p class="answers">
+          <button type="button" class="ui-button" data-variant="primary" onclick={show}>Open the page</button>
+          <button type="button" class="ui-button" onclick={() => answer("skip")}>Skip this</button>
+        </p>
+      {/if}
+    </div>
+  {/if}
 {:else if !done.length}
   <p class="line">
     {current.name === "browser_open" ? `Could not open ${siteOf(current.args?.url ?? "the page")}` : "Could not use the page"}{why &&
@@ -136,18 +187,7 @@
       <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
     </svg>
     <span class="words">{words}</span>
-    <svg
-      class="go"
-      class:open
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      aria-hidden="true"
-    >
-      <path d="m9 18 6-6-6-6" />
-    </svg>
+    {@render chevron(open)}
   </button>
   {#if open}
     <ul class="film" bind:this={film}>
@@ -166,10 +206,25 @@
     </ul>
     <button type="button" class="line" onclick={show}>Show the page</button>
   {/if}
+  {#each sends as { id, site, fields, kept, always } (id)}
+    <div class="sent">
+      <button type="button" class="line" aria-expanded={shown === id} onclick={() => (shown = shown === id ? undefined : id)}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d={kept ? "M6 6l12 12M18 6 6 18" : "m5 12.5 4.5 4.5L19 7.5"} />
+        </svg>
+        <span class="words">{kept ? "Not sent" : "Sent"} to {site}</span>
+        {@render chevron(shown === id)}
+      </button>
+      {#if always && allowed.includes(site)}
+        <button type="button" class="line again" onclick={() => void host.call("askAgain", site)}>Ask next time</button>
+      {/if}
+    </div>
+    {#if shown === id}<div class="went"><Fields {fields} {host} /></div>{/if}
+  {/each}
 {/if}
 
 <style>
-  button {
+  button:where(:not(:global(.ui-button))) {
     border: 0;
     background: none;
     color: inherit;
@@ -231,6 +286,28 @@
   }
   button.line:hover {
     color: var(--foreground);
+  }
+  .asks {
+    margin-top: 0.75rem;
+  }
+  .asks p {
+    margin: 0;
+  }
+  .asks .answers {
+    display: flex;
+    gap: 0.5rem;
+    margin: 0.875rem 0 0.5rem;
+  }
+  .sent {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  button.again {
+    color: var(--foreground);
+  }
+  .went {
+    margin: 0.25rem 0 0.5rem 1.45rem;
   }
   .words {
     min-width: 0;

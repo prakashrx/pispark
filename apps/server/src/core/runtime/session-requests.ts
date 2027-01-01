@@ -16,6 +16,8 @@ import {
 import { LOG_LEVELS } from "../../contract/log.js";
 import type { Answer, Verb } from "../../contract/verbs.js";
 import { describeSchedule, parseCron } from "../../contract/cron.js";
+import type { Json } from "../../contract/stream-ops.js";
+import { fits } from "../agents/extension-settings.js";
 import { validItemName } from "../agents/format.js";
 import type { ExtensionUI } from "../extensions/extension-ui.js";
 import type { ExtensionViews } from "../extensions/views.js";
@@ -177,8 +179,33 @@ export class SessionRequests {
     return {
       models: modelsOf(this.host.models),
       // A choice's options are asked for where the setting is shown, outside any session.
-      settings: { choices: () => {} },
+      settings: {
+        choices: () => {},
+        list: (name) => {
+          // Read each time: the person may have removed a line in Settings since.
+          const now = () => {
+            const found = this.host.setup(this.session.metadata).lists?.find((each) => each.name === name);
+            if (!found) throw new Error(`No extension here declares a list setting named "${name}".`);
+            return found;
+          };
+          const keep = (change: (lines: string[]) => string[]) => {
+            const { extension, lines } = now();
+            const next = change(lines);
+            if (!fits({ name, type: "list" }, next)) throw new Error("A line is up to 512 characters of text, and a list up to 500 lines.");
+            this.host.keepSetting?.(this.session.metadata, extension, name, next);
+          };
+          return {
+            lines: () => [...now().lines],
+            add: (line) => keep((lines) => (lines.includes(line) ? lines : [...lines, line])),
+            remove: (line) => keep((lines) => lines.filter((each) => each !== line)),
+          };
+        },
+      },
       ui: {
+        ask: async (title, { data, signal } = {}) => {
+          if (data !== undefined && !validResultData(data)) throw new Error("A question's data is JSON of at most 64 KiB.");
+          return this.state.ui()?.askOwn(title, data as Json | undefined, signal);
+        },
         place: (point, placement) => {
           let current: Placement & { point: string } = { ...placement, point };
           views.place(current);

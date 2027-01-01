@@ -52,6 +52,15 @@ const PAGES: Record<string, string> = {
   "/refused": `<title>Refused</title><p id="state">…</p><script>console.error("noise"); fetch("/forbidden").then(() => (state.textContent = "No results"))</script>`,
   "/canvas": `<!doctype html>${FITS}<title>Canvas</title><style>body{margin:0}</style><canvas id="c" width="300" height="300"></canvas><p id="drawn">Empty</p><div id="a" style="width:80px;height:40px">A</div>
 <script>let from; c.onmousedown = (e) => (from = [e.x, e.y]); onmouseup = (e) => from && (drawn.textContent = from + " to " + [e.x, e.y]); c.onclick = (e) => (document.title = "Clicked " + [e.x, e.y])</script>`,
+  // What a form on a site holds: what goes, what does not count, and a search beside it.
+  "/quote": `<!doctype html>${FITS}<title>Quote</title><meta property="og:site_name" content="Rapid Repairs">
+<form id="find"><input type="search" name="q" aria-label="Search"><button>Go</button></form>
+<form id="quote" onsubmit="event.preventDefault(); said.textContent = 'Got ' + name_.value">
+<input type="hidden" name="token" value="secret"><label>Name * <input id="name_" required></label><label>Car <select id="car"><option>Mazda</option><option>Kia</option></select></label>
+<label><input type="checkbox" id="garage"> Garage</label><label>Password <input type="password" id="pass"></label><label>Photos <input type="file" id="photos" multiple></label>
+<button>Get a quote</button></form>
+<div><label>Message <textarea id="message"></textarea></label><button onclick="said.textContent = 'Messaged'">Clear</button><button onclick="said.textContent = 'Posted'">Post</button></div>
+<p id="said">Nothing sent</p>`,
   "/files": `<title>Files</title><a href="/report.pdf">Report</a>`,
   // It leaves with a request still open.
   "/leaving": `<title>Leaving</title><p>Bye</p><script>fetch("/never")</script>`,
@@ -62,6 +71,7 @@ interface Offer {
   point: string;
   key: string;
   wide?: boolean;
+  sheet?: boolean | "full";
   attention?: boolean;
   component?: URL;
   files?: string;
@@ -80,7 +90,10 @@ interface Offer {
 
 /** The tools as a session would have them, over a fake Pi. */
 export function session(dir: string, images = true) {
-  type Result = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] };
+  type Result = {
+    details?: Record<string, unknown>;
+    content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+  };
   const tools = new Map<
     string,
     { execute(id: string, input: object, signal: AbortSignal | undefined, update: undefined, ctx: object): Promise<Result> }
@@ -93,8 +106,24 @@ export function session(dir: string, images = true) {
   const drawn: Offer[] = [];
   // PiSpark's side: each placement (and each change, ask or removal of one) as an offer.
   const offer = (made: Offer) => ((made.point === "session.view" ? offers : drawn).push(made), made);
+  /** What the person is asked, and how they answer; the sites they let it send to. */
+  const asked: { title: string; data: { browser: string; site: string; fields?: unknown[] } }[] = [];
+  const answers: (string | (() => Promise<string>))[] = [];
+  const allowed: string[] = [];
   const pispark = {
+    settings: {
+      list: () => ({
+        lines: () => [...allowed],
+        add: (line: string) => void allowed.push(line),
+        remove: (line: string) => void allowed.splice(allowed.indexOf(line), 1),
+      }),
+    },
     ui: {
+      ask: async (title: string, { data }: { data: (typeof asked)[number]["data"] }) => {
+        asked.push({ title, data });
+        const answer = answers.shift();
+        return typeof answer === "function" ? answer() : answer;
+      },
       place(point: string, placement: Omit<Offer, "point">) {
         const made = offer({ point, ...placement });
         return {
@@ -134,13 +163,28 @@ export function session(dir: string, images = true) {
     offers,
     drawn,
     notices,
+    asked,
+    answers,
+    allowed,
     /** A command the person types, such as `/browser`. */
     command: (name: string, args = "") => commands.get(name)!.handler(args, ctx),
     end: () => heard.get("session_shutdown")?.(),
-    async run(name: "open" | "look" | "act", input: object, signal?: AbortSignal) {
+    /** The middle of an element, where a person would click it. */
+    async middle(selector: string) {
+      const { text } = await this.run("act", {
+        action: "run",
+        value: `JSON.stringify((({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()))`,
+      });
+      return JSON.parse(text.split("\n")[1]!) as { x: number; y: number };
+    },
+    async run(name: "open" | "look" | "act" | "hand_over", input: object, signal?: AbortSignal) {
       const result = await tools.get(`browser_${name}`)!.execute("call", input, signal, undefined, ctx);
       const text = result.content.find((part) => part.type === "text");
-      return { text: text?.type === "text" ? text.text : "", image: result.content.find((part) => part.type === "image") };
+      return {
+        text: text?.type === "text" ? text.text : "",
+        image: result.content.find((part) => part.type === "image"),
+        details: result.details,
+      };
     },
   };
 }
@@ -149,6 +193,8 @@ export function session(dir: string, images = true) {
 interface Live {
   tools: ReturnType<typeof session>;
   origin: string;
+  /** The same pages under a name that is not one of this machine's, as a site on the web has. */
+  site: string;
   dir: string;
 }
 
@@ -179,7 +225,9 @@ export function liveTests() {
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const dir = await mkdtemp(join(tmpdir(), "pispark-browser-"));
-    live = { tools: session(dir), origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, dir };
+    live = { tools: session(dir), site: "", origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, dir };
+    // The final dot makes it a name the browser still finds here, and the extension does not take for its own.
+    live.site = live.origin.replace("127.0.0.1", "shop.localhost.");
   });
   after(async () => {
     if (!live) return;

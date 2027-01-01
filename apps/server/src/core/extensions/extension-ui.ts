@@ -10,6 +10,7 @@ import type {
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Answered, ExtensionDialog, ExtensionView, QuestionChoice, StyledLine } from "../../contract/protocol.js";
+import type { Json } from "../../contract/stream-ops.js";
 import { SECRET_NAME } from "../../contract/secrets.js";
 import { RuntimeError } from "../runtime/errors.js";
 import { renderComponent, styledLines, webTheme, webTui } from "./styled-text.js";
@@ -320,6 +321,16 @@ export class ExtensionUI {
     );
   }
 
+  /** A question an extension's own component draws and answers (`pispark.ui.ask`). */
+  askOwn(title: string, data: Json | undefined, signal?: AbortSignal) {
+    return this.ask(
+      { kind: "own", title: plain(title), ...(data !== undefined ? { data } : {}) },
+      signal ? { signal } : undefined,
+      undefined,
+      (answer) => (typeof answer === "string" ? answer : undefined),
+    );
+  }
+
   /** Something about an extension PiSpark could not use, shown in the session. */
   failed(message: string) {
     this.notice(message.slice(0, 1000), "error");
@@ -367,6 +378,8 @@ export class ExtensionUI {
     )
       throw new RuntimeError("invalid-input");
     pending.settle(answer ?? undefined);
+    // What came of a question the extension draws is the extension's to show.
+    if (dialog.kind === "own") return;
     // The session keeps what was asked and answered where it happened, as terminal scrollback would.
     this.notice("", "info", { question: headline(dialog.title), ...receipt(dialog, answer) });
     this.changed();

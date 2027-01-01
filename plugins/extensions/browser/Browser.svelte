@@ -2,13 +2,14 @@
   /**
    * The page a session's browser has open: live, asleep, or as it was after one of the steps taken
    * on it. Live, the person can use it (click, type, scroll) and point at something to talk about.
-   * Its bar says what the agent is doing and where; everything else is behind ⋯.
+   * Its bar says what the agent is doing and where; everything else is behind ⋯. Handed to the person
+   * (`browser_hand_over`), it says what they are to do, with Done. With fingers, two zoom the page, and
+   * a field chosen on it is typed into in a box above the keyboard.
    */
   import type { Host, Session } from "@pispark/extension";
-  import { siteOf } from "./shown.svelte";
+  import { tick } from "svelte";
+  import { blockId, questionOf, siteOf, type Field, type Size, type Spot } from "./shown.svelte";
 
-  type Size = { width: number; height: number };
-  type Spot = { x: number; y: number };
   type Step = { n: number; picture: number; what: string; url: string; size: Size; at?: Spot; problems: string[] };
   type Pointed = { name: string; words: string; box: { x: number; y: number; width: number; height: number } };
   let {
@@ -57,6 +58,7 @@
   let fresh = $state<number | undefined>();
   let sheet = $state<HTMLElement>();
   let keys = $state<HTMLInputElement>();
+  let stage = $state<HTMLElement>();
   let menu = $state<HTMLElement>();
   let more = $state<HTMLElement>();
 
@@ -68,7 +70,9 @@
   const site = $derived(siteOf(address));
   const working = $derived(session.doc?.status === "running");
   /** What the bar says: the step being looked at, what the agent is doing, or the page's title. */
-  const heading = $derived(step?.what ?? ((working && doing) || title || site));
+  const question = $derived(questionOf(session));
+  const handed = $derived(question?.asking.browser === "hands" ? question : undefined);
+  const heading = $derived(handed?.title ?? step?.what ?? ((working && doing) || title || site));
   const picture = $derived(step ? host.file(`step-${step.picture}.jpg`) : frame ? host.file(`page-${frame}.jpg`) : undefined);
   /** The page can be used: it is the live one and the browser is awake. */
   const live = $derived(!step && !asleep);
@@ -159,22 +163,75 @@
     }, 80);
   }
 
+  /** How the page's picture is moved and enlarged in the stage: two fingers zoom it, one moves it where it is larger than the stage. */
+  let zoom = $state({ k: 1, x: 0, y: 0 });
+  /** Puts it there, without leaving the stage empty where the picture could fill it. */
+  function place(to: { k: number; x: number; y: number }) {
+    if (!sheet || !stage) return;
+    const k = Math.max(1, Math.min(4, to.k));
+    const keep = (at: number, start: number, length: number, room: number, loose: number) =>
+      length * k <= room ? loose : Math.max(room - start - length * k, Math.min(-start, at));
+    zoom = {
+      k,
+      x: keep(
+        to.x,
+        sheet.offsetLeft,
+        sheet.offsetWidth,
+        stage.clientWidth,
+        (stage.clientWidth - sheet.offsetWidth * k) / 2 - sheet.offsetLeft,
+      ),
+      y: keep(to.y, sheet.offsetTop, sheet.offsetHeight, stage.clientHeight, 0),
+    };
+  }
+
   /** A press that moves is a drag, which scrolls; one that stays put is a click, or a pick while pointing. */
-  let press: { y: number; dragged: boolean } | undefined;
+  let press: { x: number; y: number; dragged: boolean } | undefined;
+  /** The fingers on the page; with two, where they were and how the picture was. */
+  const fingers = new Map<number, Spot>();
+  let pinch: { apart: number; x: number; y: number; from: typeof zoom } | undefined;
+  function between() {
+    const [a, b] = [...fingers.values()] as [Spot, Spot];
+    const box = stage!.getBoundingClientRect();
+    return {
+      apart: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      x: (a.x + b.x) / 2 - box.left - sheet!.offsetLeft,
+      y: (a.y + b.y) / 2 - box.top - sheet!.offsetTop,
+    };
+  }
   function down(event: PointerEvent) {
     if (!live) return;
-    press = { y: event.clientY, dragged: false };
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     sheet!.setPointerCapture(event.pointerId);
+    if (fingers.size === 2) {
+      press = undefined;
+      pinch = { ...between(), from: zoom };
+    } else press = { x: event.clientX, y: event.clientY, dragged: false };
   }
   function drag(event: PointerEvent) {
+    if (fingers.has(event.pointerId)) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch && fingers.size === 2) {
+      const { apart, x, y } = between();
+      const k = Math.max(1, Math.min(4, (pinch.from.k * apart) / pinch.apart));
+      const by = k / pinch.from.k;
+      return place({ k, x: x - (pinch.x - pinch.from.x) * by, y: y - (pinch.y - pinch.from.y) * by });
+    }
     if (!press || pointing) return;
-    const by = press.y - event.clientY;
-    if (!press.dragged && Math.abs(by) < 8) return;
-    press = { y: event.clientY, dragged: true };
-    scroll(spot(event), (by / sheet!.getBoundingClientRect().height) * shown.height);
+    const [across, by] = [press.x - event.clientX, press.y - event.clientY];
+    if (!press.dragged && Math.hypot(across, by) < 8) return;
+    press = { x: event.clientX, y: event.clientY, dragged: true };
+    // The picture moves as far as it goes; then the page itself scrolls.
+    const was = zoom.y;
+    place({ k: zoom.k, x: zoom.x - across, y: zoom.y - by });
+    const left = by + (zoom.y - was);
+    if (Math.abs(left) > 0.5) scroll(spot(event), (left / sheet!.getBoundingClientRect().height) * shown.height);
+  }
+  function lift(event: PointerEvent) {
+    fingers.delete(event.pointerId);
+    if (fingers.size < 2) pinch = undefined;
   }
   function up(event: PointerEvent) {
     const was = press;
+    lift(event);
     press = undefined;
     if (!was || was.dragged) return;
     if (pointing) return void pick(spot(event));
@@ -188,11 +245,81 @@
       .then(() => host.call("click", { ...where, accept }))
       .then(
         (told) => {
-          const [first] = (told as { asked?: string[] } | undefined)?.asked ?? [];
+          const { asked: questions, field: into } = (told ?? {}) as { asked?: string[]; field?: Field };
+          void typeInto(into);
+          const [first] = questions ?? [];
           if (first) asked = { what: first.replace(/^\w+ /, "").replace(/: declined$/, ""), at: where };
         },
         (e) => void (error = e instanceof Error ? e.message : String(e)),
       );
+  }
+
+  /** With fingers, the field being typed into and what its box says. */
+  const touch = matchMedia("(pointer: coarse)").matches;
+  let field = $state<Field>();
+  let text = $state("");
+  let box = $state<HTMLInputElement>();
+  let writing: ReturnType<typeof setTimeout> | undefined;
+  /** The page's keyboard is in this field now, or in none. */
+  async function typeInto(into: Field | undefined) {
+    if (!touch) return;
+    field = into;
+    text = into?.value ?? "";
+    await tick();
+    // The keyboard that came up with the tap stays for the box, and goes when there is nothing to type into.
+    if (!into) keys?.blur();
+    else box?.focus({ preventScroll: true });
+    reveal();
+  }
+  /** Brings the field into what the keyboard leaves of the stage. */
+  function reveal() {
+    if (!sheet || !stage) return;
+    const middle = field ? ((field.box.y + field.box.height / 2) / shown.height) * sheet.offsetHeight * zoom.k : 0;
+    place({ ...zoom, y: field ? stage.clientHeight / 2 - middle : zoom.y });
+  }
+  $effect(() => {
+    if (!stage) return;
+    const resized = new ResizeObserver(() => reveal());
+    resized.observe(stage);
+    return () => resized.disconnect();
+  });
+  function write() {
+    clearTimeout(writing);
+    if (writing) send("write", text);
+    writing = undefined;
+  }
+  function changed() {
+    clearTimeout(writing);
+    writing = setTimeout(write, field?.letters ? 1200 : 300);
+  }
+  /** What was typed reaches the page first. Next goes to the field after this one; Enter does what it does there. */
+  function next() {
+    write();
+    sent = sent
+      .then(() => host.call("next"))
+      .then(
+        (told) => typeInto((told as { field?: Field }).field),
+        (e) => void (error = e instanceof Error ? e.message : String(e)),
+      );
+  }
+  function enter() {
+    write();
+    send("press", "Enter");
+    void typeInto(undefined);
+  }
+  /** The person is done with what they were handed. */
+  async function finish() {
+    write();
+    flush();
+    await sent;
+    await session.answer(handed!.id, "done");
+    session.showView();
+  }
+  /** A question about what goes to a site is in the conversation. */
+  async function toQuestion() {
+    session.showView();
+    await tick();
+    document.getElementById(blockId(session))?.scrollIntoView({ block: "center" });
   }
 
   /** Letters typed in quick succession go to the page together; a key such as Enter goes after them. */
@@ -265,6 +392,7 @@
     <p class="heading">
       <span title={heading}>{heading}</span>{#if heading !== site}<small>{site}</small>{/if}
     </p>
+    {#if handed}<button type="button" class="ui-button" data-variant="primary" onclick={finish}>Done</button>{/if}
     <button
       type="button"
       aria-label="Page actions"
@@ -327,7 +455,7 @@
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  <div class="stage">
+  <div class="stage" bind:this={stage}>
     {#if picture}
       <!-- The page takes a pointer as a page does; the keyboard reaches it through the field inside. -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -336,13 +464,18 @@
         class:live
         class:pointing
         class:asleep
+        class:typing={!!field}
+        style:transform={zoom.k > 1 || zoom.x || zoom.y ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.k})` : undefined}
         style:--w={shown.width}
         style:--h={shown.height}
         bind:this={sheet}
         onpointerdown={down}
         onpointermove={drag}
         onpointerup={up}
-        onpointercancel={() => (press = undefined)}
+        onpointercancel={(event) => {
+          lift(event);
+          press = undefined;
+        }}
         onwheel={(event) => live && !pointing && scroll(spot(event), event.deltaY)}
       >
         <img
@@ -389,12 +522,51 @@
     {/if}
   </div>
 
+  {#if field}
+    <form
+      class="typing-in"
+      onsubmit={(event) => {
+        event.preventDefault();
+        enter();
+      }}
+    >
+      <label>
+        <span>{field.label}</span>
+        <input
+          class="ui-input"
+          type={field.type === "password" ? "password" : "text"}
+          inputmode={field.type === "email"
+            ? "email"
+            : field.type === "tel"
+              ? "tel"
+              : field.type === "number" || field.letters
+                ? "numeric"
+                : undefined}
+          autocapitalize="off"
+          autocomplete="off"
+          spellcheck="false"
+          enterkeyhint="go"
+          bind:this={box}
+          bind:value={text}
+          oninput={changed}
+        />
+      </label>
+      <button type="button" aria-label="Next field" title="Next field" onpointerdown={(event) => event.preventDefault()} onclick={next}>
+        {@render icon("later")}
+      </button>
+    </form>
+  {/if}
   {#if step?.problems.length}
     <ul class="problems" aria-label="What the page reported at this step">
       {#each step.problems as problem, i (i)}<li>{problem}</li>{/each}
     </ul>
   {/if}
-  {#if step || asked || pointed || pointing || asleep}
+  {#if question?.asking.browser === "send"}
+    <div class="status">
+      <p class="where" role="status">{question.title}</p>
+      <button type="button" class="words" onclick={toQuestion}>See what goes</button>
+    </div>
+  {:else if step || asked || pointed || pointing || asleep}
     <div class="status">
       <p class="where" role="status">
         {#if step}Step {at + 1} of {steps.length}
@@ -517,7 +689,7 @@
   .sizes span {
     flex: 1;
   }
-  button {
+  button:where(:not(:global(.ui-button))) {
     display: grid;
     place-items: center;
     flex: none;
@@ -536,7 +708,7 @@
     width: 1rem;
     height: 1rem;
   }
-  button:hover:not(:disabled),
+  button:where(:not(:global(.ui-button))):hover:not(:disabled),
   .menu > a:hover {
     background: var(--accent);
     color: var(--foreground);
@@ -566,6 +738,8 @@
     justify-content: center;
     align-items: flex-start;
     padding: 0.75rem;
+    position: relative;
+    overflow: hidden;
     container-type: size;
   }
   /* On a phone the page has the whole sheet. */
@@ -586,6 +760,37 @@
     box-shadow:
       0 0 0 1px var(--border),
       0 1px 4px rgb(0 0 0 / 0.1);
+    transform-origin: 0 0;
+  }
+  /* The keyboard takes half the screen: the page stays as wide as it was, and the field is brought into view. */
+  .page.typing {
+    width: min(100cqw, calc(var(--w) * 1px));
+  }
+  .typing-in {
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+    background: var(--background);
+    border-top: 1px solid var(--border);
+  }
+  .typing-in label {
+    flex: 1;
+    min-width: 0;
+  }
+  .typing-in span {
+    display: block;
+    margin: 0 0 0.25rem 0.125rem;
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
+  }
+  /* 16 px, so a phone does not zoom in on it. */
+  .typing-in input {
+    width: 100%;
+    height: 2.75rem;
+    font-size: 16px;
   }
   /* A finger on the live page scrolls the page, not the panel around it. */
   .page.live {
@@ -716,7 +921,7 @@
   }
   /* Fingers need more than a pointer does, whatever the panel's width. */
   @media (pointer: coarse) {
-    button {
+    button:where(:not(:global(.ui-button))) {
       width: 2.75rem;
       height: 2.75rem;
     }
