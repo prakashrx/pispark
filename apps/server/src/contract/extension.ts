@@ -57,12 +57,19 @@ export interface Placement {
   badge?: string | number;
   /** At `session.view`: about half the screen beside the conversation, not a column. */
   wide?: boolean;
+  /** At `session.view`: on a phone it rises as a sheet over the conversation, instead of taking its place. */
+  sheet?: boolean;
   /**
    * At `item.tool:<name>`: keep the tool's calls in the conversation's activity line, in these
    * words, with the component as what a call's row shows once opened. Without it the component is
    * the whole call.
    */
   activity?: ToolWords;
+  /**
+   * At `item.tool:<name>`: calls one after another, of this tool and of others placed with the same
+   * group, are one component, with `{ calls, live }` as its `data`.
+   */
+  group?: string;
 }
 /** A placed component: change what it shows, ask for it to be shown (a view), or take it away. */
 export interface Placed {

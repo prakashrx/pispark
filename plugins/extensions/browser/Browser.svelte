@@ -2,8 +2,10 @@
   /**
    * The page a session's browser has open: live, asleep, or as it was after one of the steps taken
    * on it. Live, the person can use it (click, type, scroll) and point at something to talk about.
+   * Its bar says what the agent is doing and where; everything else is behind ⋯.
    */
   import type { Host, Session } from "@pispark/extension";
+  import { siteOf } from "./shown.svelte";
 
   type Size = { width: number; height: number };
   type Spot = { x: number; y: number };
@@ -11,13 +13,25 @@
   type Pointed = { name: string; words: string; box: { x: number; y: number; width: number; height: number } };
   let {
     url = "",
+    title = "",
+    doing = "",
     size = { width: 1280, height: 800 },
     frame = 0,
     steps = [],
     asleep = false,
     host,
     session,
-  }: { url?: string; size?: Size; frame?: number; steps?: Step[]; asleep?: boolean; host: Host; session: Session } = $props();
+  }: {
+    url?: string;
+    title?: string;
+    doing?: string;
+    size?: Size;
+    frame?: number;
+    steps?: Step[];
+    asleep?: boolean;
+    host: Host;
+    session: Session;
+  } = $props();
 
   const SIZES = [
     ["phone", "Phone", 390],
@@ -43,12 +57,18 @@
   let fresh = $state<number | undefined>();
   let sheet = $state<HTMLElement>();
   let keys = $state<HTMLInputElement>();
+  let menu = $state<HTMLElement>();
+  let more = $state<HTMLElement>();
 
   const at = $derived(steps.findIndex((step) => step.n === chosen));
   const step = $derived(at < 0 ? undefined : steps[at]);
   const last = $derived(steps.at(-1));
   const shown = $derived(step?.size ?? size);
   const address = $derived(step?.url ?? url);
+  const site = $derived(siteOf(address));
+  const working = $derived(session.doc?.status === "running");
+  /** What the bar says: the step being looked at, what the agent is doing, or the page's title. */
+  const heading = $derived(step?.what ?? ((working && doing) || title || site));
   const picture = $derived(step ? host.file(`step-${step.picture}.jpg`) : frame ? host.file(`page-${frame}.jpg`) : undefined);
   /** The page can be used: it is the live one and the browser is awake. */
   const live = $derived(!step && !asleep);
@@ -97,6 +117,18 @@
       busy = false;
     }
   }
+
+  /** The menu hangs from its button, inside the window. */
+  function hang() {
+    const from = more!.getBoundingClientRect();
+    menu!.style.top = `${from.bottom + 4}px`;
+    menu!.style.right = `${Math.max(8, innerWidth - from.right)}px`;
+  }
+  /** Something chosen in the menu, which closes with it. */
+  const choose = (then: () => unknown) => () => {
+    menu?.hidePopover();
+    void then();
+  };
 
   /** What the person does on the page goes to it in the order it was done. */
   let sent = Promise.resolve();
@@ -221,6 +253,7 @@
     {:else if name === "tablet"}<rect x="4" y="2.5" width="16" height="19" rx="2" /><path d="M11 18h2" />
     {:else if name === "desktop"}<rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 21h8M12 17v4" />
     {:else if name === "sleep"}<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />
+    {:else if name === "more"}<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.6" />
     {:else if name === "earlier"}<path d="m15 18-6-6 6-6" />
     {:else if name === "later"}<path d="m9 18 6-6-6-6" />
     {/if}
@@ -229,45 +262,68 @@
 
 <div class="browser">
   <div class="bar" use:bar>
-    <button type="button" aria-label="Back a page" title="Back a page" disabled={busy} onclick={() => ask("back")}>
-      {@render icon("back")}
-    </button>
-    <button type="button" aria-label="Reload" title="Reload" disabled={busy} onclick={() => ask("reload")}>
-      {@render icon("reload")}
-    </button>
-    <form
-      class="address"
-      onsubmit={(event) => {
-        event.preventDefault();
-        if (going?.trim()) void ask("go", going.trim()).then(() => (going = undefined));
-      }}
-    >
-      <input
-        type="text"
-        inputmode="url"
-        autocapitalize="off"
-        autocomplete="off"
-        spellcheck="false"
-        aria-label="Address"
-        title={address}
-        value={going ?? address.replace(/^https?:\/\//, "")}
-        oninput={(event) => (going = event.currentTarget.value)}
-        onblur={() => (going = undefined)}
-      />
-    </form>
+    <p class="heading">
+      <span title={heading}>{heading}</span>{#if heading !== site}<small>{site}</small>{/if}
+    </p>
     <button
       type="button"
-      aria-label="Point at something"
-      title="Point at something to add it to your reply"
-      aria-pressed={pointing}
-      disabled={!live}
-      onclick={point}
+      aria-label="Page actions"
+      title="Page actions"
+      popovertarget={`browser-menu-${session.id}`}
+      bind:this={more}
+      onclick={hang}
     >
-      {@render icon("point")}
+      {@render icon("more")}
     </button>
-    <a class="tap" href={address} target="_blank" rel="noreferrer" aria-label="Open in my own browser" title="Open in my own browser">
-      {@render icon("outside")}
-    </a>
+    <div class="menu" id={`browser-menu-${session.id}`} popover="auto" bind:this={menu}>
+      <form
+        onsubmit={(event) => {
+          event.preventDefault();
+          const to = going?.trim();
+          if (to) choose(() => ask("go", to).then(() => (going = undefined)))();
+        }}
+      >
+        <input
+          class="ui-input"
+          type="text"
+          inputmode="url"
+          autocapitalize="off"
+          autocomplete="off"
+          spellcheck="false"
+          aria-label="Address"
+          title={address}
+          value={going ?? address.replace(/^https?:\/\//, "")}
+          oninput={(event) => (going = event.currentTarget.value)}
+        />
+      </form>
+      <button type="button" disabled={busy} onclick={choose(() => ask("back"))}>{@render icon("back")}Back a page</button>
+      <button type="button" disabled={busy} onclick={choose(() => ask("reload"))}>{@render icon("reload")}Reload</button>
+      <button type="button" disabled={!live} onclick={choose(point)}>{@render icon("point")}Point at something</button>
+      <a href={address} target="_blank" rel="noreferrer" onclick={choose(() => {})}>{@render icon("outside")}Open in my own browser</a>
+      <div class="sizes" role="group" aria-label="Page size">
+        <span>Page size</span>
+        {#each SIZES as [key, label, width] (key)}
+          <button
+            type="button"
+            aria-label={label}
+            title={`${label} · ${width} px wide`}
+            aria-pressed={size.width === width}
+            disabled={busy}
+            onclick={choose(() => ask("size", key))}
+          >
+            {@render icon(key)}
+          </button>
+        {/each}
+      </div>
+      {#if steps.length}
+        <button type="button" onclick={choose(() => (chosen = steps.at(-1)!.n))}>
+          {@render icon("earlier")}Look back through the steps
+        </button>
+      {/if}
+      <button type="button" disabled={busy || asleep} onclick={choose(() => ask("sleep"))}>
+        {@render icon("sleep")}Put the browser to sleep
+      </button>
+    </div>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -338,52 +394,31 @@
       {#each step.problems as problem, i (i)}<li>{problem}</li>{/each}
     </ul>
   {/if}
-  <div class="status">
-    <p class="where" role="status">
-      {#if step}Step {at + 1} of {steps.length} · {step.what}
-      {:else if asked}The page asked: {asked.what}
-      {:else if pointed}Added to your reply: {pointed.name}
-      {:else if pointing}Tap what you mean
-      {:else if asleep}<span class="dot" aria-hidden="true"></span>Asleep
-      {:else}<span class="dot live" aria-hidden="true"></span>Live{/if}
-    </p>
-    {#if step}<button type="button" class="words" onclick={() => (chosen = undefined)}>Back to live</button>{/if}
-    {#if asked && !step}
-      <button type="button" class="words" onclick={() => click(asked!.at, true)}>Yes</button>
-      <button type="button" class="words" onclick={() => (asked = undefined)}>No</button>
-    {/if}
-    <div class="sizes" role="group" aria-label="Page size">
-      {#each SIZES as [key, label, width] (key)}
-        <button
-          type="button"
-          aria-label={label}
-          title={`${label} · ${width} px wide`}
-          aria-pressed={size.width === width}
-          disabled={busy}
-          onclick={() => ask("size", key)}
-        >
-          {@render icon(key)}
+  {#if step || asked || pointed || pointing || asleep}
+    <div class="status">
+      <p class="where" role="status">
+        {#if step}Step {at + 1} of {steps.length}
+        {:else if asked}The page asked: {asked.what}
+        {:else if pointed}Added to your reply: {pointed.name}
+        {:else if pointing}Tap what you mean
+        {:else}Asleep{/if}
+      </p>
+      {#if step}
+        <button type="button" aria-label="Earlier step" title="Earlier step" disabled={at === 0} onclick={() => move(-1)}>
+          {@render icon("earlier")}
         </button>
-      {/each}
+        <button type="button" aria-label="Later step" title="Later step" disabled={step === last} onclick={() => move(1)}>
+          {@render icon("later")}
+        </button>
+        <button type="button" class="words" onclick={() => (chosen = undefined)}>Back to live</button>
+      {:else if asked}
+        <button type="button" class="words" onclick={() => click(asked!.at, true)}>Yes</button>
+        <button type="button" class="words" onclick={() => (asked = undefined)}>No</button>
+      {:else if pointing}
+        <button type="button" class="words" onclick={point}>Cancel</button>
+      {/if}
     </div>
-    {#if steps.length}
-      <button type="button" aria-label="Earlier step" title="Earlier step" disabled={at === 0} onclick={() => move(-1)}>
-        {@render icon("earlier")}
-      </button>
-      <button type="button" aria-label="Later step" title="Later step" disabled={!step} onclick={() => move(1)}>
-        {@render icon("later")}
-      </button>
-    {/if}
-    <button
-      type="button"
-      aria-label="Put the browser to sleep"
-      title="Put the browser to sleep: it frees its memory and wakes when it is used"
-      disabled={busy || asleep}
-      onclick={() => ask("sleep")}
-    >
-      {@render icon("sleep")}
-    </button>
-  </div>
+  {/if}
 </div>
 
 <style>
@@ -417,33 +452,72 @@
   p {
     margin: 0;
   }
-  .address {
-    flex: 1 1 6rem;
+  /* What the agent is doing, and where. */
+  .heading {
+    flex: 1;
     min-width: 0;
-    margin: 0 0.25rem;
+    padding: 0.25rem 0.5rem;
+    line-height: 1.3;
+    font-weight: 500;
   }
-  .address input {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 0.25rem 0.625rem;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: var(--muted);
-    color: var(--muted-foreground);
-    font: inherit;
+  .heading > * {
+    display: block;
+    overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .address input:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 1px;
+  .heading small {
+    font-size: var(--text-xs);
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .menu {
+    position: fixed;
+    inset: auto;
+    width: 17rem;
+    max-height: 80dvh;
+    margin: 0;
+    padding: 0.375rem;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--popover, var(--background));
     color: var(--foreground);
+    box-shadow: var(--shadow-popover);
+  }
+  .menu form {
+    margin: 0 0 0.25rem;
+  }
+  .menu input {
+    width: 100%;
+  }
+  .menu > button,
+  .menu > a {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    height: auto;
+    min-height: 2.25rem;
+    padding: 0 0.625rem;
+    border-radius: var(--radius-sm);
+    color: var(--foreground);
+    text-decoration: none;
+  }
+  .menu :global(svg) {
+    color: var(--muted-foreground);
   }
   .sizes {
     display: flex;
+    align-items: center;
     gap: 0.125rem;
+    min-height: 2.25rem;
+    padding: 0 0.25rem 0 0.625rem;
   }
-  button,
-  .tap {
+  .sizes span {
+    flex: 1;
+  }
+  button {
     display: grid;
     place-items: center;
     flex: none;
@@ -458,12 +532,12 @@
     cursor: pointer;
   }
   button svg,
-  .tap svg {
+  .menu > a svg {
     width: 1rem;
     height: 1rem;
   }
   button:hover:not(:disabled),
-  .tap:hover {
+  .menu > a:hover {
     background: var(--accent);
     color: var(--foreground);
   }
@@ -476,7 +550,7 @@
     cursor: default;
   }
   button:focus-visible,
-  .tap:focus-visible {
+  .menu > a:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 1px;
   }
@@ -493,6 +567,12 @@
     align-items: flex-start;
     padding: 0.75rem;
     container-type: size;
+  }
+  /* On a phone the page has the whole sheet. */
+  @container (max-width: 480px) {
+    .stage {
+      padding: 0;
+    }
   }
   /* As wide as the stage lets it be at the page's own proportions, and never larger than life. */
   .page {
@@ -613,19 +693,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* Live is a filled dot and asleep a hollow one, beside the word. */
-  .dot {
-    flex: none;
-    box-sizing: border-box;
-    width: 0.5rem;
-    height: 0.5rem;
-    border: 1.5px solid var(--muted-foreground);
-    border-radius: 50%;
-  }
-  .dot.live {
-    border-color: var(--success, #15803d);
-    background: var(--success, #15803d);
-  }
   .quiet {
     color: var(--muted-foreground);
     align-self: center;
@@ -649,17 +716,16 @@
   }
   /* Fingers need more than a pointer does, whatever the panel's width. */
   @media (pointer: coarse) {
-    button,
-    .tap {
+    button {
       width: 2.75rem;
       height: 2.75rem;
     }
+    .menu > button,
+    .menu > a {
+      min-height: 2.75rem;
+    }
     button.words {
       width: auto;
-    }
-    .address input {
-      padding: 0.5rem 0.625rem;
-      font-size: 16px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

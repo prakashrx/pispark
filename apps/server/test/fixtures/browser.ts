@@ -65,8 +65,11 @@ interface Offer {
   attention?: boolean;
   component?: URL;
   files?: string;
+  group?: string;
   props?: {
     url: string;
+    title?: string;
+    doing?: string;
     asleep?: boolean;
     size: { width: number };
     frame: number;

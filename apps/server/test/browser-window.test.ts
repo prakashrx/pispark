@@ -90,10 +90,24 @@ live("a stop ends a call at once; the session's end closes the browser", async (
   await assert.rejects(tools.run("look", {}), /No page is open/);
   assert.deepEqual(tools.view(), { point: "session.view", key: "browser" }, "the view goes when the browser closes");
   assert.deepEqual(
-    readdirSync(folder).filter((file) => file.endsWith(".jpg")),
+    readdirSync(folder).filter((file) => /^page-/.test(file)),
     [],
-    "and its pictures with it",
+    "and its live picture with it",
   );
+  assert.ok(readdirSync(folder).includes("step-1.jpg"), "the steps' pictures stay: the conversation shows them");
+});
+
+live("a first page fits the person's screen, and steps count on from an earlier run's", async ({ dir, origin }) => {
+  const own = session(dir);
+  const before = readdirSync(join(dir, "extensions", "browser")).filter((file) => /^step-/.test(file)).length;
+  const { calls } = own.drawn.find((each) => each.point === "session.input.above")!;
+  await calls!.screen!({ width: 412, height: 915 });
+  const { text } = await own.run("open", { url: `${origin}/kit` });
+  assert.match(text, /\nSize: 412×771\n/);
+  assert.ok(own.view()!.props!.steps[0]!.picture > before, "an earlier picture is never written over");
+  await calls!.screen!({ width: 1440, height: 900 });
+  assert.match((await own.run("look", { depth: 1 })).text, /\nSize: 412×771\n/, "a page that is open keeps its size");
+  await own.end();
 });
 
 live("an unused browser closes, and the next use starts a clean one", async ({ origin }) => {

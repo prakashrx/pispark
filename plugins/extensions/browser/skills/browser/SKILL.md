@@ -9,7 +9,8 @@ You have a browser of your own for this session. It starts when you first use it
 
 ## The user shares the page
 
-- The user sees the page live in the session's **Browser** view, with each thing you do as a step they can go back to. It opens beside the conversation the first time you open a page. After that they reach it from the line above the reply box, from the "Opened …" line in the conversation, or by typing `/browser` (with an address, to open one themselves).
+- **Say what each call is for** in `doing`: a few plain words, such as "Setting the price to under $150". The user reads them beside a small live picture in the conversation while you work. Afterwards it folds to one line with the steps as pictures. They can open the page from it, or by typing `/browser` (with an address, to open one themselves).
+- **Leave `size` out unless it matters.** The first page then fits the user's screen: a phone's page when they are on their phone.
 - **They can use the page too:** go to an address, click, type, scroll. Your next reading starts with what they did since you last looked. Take it into account before you act.
 - **They can point at something.** Their message then carries a reference such as `[button "Save" · #save · localhost:5173/orders]`: what it is, a selector that finds it, and the page. Use the selector as a `target`, or with `in` to read that part. The page is already open: read it with `browser_look`. Opening it again loads it afresh and loses what they did.
 - **The browser sleeps when unused** and wakes at the same address when you or they use it. The reply says so, because the page was loaded again and anything unsaved in it is gone.

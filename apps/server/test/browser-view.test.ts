@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { liveTests, session } from "./fixtures/browser.js";
 
@@ -80,10 +80,8 @@ live("the person uses the page from the view and points at it, and the agent is 
   assert.doesNotMatch((await tools.run("look", { depth: 1 })).text, /the person/i, "told once");
 });
 
-live("an unused browser sleeps: the view and the line stay, and any use wakes it where it was", async ({ tools, origin }) => {
-  const line = () => tools.drawn.findLast((each) => each.point === "session.input.above")!;
-  assert.ok(line().component && existsSync(line().component!), "one line above the reply box leads to the browser");
-  assert.deepEqual(line().props, { url: `${origin}/kit`, asleep: false });
+live("an unused browser sleeps: the view stays, and any use wakes it where it was", async ({ tools, origin }) => {
+  assert.equal(tools.view()!.props!.url, `${origin}/kit`);
   // The live picture is written a moment after the page is watched.
   while (!tools.view()!.props!.frame) await setTimeout(20);
   const steps = tools.view()!.props!.steps.length;
@@ -92,7 +90,6 @@ live("an unused browser sleeps: the view and the line stay, and any use wakes it
   assert.ok(asleep.component && asleep.props?.asleep, "the view stays while the browser sleeps");
   assert.equal(asleep.props.steps.length, steps, "with its steps");
   assert.ok(readdirSync(asleep.files!).includes(`page-${asleep.props.frame}.jpg`), "and the page as it last looked");
-  assert.deepEqual(line().props, { url: `${origin}/kit`, asleep: true });
 
   const woken = await tools.run("look", { depth: 1 });
   assert.match(woken.text, /^The browser had gone to sleep and opened this page again: anything unsaved in it is gone\.\nPage: Kit\n/);

@@ -76,6 +76,8 @@ export type Segment =
   | { kind: "answered"; key: string; answered: Answered }
   /** A tool call drawn by the component its extension placed at `item.tool:<name>`. */
   | { kind: "view"; key: string; point: string; call: ToolCall }
+  /** Calls one after another that their extension draws together, by the first one's component. */
+  | { kind: "calls"; key: string; point: string; group: string; calls: ToolCall[]; live: boolean }
   /**
    * Where a reply ended early: cancelled, or failed and why (with the provider's words). `latest`:
    * the session's last reply, which Retry can follow.
@@ -241,6 +243,8 @@ export function buildTurns(
     placed?: (point: string) => boolean;
     /** A tool's words, when its extension keeps its calls in the activity line. */
     activity?: (tool: string) => ToolWords | undefined;
+    /** The group a tool's calls are drawn in, when its extension draws them together. */
+    group?: (tool: string) => string | undefined;
   },
 ): Turn[] {
   const results = new Map<string, Item>();
@@ -376,6 +380,14 @@ export function buildTurns(
           const words = options.activity?.(call.name);
           if (words) call.activity = words;
           else if (options.placed?.(point)) {
+            const group = options.group?.(call.name);
+            if (group) {
+              // A thought between two calls does not end the work they are part of.
+              const before = turn.segments.findLast((segment) => segment.kind !== "thinking");
+              if (before?.kind === "calls" && before.group === group) before.calls.push(call);
+              else emit(turn, { kind: "calls", key: `calls.${call.id}`, point, group, calls: [call], live: false });
+              return;
+            }
             emit(turn, { kind: "view", key: `view.${call.id}`, point, call });
             return;
           }
@@ -455,6 +467,8 @@ export function buildTurns(
     last.running = options.running;
     const tail = last.segments.at(-1);
     if (options.running && tail?.kind === "activity") tail.live = true;
+    const work = last.segments.findLast((segment) => segment.kind !== "thinking");
+    if (options.running && work?.kind === "calls") work.live = true;
   }
   return turns;
 }

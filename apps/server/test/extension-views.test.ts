@@ -63,7 +63,7 @@ test("extensions show components with Pi's bus: points, props, calls back, entri
     const notices = () => noticeText(runtime, session.id);
 
     // Placed while the extension loaded; each shows once compiled.
-    await eventually(() => views().length === 8);
+    await eventually(() => views().length === 9);
     assert.deepEqual(
       views().map(({ point, key, props }) => ({ point, key, props })),
       [
@@ -74,6 +74,7 @@ test("extensions show components with Pi's bus: points, props, calls back, entri
         { point: "session.details", key: "notes", props: { text: "Fixture details panel" } },
         { point: "session.header", key: "", props: { text: "Fixture banner" } },
         { point: "item.tool:shout", key: "", props: undefined },
+        { point: "item.tool:chant", key: "", props: undefined },
         { point: "item.custom:note", key: "", props: undefined },
       ],
     );
@@ -158,7 +159,7 @@ test("host.call over HTTP is a plain request and response: many calls never bloc
     const address = server.address() as AddressInfo;
     const base = `http://127.0.0.1:${address.port}`;
     const session = await runtime.create({ folder: await h.folder("work") });
-    await eventually(() => runtime.session(session.id).extensions.views.length === 8);
+    await eventually(() => runtime.session(session.id).extensions.views.length === 9);
     const call = (body: unknown) =>
       fetch(`${base}/api/sessions/${session.id}/calls`, {
         method: "POST",
@@ -295,13 +296,13 @@ test("a host that names no points offers only the items of the history", async (
     await addViewExtension(h.home, "default");
     const runtime = new SessionRuntime({ ...h.configuration, points: undefined });
     const session = await runtime.create({ folder: await h.folder("work") });
-    await eventually(() => runtime.session(session.id).extensions.views.length === 2);
+    await eventually(() => runtime.session(session.id).extensions.views.length === 3);
     assert.deepEqual(
       runtime
         .session(session.id)
         .extensions.views.map((v) => v.point)
         .sort(),
-      ["item.custom:note", "item.tool:shout"],
+      ["item.custom:note", "item.tool:chant", "item.tool:shout"],
     );
     assert.ok(noticeText(runtime, session.id).some((n) => /unknown point session\.input\.above/.test(n)));
     await runtime.shutdown();
@@ -317,7 +318,7 @@ test("session.view takes offers: a key and a title each, six at most, requests t
     await addViewExtension(h.home, "default");
     const runtime = new SessionRuntime(h.configuration);
     const session = await runtime.create({ folder: await h.folder("work") });
-    await eventually(() => runtime.session(session.id).extensions.views.length === 8);
+    await eventually(() => runtime.session(session.id).extensions.views.length === 9);
     const offers = () =>
       runtime
         .session(session.id)
@@ -392,6 +393,20 @@ test("session.view takes offers: a key and a title each, six at most, requests t
     await eventually(() => refused("session.input.below takes no wide: only a view does") === 1);
     await offer({ key: "b", title: "Second" });
     await eventually(() => wide()[1] === undefined);
+
+    // A view may rise as a sheet on a phone; only a view does.
+    await offer({ key: "b", title: "Second", sheet: true });
+    await eventually(() => runtime.session(session.id).extensions.views.some((v) => v.key === "b" && v.sheet === true));
+    await emit({ point: "session.input.below", sheet: true });
+    await eventually(() => refused("session.input.below takes no sheet: only a view does") === 1);
+
+    // Tools may have their calls drawn together; only a tool does, and not in the activity line as well.
+    await emit({ point: "item.tool:look", group: "looking" });
+    await eventually(() => runtime.session(session.id).extensions.views.some((v) => v.group === "looking"));
+    await emit({ point: "session.input.below", group: "looking" });
+    await eventually(() => refused("session.input.below takes no group: only a tool does") === 1);
+    await emit({ point: "item.tool:look", group: "looking", activity: { doing: "a", done: "b" } });
+    await eventually(() => refused("a tool is in the activity line or in a group, not both") === 1);
 
     // A tool may keep its calls in the activity line, in words of its own; only a tool does.
     const words = () => runtime.session(session.id).extensions.views.find((v) => v.point === "item.tool:look")?.activity;

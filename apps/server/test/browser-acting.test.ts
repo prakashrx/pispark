@@ -10,8 +10,12 @@ live("three tools, and nothing is open until one is used", async ({ tools }) => 
   assert.equal(tools.view(), undefined, "no view is offered before a page is open");
   assert.deepEqual(
     tools.drawn.map((each) => [each.point, !!each.component && existsSync(each.component)]),
-    [["item.tool:browser_open", true]],
-    "a page the agent opens is drawn in the conversation by the extension's own component",
+    ["item.tool:browser_open", "item.tool:browser_look", "item.tool:browser_act", "session.input.above"].map((point) => [point, true]),
+  );
+  assert.deepEqual(
+    tools.drawn.map((each) => each.group),
+    ["browser", "browser", "browser", undefined],
+    "a stretch of browser calls is one thing in the conversation",
   );
   await assert.rejects(tools.run("look", {}), /No page is open\. Open one with browser_open\./);
   await assert.rejects(tools.run("open", { url: "file:///etc/passwd" }), /Only web addresses|web address/);
@@ -53,11 +57,7 @@ live("the Browser view shows the page live and keeps each step, with where the a
     tools.offers.every((offer) => offer.wide === true),
     "a page needs room: the view asks for half the screen",
   );
-  assert.deepEqual(
-    tools.offers.map((offer) => offer.attention ?? false).filter(Boolean),
-    [true],
-    "the view asks to be shown once, when the first page opens",
-  );
+  assert.ok(!tools.offers.some((offer) => offer.attention), "a page that opens never takes the screen: the person opens it");
   assert.equal(view.props?.size.width, 390);
   assert.deepEqual(
     view.props?.steps.map((step) => step.what),

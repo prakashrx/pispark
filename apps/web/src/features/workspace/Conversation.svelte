@@ -5,7 +5,7 @@
   import ResponseTurn from "./ResponseTurn.svelte";
   import { buildTurns } from "./session-turns";
   import UserTurn from "./UserTurn.svelte";
-  import { activityWords, placedPoints } from "./extension-views";
+  import { activityWords, callGroups, placedPoints } from "./extension-views";
   import { useSession, useSessions } from "./session-client.svelte";
   import { sessionName } from "./session-presentation";
   import Icon from "../../lib/ui/Icon.svelte";
@@ -37,6 +37,7 @@
   });
   const placed = $derived(placedPoints(doc?.extensions));
   const activity = $derived(activityWords(doc?.extensions));
+  const groups = $derived(callGroups(doc?.extensions));
   // While your message waits for a summary first, the turn before it is done; the message says so.
   const running = $derived(["running", "cancelling"].includes(session.info?.status ?? "") && !(doc?.compacting && doc.queuedText));
   // The session as turns of ordered segments; extension notices land where they happened. Saved
@@ -49,6 +50,7 @@
       progress: session.progress,
       placed: (point) => placed.has(point),
       activity: (tool) => activity.get(tool),
+      group: (tool) => groups.get(tool),
     }),
   );
 

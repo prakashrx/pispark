@@ -45,6 +45,7 @@ test("an extension's own Svelte components appear at the session's points, answe
   await expect(counter.getByText("Now 1", { exact: true })).toBeVisible();
   await expect(counter.getByText("Count 1", { exact: true })).toBeVisible();
   await expect(counter.getByText("1 pressed here")).toBeVisible();
+  await expect(counter.locator("[data-starts]")).toHaveAttribute("data-starts", "1");
   // The extension's own error reaches the component that called, not the session.
   await counter.getByRole("button", { name: "Jam it" }).click();
   await expect(counter.getByText("The counter is jammed", { exact: true })).toBeVisible();
@@ -266,4 +267,41 @@ test("an extension offers whole views of the session: the person switches, the c
   await expect(second).toBeVisible();
 
   expect(errors).toEqual([]);
+});
+
+test("on a phone a view offered as a sheet rises over the conversation and goes with Close or Back; a tool's calls may be one component", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/new");
+  await page.getByRole("button", { name: "Agent: Default" }).click();
+  await page.getByRole("option", { name: "Extension views", exact: true }).click();
+  const ask = page.getByRole("textbox", { name: "Ask anything", exact: true });
+  await ask.fill('tool:chant:{"word":"om"}');
+  await ask.press("Enter");
+  await expect(page.locator('[data-point="item.tool:chant"]')).toHaveText("Chanted om");
+
+  const reply = page.getByRole("textbox", { name: "Reply to session" });
+  await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
+  await reply.fill("/page sheet");
+  await reply.press("Enter");
+  // One view has no tabs in its sheet: Views opens it.
+  const viewsButton = page.locator("[data-views-toggle]");
+  const sheet = page.getByRole("dialog", { name: "Fixture page" });
+  await viewsButton.click();
+  await expect(sheet.getByRole("heading", { name: "Fixture page" })).toBeVisible();
+  await expect(reply).toBeAttached();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(reply).toBeVisible();
+  await viewsButton.click();
+  await expect(sheet).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+
+  // With room for two columns the same view is beside the conversation.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await viewsButton.click();
+  await expect(page.getByRole("complementary", { name: "Fixture page" })).toBeVisible();
+  await expect(sheet).toHaveCount(0);
 });

@@ -1,0 +1,302 @@
+<script lang="ts" module>
+  import type { Size, Spot } from "./shown.svelte";
+
+  /** One call of a browser tool, as the conversation has it. */
+  export interface Call {
+    id: string;
+    name: string;
+    args?: { doing?: string; url?: string };
+    status: "running" | "done" | "error" | "blocked" | "unfinished";
+    result?: {
+      details?: { url?: string; step?: { picture: number; size: Size; at?: Spot } };
+      parts?: { type: string; text?: string }[];
+    };
+  }
+</script>
+
+<script lang="ts">
+  /**
+   * What the agent did in the browser without a word in between. While it works: one small live
+   * picture with what it is doing, which opens the page. Afterwards: one line, which unfolds to the
+   * steps as pictures.
+   */
+  import type { Host, Session } from "@pispark/extension";
+  import { tick } from "svelte";
+  import Picture from "./Picture.svelte";
+  import { onScreen, pageOf, siteOf } from "./shown.svelte";
+
+  let { calls, live, host, session }: { calls: Call[]; live: boolean; host: Host; session: Session } = $props();
+  let open = $state(false);
+  /** The step shown large. */
+  let large = $state<string>();
+  let block = $state<HTMLElement>();
+  let film = $state<HTMLElement>();
+
+  const page = $derived(pageOf(session));
+  const current = $derived(calls.at(-1)!);
+  const done = $derived(calls.filter((call) => call.status === "done"));
+  /** What changed the page: a reading of it is not a step. */
+  const steps = $derived(done.filter((call) => call.result?.details?.step || call.name === "browser_open"));
+  const last = $derived(steps.at(-1)?.result?.details?.step);
+  const sites = $derived([...new Set(done.flatMap((call) => call.result?.details?.url ?? call.args?.url ?? []).map(siteOf))]);
+  /** Where the picture was taken: an address still being opened is not there yet. */
+  const site = $derived(siteOf(page?.url ?? ""));
+  const size = $derived(page?.size ?? last?.size ?? { width: innerWidth, height: innerHeight });
+  const doing = $derived(calls.findLast((call) => call.args?.doing)?.args?.doing ?? "Opening the page");
+  const newestPicture = $derived(page?.frame ? `page-${page.frame}.jpg` : last && `step-${last.picture}.jpg`);
+  const why = $derived(
+    current.result?.parts
+      ?.find((part) => part.type === "text")
+      ?.text?.split("\n")[0]
+      ?.trim(),
+  );
+  const words = $derived(
+    [
+      sites.length > 1 ? `Browsed ${sites[0]} and ${sites.length - 1} more` : `Browsed ${sites[0] ?? "the web"}`,
+      steps.length > 1 && `${steps.length} steps`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+
+  /** The step just taken marks the live picture for a moment. */
+  let fresh = $state<number>();
+  const newest = $derived(page?.steps.at(-1));
+  $effect(() => {
+    fresh = newest?.n;
+    const timer = setTimeout(() => (fresh = undefined), 1500);
+    return () => clearTimeout(timer);
+  });
+
+  /** Each call gives the component new data: by value, so the watching below starts once and not at each call. */
+  const working = $derived(live);
+  const id = $derived(session.id);
+  $effect(() => {
+    if (!working || !block) return;
+    const at = id;
+    onScreen.set(at, true);
+    const watching = new IntersectionObserver((seen) => onScreen.set(at, seen.at(-1)!.isIntersecting), { threshold: 0.2 });
+    watching.observe(block);
+    const say = () => document.visibilityState === "visible" && void host.call("glance").catch(() => {});
+    say();
+    const saying = setInterval(say, 15_000);
+    document.addEventListener("visibilitychange", say);
+    return () => {
+      watching.disconnect();
+      clearInterval(saying);
+      document.removeEventListener("visibilitychange", say);
+      onScreen.delete(at);
+    };
+  });
+
+  /** Unfolded at the end of the conversation, the steps would start above what shows. */
+  async function unfold() {
+    open = !open;
+    await tick();
+    // After the conversation has moved to keep its end in view.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (open) film?.scrollIntoView({ block: "nearest" });
+  }
+  async function enlarge(id: string, step: HTMLElement) {
+    large = large === id ? undefined : id;
+    await tick();
+    step.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  /** The page as it is now; when the browser has none any more, the one this stretch ended on. */
+  function show() {
+    if (page) return session.showView("browser");
+    void host.call("show", done.at(-1)?.result?.details?.url ?? calls[0]!.args?.url).catch(() => {});
+  }
+</script>
+
+{#if live}
+  <button type="button" class="live" title="Show the page" bind:this={block} onclick={show}>
+    <span class="box" class:upright={size.height > size.width}>
+      <Picture
+        src={newestPicture && host.file(newestPicture)}
+        {size}
+        at={fresh !== undefined && fresh === newest?.n ? newest.at : undefined}
+      />
+    </span>
+    <span class="said">
+      <span class="doing" role="status">{doing}</span>
+      <span class="where">{site}</span>
+    </span>
+  </button>
+{:else if !done.length}
+  <p class="line">
+    {current.name === "browser_open" ? `Could not open ${siteOf(current.args?.url ?? "the page")}` : "Could not use the page"}{why &&
+    current.status === "error"
+      ? `: ${why}`
+      : ""}
+  </p>
+{:else}
+  <button type="button" class="line" aria-expanded={open} onclick={unfold}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+    </svg>
+    <span class="words">{words}</span>
+    <svg
+      class="go"
+      class:open
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      aria-hidden="true"
+    >
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  </button>
+  {#if open}
+    <ul class="film" bind:this={film}>
+      {#each steps as call (call.id)}
+        {@const step = call.result?.details?.step}
+        {@const label = call.args?.doing ?? `Opened ${siteOf(call.args?.url ?? "")}`}
+        <li class:upright={step && step.size.height > step.size.width} class:large={large === call.id}>
+          {#if step}
+            <button type="button" aria-pressed={large === call.id} onclick={(event) => enlarge(call.id, event.currentTarget)}>
+              <span class="box"><Picture src={host.file(`step-${step.picture}.jpg`)} size={step.size} at={step.at} /></span>
+              {label}
+            </button>
+          {:else}{label}{/if}
+        </li>
+      {/each}
+    </ul>
+    <button type="button" class="line" onclick={show}>Show the page</button>
+  {/if}
+{/if}
+
+<style>
+  button {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    width: 100%;
+    padding: 1px;
+    border-radius: var(--radius-md);
+  }
+  .box {
+    flex: none;
+    display: block;
+    width: min(14.5rem, 46%);
+    aspect-ratio: 16 / 10;
+    border-radius: 0.75rem;
+    box-shadow:
+      0 0 0 1px var(--border),
+      var(--shadow-card, 0 1px 4px rgb(0 0 0 / 0.08));
+  }
+  .box.upright {
+    width: 7rem;
+    aspect-ratio: 3 / 4;
+  }
+  .said {
+    flex: 1;
+    min-width: 0;
+  }
+  .doing {
+    display: block;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  .where {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 100%;
+    margin: 0;
+    padding: 0.125rem 0.375rem 0.125rem 0;
+    border-radius: var(--radius-sm);
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
+  }
+  button.line:hover {
+    color: var(--foreground);
+  }
+  .words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  svg {
+    flex: none;
+    width: 0.95rem;
+    height: 0.95rem;
+  }
+  svg.go {
+    width: 0.8rem;
+    height: 0.8rem;
+    color: var(--subtle-foreground);
+  }
+  svg.go.open {
+    transform: rotate(90deg);
+  }
+  /* The steps side by side, in the order they were taken: they scroll sideways when they don't fit. */
+  .film {
+    display: flex;
+    gap: 0.75rem;
+    margin: 0.5rem 0;
+    scroll-margin: 3rem 0;
+    padding: 2px 2px 0.5rem;
+    overflow-x: auto;
+    list-style: none;
+  }
+  .film li {
+    flex: none;
+    width: 13.75rem;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: var(--muted-foreground);
+  }
+  .film li.upright {
+    width: 6.5rem;
+  }
+  .film li.large {
+    width: min(100%, 40rem);
+  }
+  .film li.upright.large {
+    width: min(100%, 20rem);
+  }
+  .film button {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border-radius: 0.625rem;
+  }
+  .film .box {
+    width: 100%;
+    margin-bottom: 0.5rem;
+    border-radius: 0.625rem;
+  }
+  .film .upright .box {
+    aspect-ratio: 3 / 4;
+  }
+  .film .large .box {
+    aspect-ratio: auto;
+  }
+  @media (pointer: coarse) {
+    .line {
+      min-height: 2.25rem;
+    }
+  }
+</style>

@@ -289,6 +289,10 @@
   .own:empty {
     display: none;
   }
+  /* Beside them, the tabs take only the room they need. */
+  .bar:has(.own:not(:empty)) .tabs {
+    flex: 0 1 auto;
+  }
   .bar:has(.own:not(:empty)) {
     padding-left: 0.5rem;
   }
