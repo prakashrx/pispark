@@ -3,14 +3,14 @@ import type { Locator, Page } from "playwright-core";
 import { named } from "./outline.js";
 import { NAVIGATION_MS } from "./visit.js";
 
-export const ACTIONS = ["click", "fill", "type", "press", "select", "hover", "scroll", "upload", "back", "wait", "run"] as const;
+export const ACTIONS = ["click", "fill", "type", "press", "select", "hover", "scroll", "drag", "upload", "back", "wait", "run"] as const;
 export type Action = (typeof ACTIONS)[number];
 
 export interface Request {
   action: Action;
-  /** A reference from the outline (`e12`), a role and name as the outline writes them (`button "Save"`), or a selector. */
+  /** A reference from the outline (`e12`), a role and name as the outline writes them (`button "Save"`), a selector, or for `click` and `drag` a point of the window (`120,300`). */
   target?: string;
-  /** What the action takes: the text to fill or type, the key, the option, the files, the words to wait for, where to scroll, or the script. */
+  /** What the action takes: the text to fill or type, the key, the option, where to drag to, the files, the words to wait for, where to scroll, or the script. */
   value?: string;
   /** For `wait`: wait for the words (or the target) to go instead of to appear. */
   gone?: boolean;
@@ -23,6 +23,9 @@ const WAIT_SECONDS = 15;
 const RESULT_BYTES = 4 * 1024;
 /** A reference as the outline writes it: `e12`, or `f1e2` inside a frame. */
 const REF = /^(f\d+)?e\d+$/;
+/** A point of the window, in its own pixels: `120,300`. */
+const POINT = /^(\d+)\s*,\s*(\d+)$/;
+const DRAG_STEPS = 12;
 
 /** The element a target names. */
 export function locate(page: Page, target: string): Locator {
@@ -85,9 +88,20 @@ export async function act(page: Page, request: Request, folder: string): Promise
   const timeout = ACTION_MS;
   const element = () => present(page, request.target);
   switch (request.action) {
-    case "click":
-      await (await element()).click({ timeout });
+    case "click": {
+      const at = POINT.test(request.target?.trim() ?? "") && (await middle(page, request.target));
+      if (at) await page.mouse.click(at.x, at.y);
+      else await (await element()).click({ timeout });
       break;
+    }
+    case "drag": {
+      const from = await spot(page, request.target, "what to drag");
+      const to = await spot(page, request.value, "where to drag it to: a target, or a point such as 120,300");
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: DRAG_STEPS }).finally(() => page.mouse.up());
+      break;
+    }
     case "fill":
       await (await element()).fill(request.value ?? "", { timeout });
       break;
@@ -163,6 +177,8 @@ const SCROLL = `(where) => {
  */
 export async function middle(page: Page, target: string | undefined): Promise<{ x: number; y: number } | undefined> {
   if (!target) return undefined;
+  const point = POINT.exec(target.trim());
+  if (point) return { x: Number(point[1]), y: Number(point[2]) };
   const element = locate(page, target);
   const box = await element
     .count()
@@ -172,10 +188,18 @@ export async function middle(page: Page, target: string | undefined): Promise<{ 
   return box ? { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) } : undefined;
 }
 
+/** Where a drag starts or ends. */
+async function spot(page: Page, target: string | undefined, what: string): Promise<{ x: number; y: number }> {
+  const at = await middle(page, need(target, what));
+  if (!at) throw new Error(NOT_FOUND);
+  return at;
+}
+
 /** What an action was, for the person watching: `Clicked button "Save"`. */
 export function told(request: Request, outline: string): string {
   const target = request.target?.trim() ?? "";
-  const element = (REF.test(target) && named(outline, target)) || target;
+  const called = (target: string) => (REF.test(target) && named(outline, target)) || target;
+  const element = called(target);
   switch (request.action) {
     case "click":
       return `Clicked ${element}`;
@@ -183,6 +207,8 @@ export function told(request: Request, outline: string): string {
       return `Filled ${element}`;
     case "type":
       return element ? `Typed in ${element}` : "Typed";
+    case "drag":
+      return `Dragged ${element} to ${called(request.value?.trim() ?? "")}`;
     case "upload":
       return `Chose a file for ${element}`;
     case "back":

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { liveTests, ref, session } from "./fixtures/browser.js";
 
@@ -134,4 +134,49 @@ live("following a link says where the page went; waiting waits for words", async
   assert.match((await tools.run("act", { action: "wait", value: "Next page" })).text, /Nothing changed/);
   await assert.rejects(tools.run("open", { url: `${origin}/gone`, size: "huge" }), /phone, tablet, desktop/);
   assert.match((await tools.run("open", { url: `${origin}/gone` })).text, /Problems the page reported:\n- 404: GET /);
+});
+
+live("a dialog over the page is what is read, and opening and closing it tells only what it changed", async ({ tools, origin }) => {
+  await tools.run("open", { url: `${origin}/dialog`, size: "desktop" });
+  const opened = (await tools.run("act", { action: "click", target: 'button "Filters"' })).text;
+  assert.match(opened, /^This opened over the page:\n- dialog "Filters" \[ref=\w+\]:\n  - button "Apply" \[ref=\w+\]/);
+  assert.doesNotMatch(opened, /A drill/);
+  const read = (await tools.run("look", {})).text;
+  assert.match(read, /This is open over the page\./);
+  assert.doesNotMatch(read, /A drill/);
+  assert.match((await tools.run("look", { in: "body" })).text, /A drill/);
+  const closed = (await tools.run("act", { action: "click", target: 'button "Apply"' })).text;
+  assert.match(
+    closed,
+    /^What was open over the page closed\.\nWhat changed on the page:\n\+ paragraph \[ref=\w+\]: 3 results\n- paragraph \[ref=\w+\]: 40 results/,
+  );
+  assert.doesNotMatch(closed, /A drill/);
+  await tools.run("act", { action: "run", value: "over.hidden = false; over.ariaModal = 'true'" });
+  assert.match((await tools.run("look", {})).text, /A drill/, "a panel that leaves the page usable is not in the way, whatever it says");
+});
+
+live("on a site nobody here is building, only what the site refused is told", async ({ tools, origin }) => {
+  const { text } = await tools.run("open", { url: `${origin}/refused`, checks: false });
+  assert.match(text, /The site refused, so what shows may be wrong or missing:\n- 403: GET http.*\/forbidden\n/);
+  assert.doesNotMatch(text, /Layout checks|noise/);
+  assert.match((await tools.run("look", { checks: true })).text, /Layout checks: [^]*- console: noise/, "the rest is there when asked for");
+});
+
+live("a drag goes from one point or element to another, and a click can be at a point", async ({ tools, origin }) => {
+  await tools.run("open", { url: `${origin}/canvas`, size: "desktop" });
+  assert.match((await tools.run("act", { action: "drag", target: "20,30", value: "200,150" })).text, /: 20,30 to 200,150/);
+  assert.match((await tools.run("act", { action: "drag", target: "#c", value: "#a" })).text, /: 150,150 to \d+,\d+/);
+  await tools.run("act", { action: "click", target: "40,50" });
+  assert.match((await tools.run("look", {})).text, /^Page: Clicked 40,50$/m);
+  await assert.rejects(tools.run("act", { action: "drag", target: "#c", value: "#nowhere" }), /Nothing on the page matches/);
+});
+
+live("a file is saved and the reply says where, from a link or opened by its address", async ({ tools, origin, dir }) => {
+  await tools.run("open", { url: `${origin}/files` });
+  const clicked = (await tools.run("act", { action: "click", target: 'link "Report"' })).text;
+  const file = /The page sent a file, saved to (.*)/.exec(clicked)?.[1];
+  assert.equal(file, join(dir, "extensions", "browser", "report.pdf"));
+  assert.match(readFileSync(file, "utf8"), /^%PDF/);
+  const opened = (await tools.run("open", { url: `${origin}/report.pdf` })).text;
+  assert.match(opened, /saved to .*report-2\.pdf/);
 });

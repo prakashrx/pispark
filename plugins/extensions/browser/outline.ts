@@ -89,28 +89,34 @@ export function named(outline: string, ref: string): string | undefined {
 
 /**
  * What is in one outline and not the other: `+` for what appeared, `-` for what went, and where the
- * focus is when it moved. Empty when nothing changed. Focus is said once, not as two changed lines.
+ * focus is when it moved. Empty when nothing changed. Focus is said once, not as two changed lines,
+ * and a line that only has a new reference has not changed: a page drawn again gets new ones.
  */
 export function changed(before: string, after: string): string {
-  const was = counted(before);
-  const now = counted(after);
-  const lines: string[] = [];
-  for (const [line, times] of now.lines) if (times > (was.lines.get(line) ?? 0)) lines.push(`+ ${line}`);
-  for (const [line, times] of was.lines) if (times > (now.lines.get(line) ?? 0)) lines.push(`- ${line}`);
-  if (now.focus && now.focus !== was.focus) lines.push(`Focus is on: ${now.focus}`);
+  const was = known(before);
+  const now = known(after);
+  const more = (here: Map<string, string[]>, there: Map<string, string[]>, sign: string) =>
+    [...here].flatMap(([line, all]) => all.slice(there.get(line)?.length ?? 0).map((each) => `${sign} ${each}`));
+  const lines = [...more(now.lines, was.lines, "+"), ...more(was.lines, now.lines, "-")];
+  if (now.focus && bare(now.focus) !== bare(was.focus ?? "")) lines.push(`Focus is on: ${now.focus}`);
   return lines.join("\n");
 }
 
-/** An outline's lines without their nesting, and the one that has the focus. */
-function counted(outline: string): { lines: Map<string, number>; focus?: string } {
-  const lines = new Map<string, number>();
+/** A line without its reference. */
+const bare = (line: string) => line.replace(/ \[ref=\w+\]/, "");
+
+/** An outline's lines without their nesting, by what they say, and the one that has the focus. */
+function known(outline: string): { lines: Map<string, string[]>; focus?: string } {
+  const lines = new Map<string, string[]>();
   let focus: string | undefined;
   for (const raw of outline.split("\n")) {
     const whole = raw.trim().replace(/^- /, "");
     if (!whole) continue;
     const line = whole.replace(" [active]", "");
     if (line !== whole) focus = line;
-    lines.set(line, (lines.get(line) ?? 0) + 1);
+    const alike = lines.get(bare(line));
+    if (alike) alike.push(line);
+    else lines.set(bare(line), [line]);
   }
   return { lines, focus };
 }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reason, told } from "../../../plugins/extensions/browser/act.js";
 import { changed, controls, find, fit, named, near } from "../../../plugins/extensions/browser/outline.js";
-import { address, cached, sizeOf } from "../../../plugins/extensions/browser/visit.js";
+import { address, cached, sizeOf, own } from "../../../plugins/extensions/browser/visit.js";
 
 const OUTLINE = [
   "- main [ref=e2]:",
@@ -82,6 +82,20 @@ test("the Chromiums Playwright downloaded are found in its cache, newest first, 
   } finally {
     await rm(cache, { recursive: true, force: true });
   }
+});
+
+test("an address on this machine or its network is a page someone is building", () => {
+  for (const url of [
+    "http://localhost:5173",
+    "http://127.0.0.1",
+    "http://[::1]:3000",
+    "http://oxygen:80",
+    "http://192.168.1.4",
+    "http://100.101.2.3",
+    "https://box.tail1.ts.net",
+  ])
+    assert.ok(own(url), url);
+  for (const url of ["https://example.com", "https://10.example.com", "http://8.8.8.8", "http://100.20.1.1"]) assert.ok(!own(url), url);
 });
 
 test("a size is a name or a width and height", () => {

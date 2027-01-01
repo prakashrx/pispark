@@ -45,6 +45,14 @@ const PAGES: Record<string, string> = {
     "<title>Article</title><nav>Menu words</nav><article><h1>On browsers</h1><p>First paragraph about reading.</p><p>Second paragraph about acting.</p></article>",
   // What it shows comes a moment after it loads, as an app's does.
   "/slow": `<title>Slow</title><main><p id="state">Loading…</p></main><script>fetch("/data").then((got) => got.text()).then((text) => (state.textContent = text))</script>`,
+  // A dialog over a page of many lines, which hides the page from screen readers as component libraries do.
+  "/dialog": `<!doctype html>${FITS}<title>Shop</title><div id="page"><button onclick="page.ariaHidden = 'true'; over.hidden = false">Filters</button><p id="count">40 results</p>${"<p>A drill</p>".repeat(40)}</div>
+<div id="over" role="dialog" aria-label="Filters" style="position:fixed;top:0;right:0" hidden><button onclick="count.textContent = '3 results'; page.ariaHidden = null; over.hidden = true">Apply</button></div>`,
+  // Its own site turns away what it asks for, and it shows that as nothing found.
+  "/refused": `<title>Refused</title><p id="state">…</p><script>console.error("noise"); fetch("/forbidden").then(() => (state.textContent = "No results"))</script>`,
+  "/canvas": `<!doctype html>${FITS}<title>Canvas</title><style>body{margin:0}</style><canvas id="c" width="300" height="300"></canvas><p id="drawn">Empty</p><div id="a" style="width:80px;height:40px">A</div>
+<script>let from; c.onmousedown = (e) => (from = [e.x, e.y]); onmouseup = (e) => from && (drawn.textContent = from + " to " + [e.x, e.y]); c.onclick = (e) => (document.title = "Clicked " + [e.x, e.y])</script>`,
+  "/files": `<title>Files</title><a href="/report.pdf">Report</a>`,
   // It leaves with a request still open.
   "/leaving": `<title>Leaving</title><p>Bye</p><script>fetch("/never")</script>`,
 };
@@ -158,6 +166,11 @@ export function liveTests() {
     server = createServer((request, response) => {
       if (request.url === "/never") return;
       if (request.url === "/data") return void setTimeout(() => response.end("Loaded 3 orders"), 500);
+      if (request.url === "/forbidden") return void response.writeHead(403).end();
+      if (request.url === "/report.pdf")
+        return void response
+          .writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": "attachment" })
+          .end("%PDF-1.4 test");
       const body = request.url === "/long" ? LONG : PAGES[request.url ?? ""];
       response.writeHead(body ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" }).end(body ?? "Not here");
     });
