@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { browser } from "../../../../plugins/extensions/browser/index.js";
 import { launch } from "../../../../plugins/extensions/browser/visit.js";
-import type { PiSpark } from "../../src/extension.js";
+import type { OpenLine, PiSpark } from "../../src/extension.js";
 
 const FITS = `<meta name="viewport" content="width=device-width, initial-scale=1">`;
 const PAGE = `<!doctype html>${FITS}<title>Orders</title>
@@ -38,6 +38,7 @@ const KIT = `<!doctype html>${FITS}<title>Kit</title>
 const PAGES: Record<string, string> = {
   "/": PAGE,
   "/kit": KIT,
+  "/fields": `<title>Fields</title><input id="text" value="hello"><input id="email" type="email"><textarea id="lines"></textarea>`,
   "/next": "<title>Next</title><h1>Next page</h1>",
   // An app's own main inside the page's, as PiSpark shows an app.
   "/nested": "<title>Nested</title><main><p>Frame</p><main><h1>The app</h1></main></main>",
@@ -68,6 +69,7 @@ const PAGES: Record<string, string> = {
 const LONG = `<!doctype html><title>Long</title><ul>${Array.from({ length: 600 }, (_, n) => `<li><a href="/item/${n}">Item number ${n}</a></li>`).join("")}</ul>`;
 
 interface Offer {
+  lines?: Record<string, OpenLine>;
   point: string;
   key: string;
   wide?: boolean;
@@ -169,13 +171,35 @@ export function session(dir: string, images = true) {
     /** A command the person types, such as `/browser`. */
     command: (name: string, args = "") => commands.get(name)!.handler(args, ctx),
     end: () => heard.get("session_shutdown")?.(),
+    /** The view's open line to the page: what the person does goes up it, and what came down it is in `heard`. */
+    line() {
+      const heard: unknown[] = [];
+      const { heard: say, closed } = offers.at(-1)!.lines!.page!({ waiting: 0, close() {}, send: (message) => void heard.push(message) });
+      const told = async <T>(key: string) => {
+        for (;;) {
+          const at = heard.findIndex((each) => typeof each === "object" && each !== null && key in each);
+          if (at >= 0) return (heard.splice(at, 1)[0] as Record<string, T>)[key]!;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      };
+      return {
+        say,
+        closed: () => closed?.(),
+        /** A tap, and what the page says of it. */
+        tap(at: { x: number; y: number }) {
+          say({ on: "touchStart", ...at });
+          say({ on: "touchEnd", ...at, tap: true });
+          return told<{ field?: { type: string; value: string; letters: boolean; lines: boolean; caret?: number } }>("pressed");
+        },
+      };
+    },
     /** The middle of an element, where a person would click it. */
     async middle(selector: string) {
       const { text } = await this.run("act", {
         action: "run",
         value: `JSON.stringify((({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()))`,
       });
-      return JSON.parse(text.split("\n")[1]!) as { x: number; y: number };
+      return JSON.parse(text.split("\n").find((line) => line.startsWith("{"))!) as { x: number; y: number };
     },
     async run(name: "open" | "look" | "act" | "hand_over", input: object, signal?: AbortSignal) {
       const result = await tools.get(`browser_${name}`)!.execute("call", input, signal, undefined, ctx);

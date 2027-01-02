@@ -3,8 +3,7 @@
    * The page a session's browser has open: live, asleep, or as it was after one of the steps taken
    * on it. Live, the person can use it (click, type, scroll) and point at something to talk about.
    * Its bar says what the agent is doing and where; everything else is behind ⋯. Handed to the person
-   * (`browser_hand_over`), it says what they are to do, with Done. With fingers, two zoom the page, and
-   * a field chosen on it is typed into in a box above the keyboard.
+   * (`browser_hand_over`), it says what they are to do, with Done. With fingers, two zoom the page.
    */
   import type { Host, Session } from "@pispark/extension";
   import { tick } from "svelte";
@@ -57,7 +56,7 @@
   /** The newest step, for a moment after it happened: its mark shows on the live page. */
   let fresh = $state<number | undefined>();
   let sheet = $state<HTMLElement>();
-  let keys = $state<HTMLInputElement>();
+  let keys = $state<HTMLInputElement | HTMLTextAreaElement>();
   let stage = $state<HTMLElement>();
   let menu = $state<HTMLElement>();
   let more = $state<HTMLElement>();
@@ -294,7 +293,8 @@
     press = undefined;
     if (through) {
       through = false;
-      if (!was?.dragged) keys?.focus({ preventScroll: true });
+      // With fingers the keyboard comes once the page says a field was tapped (`typeInto`), so it does not flash at every tap.
+      if (!was?.dragged && !touch) keys?.focus({ preventScroll: true });
       return tell("touchEnd", spot(event), { tap: !was?.dragged });
     }
     if (!was || was.dragged) return;
@@ -318,21 +318,24 @@
       );
   }
 
-  /** With fingers, the field being typed into and what its box says. */
+  /** With fingers, the field of the page being typed into. The keyboard writes in `keys`, unseen, and the page says the same at once. */
   const touch = matchMedia("(pointer: coarse)").matches;
   let field = $state<Field>();
-  let text = $state("");
-  let box = $state<HTMLInputElement>();
-  let writing: ReturnType<typeof setTimeout> | undefined;
+  const kind = $derived(field?.type === "password" ? "password" : "text");
+  const pad = $derived(
+    field?.letters || field?.type === "number" ? "numeric" : field?.type === "email" ? "email" : field?.type === "tel" ? "tel" : undefined,
+  );
   /** The page's keyboard is in this field now, or in none. */
   async function typeInto(into: Field | undefined) {
     if (!touch) return;
     field = into;
-    text = into?.value ?? "";
     await tick();
-    // The keyboard that came up with the tap stays for the box, and goes when there is nothing to type into.
-    if (!into) keys?.blur();
-    else box?.focus({ preventScroll: true });
+    if (!keys) return;
+    wrote = keys.value = into && !into.letters ? into.value : "";
+    if (!into) return keys.blur();
+    keys.focus({ preventScroll: true });
+    const caret = Math.min(into.caret ?? wrote.length, wrote.length);
+    keys.setSelectionRange(caret, caret);
     reveal();
   }
   /** Brings the field into what the keyboard leaves of the stage. */
@@ -347,34 +350,8 @@
     resized.observe(stage);
     return () => resized.disconnect();
   });
-  function write() {
-    clearTimeout(writing);
-    if (writing) send("write", text);
-    writing = undefined;
-  }
-  function changed() {
-    clearTimeout(writing);
-    writing = setTimeout(write, field?.letters ? 1200 : 300);
-  }
-  /** What was typed reaches the page first. Next goes to the field after this one; Enter does what it does there. */
-  function next() {
-    write();
-    sent = sent
-      .then(() => host.call("next"))
-      .then(
-        (told) => typeInto((told as { field?: Field }).field),
-        (e) => void (error = e instanceof Error ? e.message : String(e)),
-      );
-  }
-  function enter() {
-    write();
-    send("press", "Enter");
-    void typeInto(undefined);
-  }
   /** The person is done with what they were handed. */
   async function finish() {
-    write();
-    flush();
     await sent;
     await session.answer(handed!.id, "done");
     session.showView();
@@ -386,25 +363,23 @@
     document.getElementById(blockId(session))?.scrollIntoView({ block: "center" });
   }
 
-  /** Letters typed in quick succession go to the page together; a key such as Enter goes after them. */
-  let typed = "";
-  let typing: ReturnType<typeof setTimeout> | undefined;
-  function flush() {
-    clearTimeout(typing);
-    typing = undefined;
-    if (typed) send("type", typed);
-    typed = "";
-  }
+  /** What `keys` last told the page. */
+  let wrote = "";
+  /** A field says what `keys` says, which the phone's keyboard may also correct. Elsewhere, and in the one-letter boxes of a code, letters go as they come. */
   function letters() {
-    typed += keys!.value;
-    keys!.value = "";
-    typing ??= setTimeout(flush, 250);
+    const now = keys!.value;
+    if (field && !field.letters) line?.send({ on: "write", text: now });
+    else if (now.length < wrote.length) line?.send({ on: "press", text: "Backspace" });
+    else if (now.length > wrote.length) line?.send({ on: "type", text: now.slice(wrote.length) });
+    if (touch) wrote = now;
+    else keys!.value = "";
   }
   function key(event: KeyboardEvent) {
-    if (!KEYS.includes(event.key)) return;
+    const here = field && (event.key !== "Enter" || field.lines);
+    if (!KEYS.includes(event.key) || here) return;
     event.preventDefault();
-    flush();
-    send("press", event.key);
+    line?.send({ on: "press", text: event.key });
+    if (event.key === "Enter") void typeInto(undefined);
   }
 
   /** The person points at something: it is outlined, and words for it are added to their reply. */
@@ -571,15 +546,22 @@
           ></span>
         {/if}
         {#if live && !pointing}
-          <input
-            class="keys"
-            aria-label="Type into the page"
-            autocapitalize="off"
-            autocomplete="off"
-            bind:this={keys}
-            oninput={letters}
-            onkeydown={key}
-          />
+          {#if field?.lines}
+            <textarea class="keys" aria-label="Type into the page" bind:this={keys} oninput={letters} onkeydown={key}></textarea>
+          {:else}
+            <input
+              class="keys"
+              aria-label="Type into the page"
+              type={kind}
+              inputmode={pad}
+              autocapitalize="off"
+              autocomplete="off"
+              enterkeyhint="go"
+              bind:this={keys}
+              oninput={letters}
+              onkeydown={key}
+            />
+          {/if}
         {/if}
         {#if asleep && !step}
           <button type="button" class="wake words" disabled={busy} onclick={() => ask("wake")}>Wake the browser</button>
@@ -590,40 +572,6 @@
     {/if}
   </div>
 
-  {#if field}
-    <form
-      class="typing-in"
-      onsubmit={(event) => {
-        event.preventDefault();
-        enter();
-      }}
-    >
-      <label>
-        <span>{field.label}</span>
-        <input
-          class="ui-input"
-          type={field.type === "password" ? "password" : "text"}
-          inputmode={field.type === "email"
-            ? "email"
-            : field.type === "tel"
-              ? "tel"
-              : field.type === "number" || field.letters
-                ? "numeric"
-                : undefined}
-          autocapitalize="off"
-          autocomplete="off"
-          spellcheck="false"
-          enterkeyhint="go"
-          bind:this={box}
-          bind:value={text}
-          oninput={changed}
-        />
-      </label>
-      <button type="button" aria-label="Next field" title="Next field" onpointerdown={(event) => event.preventDefault()} onclick={next}>
-        {@render icon("later")}
-      </button>
-    </form>
-  {/if}
   {#if step?.problems.length}
     <ul class="problems" aria-label="What the page reported at this step">
       {#each step.problems as problem, i (i)}<li>{problem}</li>{/each}
@@ -834,32 +782,7 @@
   .page.typing {
     width: min(100cqw, calc(var(--w) * 1px));
   }
-  .typing-in {
-    flex: none;
-    display: flex;
-    align-items: flex-end;
-    gap: 0.25rem;
-    margin: 0;
-    padding: 0.5rem 0.5rem 0.5rem 0.75rem;
-    background: var(--background);
-    border-top: 1px solid var(--border);
-  }
-  .typing-in label {
-    flex: 1;
-    min-width: 0;
-  }
-  .typing-in span {
-    display: block;
-    margin: 0 0 0.25rem 0.125rem;
-    font-size: var(--text-xs);
-    color: var(--muted-foreground);
-  }
   /* 16 px, so a phone does not zoom in on it. */
-  .typing-in input {
-    width: 100%;
-    height: 2.75rem;
-    font-size: 16px;
-  }
   /* A finger on the live page scrolls the page, not the panel around it. */
   .page.live {
     touch-action: none;

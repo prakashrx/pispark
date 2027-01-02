@@ -22,8 +22,8 @@
 <script lang="ts">
   /**
    * What the agent did in the browser without a word in between. While it works: one small live
-   * picture with what it is doing, which opens the page. Afterwards: one line, which unfolds to the
-   * steps as pictures.
+   * picture with what it is doing, which opens the page. Afterwards: one line, which opens the page too,
+   * and how many steps it took, which unfolds to them as pictures.
    */
   import type { Host, Session } from "@pispark/extension";
   import { tick } from "svelte";
@@ -66,14 +66,7 @@
       ?.text?.split("\n")[0]
       ?.trim(),
   );
-  const words = $derived(
-    [
-      sites.length > 1 ? `Browsed ${sites[0]} and ${sites.length - 1} more` : `Browsed ${sites[0] ?? "the web"}`,
-      steps.length > 1 && `${steps.length} steps`,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  );
+  const words = $derived(sites.length > 1 ? `Browsed ${sites[0]} and ${sites.length - 1} more` : `Browsed ${sites[0] ?? "the web"}`);
 
   /** The step just taken marks the live picture for a moment. */
   let fresh = $state<number>();
@@ -120,7 +113,11 @@
   }
   /** The page as it is now; when the browser has none any more, the one this stretch ended on. */
   function show() {
-    if (page) return session.showView("browser");
+    if (page) {
+      session.showView("browser");
+      if (page.asleep) void host.call("wake").catch(() => {});
+      return;
+    }
     void host.call("show", done.at(-1)?.result?.details?.url ?? calls[0]!.args?.url).catch(() => {});
   }
 </script>
@@ -182,13 +179,17 @@
       : ""}
   </p>
 {:else}
-  <button type="button" class="line" aria-expanded={open} onclick={unfold}>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-    </svg>
-    <span class="words">{words}</span>
-    {@render chevron(open)}
-  </button>
+  <div class="browsed">
+    <button type="button" class="line" title="Show the page" onclick={show}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+      </svg>
+      <span class="words">{words}</span>
+    </button>
+    {#if steps.length > 1}
+      <button type="button" class="line count" aria-expanded={open} onclick={unfold}>{steps.length} steps {@render chevron(open)}</button>
+    {/if}
+  </div>
   {#if open}
     <ul class="film" bind:this={film}>
       {#each steps as call (call.id)}
@@ -204,7 +205,6 @@
         </li>
       {/each}
     </ul>
-    <button type="button" class="line" onclick={show}>Show the page</button>
   {/if}
   {#each sends as { id, site, fields, kept, always } (id)}
     <div class="sent">
@@ -297,6 +297,14 @@
     display: flex;
     gap: 0.5rem;
     margin: 0.875rem 0 0.5rem;
+  }
+  .browsed {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .count {
+    flex: none;
   }
   .sent {
     display: flex;

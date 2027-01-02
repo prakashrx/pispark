@@ -41,13 +41,13 @@ It is a courtesy, not a security boundary: a script the agent runs in the page, 
 
 **A sign-in, a code or a robot check** is the person's (`browser_hand_over`). The page fills a phone's screen, with what to do and **Done**. While it is theirs, no step or picture is kept and the agent is told only that they are done. A password left in a field is cleared before the agent reads the page. The browser stays awake while it waits.
 
-**With fingers**, two zoom the page and one moves it, and a field that is tapped is typed into in a text box above the keyboard.
+**With fingers**, two zoom the page and one moves it, and a field that is tapped is typed into where it is, with the phone's own keyboard.
 
 ## The Browser view
 
-**In the conversation.** A stretch of browser calls is one thing (`group` at `item.tool:browser_*`, `InChat.svelte`). While the agent works it is a small live picture with what the agent is doing, in the agent's own words (the tools' `doing`); a tap opens the page. When the picture is scrolled away, one line above the reply box shows the page instead, so there is never more than one live picture. Afterwards the stretch folds to "Browsed bunnings.com.au · 5 steps", which unfolds to the steps as pictures.
+**In the conversation.** A stretch of browser calls is one thing (`group` at `item.tool:browser_*`, `InChat.svelte`). While the agent works it is a small live picture with what the agent is doing, in the agent's own words (the tools' `doing`); a tap opens the page. When the picture is scrolled away, one line above the reply box shows the page instead, so there is never more than one live picture. Afterwards the stretch folds to "Browsed bunnings.com.au", which opens the page, beside "5 steps", which unfolds to them as pictures.
 
-**The page.** From the first page a session opens, it has a view called **Browser** (a `session.view`). It never opens by itself. The person opens it from the picture, from the line, from "Show the page" under the steps, or by typing `/browser`, or `/browser localhost:5173` to open an address themselves. On a phone it rises as a sheet (`sheet`); on a wider screen it takes half of it (`wide`). Its bar says what the agent is doing and on which site. Behind ⋯: the address, back, reload, point, open in their own browser, page size, looking back through the steps, and sleep.
+**The page.** From the first page a session opens, it has a view called **Browser** (a `session.view`). It never opens by itself. The person opens it from the picture, from the line, or by typing `/browser`, or `/browser localhost:5173` to open an address themselves. On a phone it rises as a sheet (`sheet`); on a wider screen it takes half of it (`wide`). Its bar says what the agent is doing and on which site. Behind ⋯: the address, back, reload, point, open in their own browser, page size, looking back through the steps, and sleep.
 
 **Page size.** A first page opens to fit the person's screen: on a phone, the phone's own width; otherwise desktop. The conversation says how large the screen is each time they send something from it. The agent gives a size only when it matters, such as checking a page it builds.
 

@@ -1,28 +1,35 @@
 import type { Line, OpenLine } from "@pispark/extension";
 import type { CDPSession, Page } from "playwright-core";
-import type { Pane, Point } from "./pane.js";
-import type { person } from "./person.js";
+import type { Pane } from "./pane.js";
+import type { Live } from "./person.js";
 import { touch, type Visit } from "./visit.js";
 
 /** How long a finger rests on a page made for a mouse before the button is held down. */
 const HOLD_MS = 200;
 
-/** What the view sends as it happens: fingers on a page that has touch, a mouse on one that does not, and the wheel. */
+/** The most that is typed at once: a paste. */
+const MAX_TEXT = 20_000;
+
+/** What the view sends as it happens: what is typed, and fingers on a page that has touch, a mouse on one that does not, and the wheel. */
 type Said =
+  | { on: "write" | "type" | "press"; text: string }
   | { on: "touchStart" | "touchMove" | "touchEnd" | "touchCancel"; x: number; y: number; tap?: boolean; finger?: boolean }
   | { on: "wheel"; x: number; y: number; by: number };
 
+type Touched = Exclude<Said, { text: string }>;
+
 /**
  * The view's open line to the page: pictures go down it as the browser makes them (`Pane.looking`),
- * and what the person's finger or mouse does goes up it as it happens, without waiting for the page.
+ * and what the person's finger, mouse and keys do goes up it as it happens, without waiting for the page.
  */
-export function pageLine(visit: Visit, pane: Pane, calls: ReturnType<typeof person>): OpenLine {
+export function pageLine(visit: Visit, pane: Pane, person: Live): OpenLine {
   let held: { page: Page; session: Promise<CDPSession> } | undefined;
   const fingers = (page: Page) => {
     if (held?.page !== page) held = { page, session: page.context().newCDPSession(page) };
     return held.session;
   };
   async function does(said: Said): Promise<void> {
+    if ("text" in said) return person[said.on](said.text);
     const page = await visit.showing();
     const { x, y } = said;
     if (said.on === "wheel") {
@@ -42,7 +49,7 @@ export function pageLine(visit: Visit, pane: Pane, calls: ReturnType<typeof pers
 
   /** A finger on a page made for a mouse: moved at once it scrolls; kept still a moment it is the button held down, and drags. */
   let resting: { x: number; y: number; down?: boolean; moved?: boolean; timer: ReturnType<typeof setTimeout> } | undefined;
-  async function finger(page: Page, { on, x, y }: Said): Promise<void> {
+  async function finger(page: Page, { on, x, y }: Touched): Promise<void> {
     if (on === "touchStart") {
       await page.mouse.move(x, y);
       const now = (resting = { x, y, timer: setTimeout(() => press(), HOLD_MS) } as NonNullable<typeof resting>);
@@ -69,33 +76,31 @@ export function pageLine(visit: Visit, pane: Pane, calls: ReturnType<typeof pers
 
   return (line: Line) => {
     const gone = pane.looking(line);
-    // In the order they were done; a move that is overtaken by a newer one is left out.
+    // In the order they were done. A move, or what a field should say, gives way to a newer one before its turn.
     let last: Promise<unknown> = Promise.resolve();
-    let moving: Said | undefined;
+    let newest: { said: Said } | undefined;
     let named: Promise<string | undefined> | undefined;
     const then = (work: () => Promise<unknown>) => (last = last.then(work).catch(() => {}));
     return {
       heard: (message) => {
         const said = message as Said;
-        if (![said.x, said.y].every(Number.isFinite)) throw new Error("Give a point.");
+        const sound = "text" in said ? said.text.length <= MAX_TEXT : Number.isFinite(said.x) && Number.isFinite(said.y);
+        if (!sound) throw new Error("Give a point, or the text to type.");
         visit.touch();
-        if (said.on === "touchMove") {
-          const queued = !!moving;
-          moving = said;
-          if (!queued)
-            void then(() => {
-              const now = moving!;
-              moving = undefined;
-              return does(now);
-            });
+        if (newest?.said.on === said.on && (said.on === "touchMove" || said.on === "write")) {
+          newest.said = said;
           return;
         }
         // What is under the finger is named before the press changes it.
-        if (said.on === "touchStart") void then(async () => void (named = calls.under(said as Point)));
-        void then(() => does(said));
+        if (said.on === "touchStart") void then(async () => void (named = person.under(said)));
+        const turn = (newest = { said });
+        void then(() => {
+          if (newest === turn) newest = undefined;
+          return does(turn.said);
+        });
         if (said.on === "touchEnd" && said.tap)
           void last
-            .then(async () => line.send({ pressed: await calls.pressed({ x: said.x, y: said.y, name: await named }) }))
+            .then(async () => line.send({ pressed: await person.pressed({ x: said.x, y: said.y, name: await named }) }))
             .catch(() => {});
       },
       closed: gone,

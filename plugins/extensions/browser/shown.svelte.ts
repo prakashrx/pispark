@@ -22,6 +22,7 @@ interface Page {
   size: Size;
   frame: number;
   doing?: string;
+  asleep: boolean;
   steps: { n: number; picture: number; at?: Spot }[];
 }
 
@@ -33,11 +34,14 @@ export interface Sent {
   value?: string;
   files?: { name: string; picture?: string }[];
 }
-/** A field of the page, to type into beside the keyboard. */
+/** A field of the page that is being typed into. */
 export interface Field {
-  label: string;
   type: string;
   value: string;
+  /** Where in it the next letter goes; none where the page does not say. */
+  caret?: number;
+  /** It holds several lines. */
+  lines: boolean;
   /** It takes one letter and goes on to the next, as the boxes of a code do. */
   letters: boolean;
   box: Spot & Size;

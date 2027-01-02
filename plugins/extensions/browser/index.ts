@@ -115,8 +115,9 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
   const done: string[] = [];
   const pane = new Pane(pispark.ui);
   const allowed = pispark.settings.list(ALLOWED);
+  const byPerson = person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what));
   const calls = {
-    ...person(visit, pane, (what) => done.at(-1) !== what && done.length < MAX_DONE && done.push(what)),
+    ...byPerson.calls,
     /** The person takes back "Always send to this site". */
     askAgain: async (site: unknown) => {
       if (typeof site === "string") allowed.remove(site);
@@ -124,7 +125,7 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
     },
   };
   pane.calls = calls;
-  pane.lines = { page: pageLine(visit, pane, calls) };
+  pane.lines = { page: pageLine(visit, pane, byPerson.live) };
   visit.onClose = (asleep) => (asleep ? pane.asleep() : pane.gone());
   pi.on("session_shutdown", async () => {
     await visit.close();

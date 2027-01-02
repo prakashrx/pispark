@@ -7,7 +7,8 @@ import { SIZES, address, sizeOf, touch, type Size, type Visit } from "./visit.js
 
 /** The keys a person's typing sends besides letters. Tab and Escape stay with PiSpark, so the keyboard is never trapped in the page. */
 const KEYS = ["Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"];
-const MAX_TEXT = 2_000;
+/** How long the keys rest before what was typed is a step. */
+const TYPED_MS = 1_000;
 /** What a phone's screen keeps above an open page: the sheet's top and its bar. */
 const AROUND_PAGE = 144;
 
@@ -78,18 +79,40 @@ async function focused(page: Page): Promise<ElementHandle<HTMLElement> | undefin
   return inside(page.mainFrame());
 }
 
-/** A field as the view shows it beside the keyboard. A password's own text stays in the page. */
+/** What the view needs to know of a field to type into it. A password's own text stays in the page. */
 const FIELD = `(element) => {
-  const text = element.matches("textarea, [contenteditable=true]");
-  if (!text && !(element.matches("input") && !/^(button|submit|reset|image|checkbox|radio|file|range|color)$/.test(element.type))) return null;
+  const lines = element.matches("textarea") || element.isContentEditable;
+  if (!lines && !(element.matches("input") && !/^(button|submit|reset|image|checkbox|radio|file|range|color)$/.test(element.type))) return null;
   if (element.readOnly || element.disabled) return null;
-  const label = element.getAttribute("aria-label") || element.labels?.[0]?.innerText || element.placeholder || element.name || "Text";
+  const secret = element.type === "password";
   return {
-    label: label.trim().replace(/\\s+/g, " ").slice(0, 60),
-    type: text ? "text" : element.type,
-    value: element.type === "password" ? "" : (element.value ?? element.innerText ?? ""),
+    type: lines ? "text" : element.type,
+    value: secret ? "" : (element.value ?? element.innerText ?? ""),
+    caret: secret ? 0 : (element.selectionStart ?? undefined),
+    lines,
     letters: element.maxLength === 1,
   };
+}`;
+/**
+ * Selects what has to change for the field to say `text`, and gives what to type over it. Only the
+ * difference is typed, so the page sees a person typing. A field that can't select a part (an
+ * email's, a number's) has letters added at its end, or else is typed afresh.
+ */
+const CHANGE = `(element, text) => {
+  const was = element.value ?? element.innerText ?? "";
+  let from = 0;
+  while (from < was.length && from < text.length && was[from] === text[from]) from++;
+  let same = 0;
+  while (same < Math.min(was.length, text.length) - from && was.at(-1 - same) === text.at(-1 - same)) same++;
+  if (was === text) return null;
+  if (typeof element.selectionStart === "number") {
+    element.setSelectionRange(from, was.length - same);
+    return { type: text.slice(from, text.length - same), over: was.length - same > from };
+  }
+  if (from === was.length) return { type: text.slice(from), over: false };
+  if (element.select) element.select();
+  else getSelection().selectAllChildren(element);
+  return { type: text, over: true };
 }`;
 /** The field the keyboard is in, for the view to type into: none when it is in something else. */
 async function field(page: Page): Promise<Field | undefined> {
@@ -117,17 +140,44 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
     await pane.follow(page);
     return page;
   };
-  /** Something the person did: the page settles, the view shows it, and the agent will be told. */
-  const done = async (what: string, at?: Point) => {
-    await visit.settle();
-    await pane.follow(await visit.showing());
+  /** A step of theirs: the view shows it, and the agent will be told. */
+  const step = async (what: string, at?: Point) => {
     // What they do on a page handed to them, such as signing in, is theirs: no picture is kept and the agent isn't told.
     if (pane.theirs) return;
     await pane.step(what, [], at);
     did(what.replace(/^You /, ""));
   };
+  /** Letters go to the page as they are typed; the typing is one step, once it rests or something else is done. */
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  /** Steps are kept in the order they were done, however long the page takes to settle after one. */
+  let kept: Promise<unknown> = Promise.resolve();
+  const keep = (work: () => Promise<void>) => {
+    const now = kept.then(work);
+    kept = now.catch(() => {});
+    return now;
+  };
+  const rested = () => {
+    if (!resting) return;
+    clearTimeout(resting);
+    resting = undefined;
+    void keep(() => step("You typed")).catch(() => {});
+  };
+  const typed = () => {
+    clearTimeout(resting);
+    resting = setTimeout(rested, TYPED_MS);
+  };
+  /** Something the person did, once the page has settled. */
+  const done = (what: string, at?: Point) => {
+    rested();
+    return keep(async () => {
+      await visit.settle();
+      await pane.follow(await visit.showing());
+      await step(what, at);
+    });
+  };
 
-  return {
+  /** What the view asks for by name. */
+  const calls = {
     /** The view is on screen: the browser stays awake, and the page shows live. */
     watching: async () => {
       visit.touch();
@@ -181,45 +231,6 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
       await done(`You clicked ${what?.name ?? "the page"}`, at);
       return { asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")), field: await field(await visit.showing()) };
     },
-    /** What is under a point, in words, for a press that is about to change it. */
-    under: async (data: unknown) => (await place(await visit.showing(), point(data)).catch(() => undefined))?.name,
-    /** After a press the page already had (`line.ts`): a step of it, a question the page asked, and the field now chosen. */
-    pressed: async (data: unknown) => {
-      const here = await visit.showing();
-      const chosen = await field(here);
-      void done(`You clicked ${(data as { name?: string }).name ?? "the page"}`, point(data)).catch(() => {});
-      return {
-        at: point(data),
-        asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")),
-        ...(chosen ? { field: chosen } : {}),
-      };
-    },
-    /** What the field the keyboard is in should say. A one-letter field, as codes have, passes the rest on to those after it. */
-    write: async (text) => {
-      if (typeof text !== "string" || text.length > MAX_TEXT) throw new Error("Give the text to type.");
-      const here = await page();
-      const into = await focused(here);
-      if (!into) throw new Error("No field is chosen on the page.");
-      if ((await into.evaluate(inPage<number>("(element) => element.maxLength"))) === 1) await here.keyboard.type(text);
-      else await into.fill(text, { timeout: 2000 });
-      await done("You typed");
-    },
-    /** On to the next field, as Tab goes. */
-    next: async () => {
-      const here = await page();
-      await here.keyboard.press("Tab");
-      return { field: await field(here) };
-    },
-    type: async (text) => {
-      if (typeof text !== "string" || !text || text.length > MAX_TEXT) throw new Error("Give the text to type.");
-      await (await page()).keyboard.type(text);
-      await done("You typed");
-    },
-    press: async (key) => {
-      if (typeof key !== "string" || !KEYS.includes(key)) throw new Error("That key stays with PiSpark.");
-      await (await page()).keyboard.press(key);
-      await done(`You pressed ${key}`);
-    },
     /** Scrolling is not a step: the page looks different at every notch. */
     scroll: async (data) => {
       const at = point(data);
@@ -241,4 +252,44 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
       return { name: what.name, box: what.box, words: `[${[what.name, what.selector, where, what.source].filter(Boolean).join(" · ")}]` };
     },
   } satisfies Record<string, (data: unknown) => Promise<unknown>>;
+
+  /** What it sends down its open line as it happens (`line.ts`). */
+  const live = {
+    /** What is under a point, in words, for a press that is about to change it. */
+    under: async (data: unknown) => (await place(await visit.showing(), point(data)).catch(() => undefined))?.name,
+    /** After a press the page already had (`line.ts`): a step of it, a question the page asked, and the field now chosen. */
+    pressed: async (data: unknown) => {
+      const here = await visit.showing();
+      const chosen = await field(here);
+      void done(`You clicked ${(data as { name?: string }).name ?? "the page"}`, point(data)).catch(() => {});
+      return {
+        at: point(data),
+        asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")),
+        ...(chosen ? { field: chosen } : {}),
+      };
+    },
+    /** What the field the keyboard is in should say now: the page gets the difference, as typed. */
+    write: async (text: string) => {
+      const here = await visit.showing();
+      const into = await focused(here);
+      const change = await into?.evaluate(inPage<{ type: string; over: boolean } | null, string>(CHANGE), text);
+      if (!change) return;
+      if (change.type) await here.keyboard.type(change.type);
+      else if (change.over) await here.keyboard.press("Backspace");
+      typed();
+    },
+    type: async (text: string) => {
+      await (await visit.showing()).keyboard.type(text);
+      typed();
+    },
+    press: async (key: string) => {
+      if (!KEYS.includes(key)) throw new Error("That key stays with PiSpark.");
+      await (await visit.showing()).keyboard.press(key);
+      if (key === "Enter") void done("You pressed Enter").catch(() => {});
+      else typed();
+    },
+  };
+  return { calls, live };
 }
+
+export type Live = ReturnType<typeof person>["live"];

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout } from "node:timers/promises";
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -77,19 +78,18 @@ live("a page handed to the person is theirs: they type into its fields, and no p
   const steps = () => tools.view()!.props!.steps.length;
   const before = steps();
   tools.answers.push(async () => {
-    const { calls, sheet } = tools.view()!;
+    const { sheet } = tools.view()!;
+    const line = tools.line();
     assert.equal(sheet, "full");
-    const box = await tools.middle("#name_");
-    const { field } = (await calls!.click!(box)) as { field: { label: string } };
-    assert.equal(field.label, "Name *");
-    await calls!.write!("Alex");
-    await calls!.write!("Alex M");
-    // On through the fields after it, to the password.
-    await calls!.next!(undefined);
-    await calls!.next!(undefined);
-    const last = (await calls!.next!(undefined)) as { field: { type: string; value: string } };
-    assert.deepEqual([last.field.type, last.field.value], ["password", ""]);
-    await calls!.write!("hunter2");
+    const [name, password] = [await tools.middle("#name_"), await tools.middle("[type=password]")];
+    assert.equal((await line.tap(name)).field?.type, "text");
+    line.say({ on: "write", text: "Alex" });
+    line.say({ on: "write", text: "Alex M" });
+    const { field } = await line.tap(password);
+    assert.deepEqual([field?.type, field?.value], ["password", ""]);
+    line.say({ on: "write", text: "hunter2" });
+    await setTimeout(500);
+    line.closed();
     assert.equal(steps(), before);
     return "done";
   });
