@@ -165,7 +165,7 @@ test("host.line stays open both ways, only for a page of PiSpark's own, and clos
       const heard: unknown[] = [];
       web.on("message", (data, binary) => heard.push(binary ? [...(data as Buffer)] : JSON.parse(String(data))));
       web.on("error", () => {});
-      return { web, heard, closed: once(web, "close").then(([code]) => code as number) };
+      return { web, heard, closed: new Promise<number>((resolve) => web.on("close", resolve)) };
     };
     const line = open("echo");
     await once(line.web, "open");
@@ -175,7 +175,7 @@ test("host.line stays open both ways, only for a page of PiSpark's own, and clos
     assert.deepEqual(line.heard, [[1, 2, 3], { said: "one" }, { said: { two: 2 } }]);
     line.web.send(JSON.stringify("bye"));
     await line.closed;
-    await eventually(() => counter()!.props?.count === 100);
+    await eventually(() => (counter()!.props as { count: number }).count === 100);
 
     assert.equal(await open("nothing").closed, 1008, "only a line of its own placement");
     for (const origin of ["https://elsewhere.example", ""]) assert.equal(await open("echo", origin).closed, 1006, "turned away");

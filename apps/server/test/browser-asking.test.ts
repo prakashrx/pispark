@@ -97,8 +97,7 @@ live("a page handed to the person is theirs: they type into its fields, and no p
   assert.doesNotMatch(text, /hunter2|the person: /);
 });
 
-live("a page handed over comes back by itself once they are through, or when they write instead", async ({ tools, site }) => {
-  const never = () => new Promise<string>(() => {});
+live("a page handed over comes back by itself once they are through, or when they skip it", async ({ tools, site }) => {
   await tools.run("open", { url: `${site}/login` });
   let through = false;
   tools.answers.push(async () => {
@@ -107,14 +106,14 @@ live("a page handed over comes back by itself once they are through, or when the
     await setTimeout(2_500);
     assert.equal(through, false, "a password is still asked for");
     await line.tap(await tools.middle("#next"));
-    return never();
+    return new Promise(() => {});
   });
   const { text } = await tools.run("hand_over", { doing: "Sign in" }).finally(() => (through = true));
   assert.match(text, /^The person is through it[^]*Welcome back/);
 
   await tools.run("open", { url: `${site}/login` });
-  tools.answers.push(async () => (void tools.hear("input"), never()));
-  assert.match((await tools.run("hand_over", { doing: "Sign in" })).text, /^The person wrote to you instead/);
+  tools.answers.push("skip");
+  assert.match((await tools.run("hand_over", { doing: "Sign in" })).text, /^The person skipped this/);
 });
 
 live("a password on the page is not told to the agent, whoever typed it", async ({ tools, site }) => {

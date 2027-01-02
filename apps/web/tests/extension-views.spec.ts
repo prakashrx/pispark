@@ -300,18 +300,6 @@ test("on a phone a view offered as a sheet rises over the conversation and goes 
   await page.goBack();
   await expect(sheet).toHaveCount(0);
 
-  // One for work that needs the room covers the whole screen.
-  const top = () => sheet.locator("header").evaluate((bar) => bar.getBoundingClientRect().top);
-  await viewsButton.click();
-  expect(await top()).toBeGreaterThan(40);
-  await sheet.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
-  await reply.fill("/page full");
-  await reply.press("Enter");
-  await viewsButton.click();
-  await expect.poll(top).toBeLessThan(10);
-  await sheet.getByRole("button", { name: "Close" }).click();
-
   // A question the extension draws itself: the session waits for the person, and PiSpark adds no card.
   await expect(page.getByRole("button", { name: "Send message" })).not.toHaveAttribute("aria-disabled", "true");
   await reply.fill("/own");

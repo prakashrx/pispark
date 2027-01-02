@@ -147,7 +147,7 @@ export function session(dir: string, images = true) {
   } as unknown as PiSpark;
   const pi = {
     on(event: string, handler: (event?: object, ctx?: object) => Promise<void> | void) {
-      assert.ok(["session_start", "session_shutdown", "agent_start", "input"].includes(event), event);
+      assert.ok(["session_start", "session_shutdown", "agent_start"].includes(event), event);
       heard.set(event, handler);
     },
     registerCommand(name: string, command: { handler(args: string, ctx: object): Promise<void> }) {

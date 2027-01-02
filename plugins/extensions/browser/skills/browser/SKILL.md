@@ -53,7 +53,7 @@ On a page someone is building (an address on this machine or its network, or any
 ## Sending, and what only the user can do
 
 - **The user is asked before a form or a file goes to a site on the web**, and sees what goes. Fill everything in first, then send. You don't need to ask in the conversation as well. If they choose not to send it, nothing went: ask what they want instead, and don't try another way, a script included.
-- **A sign-in, a code or a robot check:** open the page where it is done, then `browser_hand_over` with what they are to do ("Sign in to GitHub"). You get the page back once they are through, or when they write to you instead. Never ask for a password or a code in the conversation.
+- **A sign-in, a code or a robot check:** open the page where it is done, then `browser_hand_over` with what they are to do ("Sign in to GitHub"). You get the page back once they are through, or skip it. Never ask for a password or a code in the conversation.
 
 ## When you built the page
 

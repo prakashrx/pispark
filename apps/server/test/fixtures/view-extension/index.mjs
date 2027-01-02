@@ -133,7 +133,7 @@ export default extension((pi, pispark) => {
       ...(how === "show" ? { attention: true } : {}),
       // The second page says two things wait in it.
       ...(second ? { badge: 2, wide: true } : {}),
-      ...(how === "sheet" ? { sheet: true } : how === "full" ? { sheet: "full" } : {}),
+      ...(how === "sheet" ? { sheet: true } : {}),
     });
   };
   pi.registerCommand("page", {

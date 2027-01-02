@@ -89,7 +89,6 @@ const HANDED: Record<string, string> = {
   done: "The person says it is done. The page now:",
   through:
     "The person is through it, as far as can be told. If the page still asks for something only they can do, hand it over again. The page now:",
-  said: "The person wrote to you instead: their message comes next. The page now:",
 };
 /** How many things the person did are kept for the agent's next look. */
 const MAX_DONE = 10;
@@ -150,8 +149,6 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
   });
   // A pause is for the work it was asked in.
   pi.on("agent_start", () => turns.pause(false));
-  // Handed the page, the person can say something instead: the agent hears it once it has the page back.
-  pi.on("input", () => handed?.abort("said"));
   /** What the extension draws in the conversation and above the reply box. Its pictures have a folder from the first page on. */
   function inConversation(): void {
     const files = existsSync(pane.folder) ? { files: pane.folder } : {};
@@ -192,8 +189,6 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
     await patiently(turns.free(), signal);
     await byPerson.known();
   }
-  /** Set while the person has the page to do what the agent can't. */
-  let handed: AbortController | undefined;
 
   /** Pictures of files given to sites, by the file's name: a form they are in shows them again. */
   const pictures = new Map<string, string>();
@@ -477,22 +472,21 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       const page = await visit.showing();
       await pane.follow(page);
       pane.now(doing);
-      const back = (handed = new AbortController());
+      const back = new AbortController();
       const until = signal ? AbortSignal.any([signal, back.signal]) : back.signal;
       pane.handed = true;
       void through(visit, until).then(
-        () => back.abort("through"),
+        () => back.abort(),
         () => {},
       );
       const site = new URL(page.url()).hostname.replace(/^www\./, "");
-      const how: unknown = await ask(doing, { browser: "hands", site }, until)
+      const how = await ask(doing, { browser: "hands", site }, until)
         .catch((error: unknown) => {
           if (signal?.aborted || !back.signal.aborted) throw error;
-          return back.signal.reason;
+          return "through";
         })
         .finally(async () => {
           back.abort();
-          handed = undefined;
           turns.leave();
           await byPerson.known();
           pane.handed = false;
@@ -503,7 +497,7 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
       const step = how === "done" || how === "through" ? await pane.step(`You did: ${doing}`, []) : undefined;
       return said(
         [
-          HANDED[String(how)] ?? "The person did not do this. Carry on without it, or ask them how. The page now:",
+          HANDED[how ?? ""] ?? "The person skipped this. Carry on without it, or ask them how. The page now:",
           ...(left ? ["(A password they left in a field was cleared: signing in is theirs to finish.)"] : []),
           text,
         ].join("\n"),

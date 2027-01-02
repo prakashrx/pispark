@@ -184,7 +184,9 @@
     </span>
     {#if question?.asking.browser === "hands"}{@render chevron(false)}{/if}
   </button>
-  {#if question?.asking.browser === "send"}
+  {#if question?.asking.browser === "hands"}
+    <button type="button" class="line skip" onclick={() => session.answer(question.id, "skip")}>Skip this</button>
+  {:else if question?.asking.browser === "send"}
     {@const { id, asking } = question}
     {@const answer = (said: string) => void session.answer(id, said)}
     <div class="asks">
@@ -307,6 +309,9 @@
   }
   button.line:hover {
     color: var(--foreground);
+  }
+  .skip {
+    margin-top: 0.5rem;
   }
   .asks {
     margin-top: 0.75rem;

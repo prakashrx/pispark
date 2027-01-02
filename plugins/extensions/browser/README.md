@@ -39,7 +39,7 @@ Sites the person always sends to are the extension's list setting, **Sends witho
 
 It is a courtesy, not a security boundary: a script the agent runs in the page, or a button that sends without saying so, goes without a question.
 
-**A sign-in, a code or a robot check** is the person's (`browser_hand_over`). The conversation shows the page with what to do, and a tap opens it. The agent carries on by itself once they are through (`through.ts`): the page asked for a password, a code or a check and no longer does. What can't be told that way, they say with **Done**; to say no, they write a message. While it is theirs, no step or picture is kept and the agent is told only how it ended. A password left in a field is cleared before the agent reads the page. The browser stays awake while it waits.
+**A sign-in, a code or a robot check** is the person's (`browser_hand_over`). The conversation shows the page with what to do, and a tap opens it. The agent carries on by itself once they are through (`through.ts`): the page asked for a password, a code or a check and no longer does. What can't be told that way, they say with **Done**, and **Skip this** says no. While it is theirs, no step or picture is kept and the agent is told only how it ended. A password left in a field is cleared before the agent reads the page. The browser stays awake while it waits.
 
 **A password** typed on a page is never in what the agent reads of it, whoever typed it: its field says `••••••••`. A script the agent runs could still read it.
 
