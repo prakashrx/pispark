@@ -1,13 +1,17 @@
 import { readdirSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Call, PiSpark, Placed } from "@pispark/extension";
+import { setTimeout as rest } from "node:timers/promises";
+import type { Call, Line, OpenLine, PiSpark, Placed } from "@pispark/extension";
 import type { Page } from "playwright-core";
+import type { Turn } from "./turns.js";
 import { SIZES, type Size } from "./visit.js";
 
 /** How often the page shows live: in the view, where it can be used, and as the small picture in the conversation. */
 const VIEW_FRAME_MS = 250;
 const CHAT_FRAME_MS = 1_000;
+/** How long the agent's pointer rests where it is about to act, for someone watching. */
+const POINT_MS = 300;
 /** Steps the view goes back through. */
 const MAX_STEPS = 30;
 /** Pictures of steps kept in the session's folder, for the conversation to show later. */
@@ -46,6 +50,9 @@ export interface Step {
 export class Pane {
   /** What the view's controls may ask of the extension. */
   calls: Record<string, Call> = {};
+  lines: Record<string, OpenLine> = {};
+  /** The views open now: each gets every live picture as it comes, except one still busy with the last. */
+  private readonly lookers = new Set<Line>();
   /** Where the pictures are kept: the extension's folder for the session (`keepIn`). */
   folder = "";
   /** Told when that folder is made, with the first page. */
@@ -76,8 +83,13 @@ export class Pane {
   /** Pictures being written or deleted, so the session's end can wait for them. */
   private readonly busy = new Set<Promise<unknown>>();
 
-  /** The person has the page, to do what the agent can't: it has the whole screen, and what they do is not kept. */
-  private handed = false;
+  /** The person does what the agent can't, such as signing in: what they do is not kept. */
+  handed = false;
+  /** Whose turn it is, and where the agent last pointed: the view says so. */
+  private turn: Turn = "agent";
+  private pointer?: Point;
+  /** What the person did in one go, until the agent is told. */
+  private own?: Step;
 
   /** The view, once placed. */
   private view?: Placed;
@@ -108,19 +120,49 @@ export class Pane {
     await this.sized();
   }
 
+  /** A view opened its line: it has the page as it is now, and each picture after. Gives what to do when it closes. */
+  looking(line: Line): () => void {
+    this.lookers.add(line);
+    if (this.latest) line.send(this.latest);
+    void this.watching("view");
+    return () => void this.lookers.delete(line);
+  }
+
   /** What the agent is about to do, in its words: it shows until the next. */
   now(doing: string): void {
     this.doing = doing;
     this.offer();
   }
 
-  /** The page is the person's, until it is handed back. */
-  hand(over: boolean): void {
-    this.handed = over;
+  turnOf(turn: Turn): void {
+    this.turn = turn;
     this.offer();
   }
-  get theirs(): boolean {
-    return this.handed;
+
+  /** The agent's pointer goes where it is about to act, and someone watching has a moment to see it there. */
+  async point(at: Point | undefined): Promise<void> {
+    if (!at) return;
+    this.pointer = at;
+    this.offer();
+    if (this.watched) await rest(POINT_MS);
+  }
+
+  /** The person used the page. All they do in one go is one step, with the page as they left it. */
+  async yours(): Promise<void> {
+    const before = this.own && this.steps.at(-1) === this.own ? this.own : undefined;
+    const step = await this.step("You used the page", []);
+    if (!step) return;
+    this.own = step;
+    if (!before) return;
+    this.steps = this.steps.filter((each) => each !== before);
+    if (before.picture === before.n && step.picture !== before.n) this.drop(`step-${before.n}.jpg`);
+    this.offer();
+  }
+  /** What the person did since the agent was last told. */
+  told(): Step | undefined {
+    const own = this.own;
+    this.own = undefined;
+    return own;
   }
 
   /** Shows this page, and follows it as it changes. A tab the page opened, or the page a sleeping browser woke on, carries on the same steps. */
@@ -215,6 +257,7 @@ export class Pane {
   /** A live picture from the browser. The newest one is written every so often, each under its own name. */
   private live(data: Buffer): void {
     this.latest = data;
+    for (const line of this.lookers) if (!line.waiting) line.send(data);
     this.writing ??= setTimeout(
       () => {
         this.writing = undefined;
@@ -234,7 +277,7 @@ export class Pane {
           () => {},
         );
       },
-      this.watched ? VIEW_FRAME_MS : CHAT_FRAME_MS,
+      this.watched && !this.lookers.size ? VIEW_FRAME_MS : CHAT_FRAME_MS,
     );
   }
 
@@ -271,11 +314,21 @@ export class Pane {
       key: "browser",
       title: "Browser",
       wide: true,
-      sheet: this.handed ? "full" : true,
+      sheet: true,
       component: new URL("./Browser.svelte", import.meta.url),
       files: this.folder,
-      props: { ...this.at, title: this.title, doing: this.doing, frame: this.frame, steps: this.steps, asleep },
+      props: {
+        ...this.at,
+        title: this.title,
+        doing: this.doing,
+        turn: this.turn,
+        ...(this.pointer ? { pointer: this.pointer } : {}),
+        frame: this.frame,
+        steps: this.steps,
+        asleep,
+      },
       calls: this.calls,
+      lines: this.lines,
     });
     if (show) this.view.ask();
   }

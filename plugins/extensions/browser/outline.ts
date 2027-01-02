@@ -120,3 +120,16 @@ function known(outline: string): { lines: Map<string, string[]>; focus?: string 
   }
   return { lines, focus };
 }
+
+/** An outline without the passwords typed on the page: a field that holds one says that it does, not what. */
+export function hidden(outline: string, passwords: string[]): string {
+  if (!passwords.length) return outline;
+  const ends = passwords.flatMap((each) => [`: ${each}`, `: ${JSON.stringify(each)}`]);
+  return outline
+    .split("\n")
+    .map((line) => {
+      const end = /^\s*- text(box\b|:)/.test(line) && ends.find((each) => line.endsWith(each));
+      return end ? `${line.slice(0, -end.length)}: ••••••••` : line;
+    })
+    .join("\n");
+}

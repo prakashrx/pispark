@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { browser } from "../../../../plugins/extensions/browser/index.js";
 import { launch } from "../../../../plugins/extensions/browser/visit.js";
-import type { PiSpark } from "../../src/extension.js";
+import type { OpenLine, PiSpark } from "../../src/extension.js";
 
 const FITS = `<meta name="viewport" content="width=device-width, initial-scale=1">`;
 const PAGE = `<!doctype html>${FITS}<title>Orders</title>
@@ -38,6 +38,7 @@ const KIT = `<!doctype html>${FITS}<title>Kit</title>
 const PAGES: Record<string, string> = {
   "/": PAGE,
   "/kit": KIT,
+  "/fields": `<title>Fields</title><input id="text" value="hello"><input id="email" type="email"><textarea id="lines"></textarea>`,
   "/next": "<title>Next</title><h1>Next page</h1>",
   // An app's own main inside the page's, as PiSpark shows an app.
   "/nested": "<title>Nested</title><main><p>Frame</p><main><h1>The app</h1></main></main>",
@@ -61,6 +62,10 @@ const PAGES: Record<string, string> = {
 <button>Get a quote</button></form>
 <div><label>Message <textarea id="message"></textarea></label><button onclick="said.textContent = 'Messaged'">Clear</button><button onclick="said.textContent = 'Posted'">Post</button></div>
 <p id="said">Nothing sent</p>`,
+  // Signing in takes a name, then a password on another page, then a check that only shows a button.
+  "/login": `<!doctype html>${FITS}<title>Sign in</title><label>Email <input id="email"></label><a id="next" href="/login/password">Next</a>`,
+  "/login/password": `<!doctype html>${FITS}<title>Password</title><label>Password <input type="password" id="pass"></label><a id="next" href="/home">Sign in</a>`,
+  "/home": `<title>Home</title><h1>Welcome back</h1>`,
   "/files": `<title>Files</title><a href="/report.pdf">Report</a>`,
   // It leaves with a request still open.
   "/leaving": `<title>Leaving</title><p>Bye</p><script>fetch("/never")</script>`,
@@ -68,10 +73,11 @@ const PAGES: Record<string, string> = {
 const LONG = `<!doctype html><title>Long</title><ul>${Array.from({ length: 600 }, (_, n) => `<li><a href="/item/${n}">Item number ${n}</a></li>`).join("")}</ul>`;
 
 interface Offer {
+  lines?: Record<string, OpenLine>;
   point: string;
   key: string;
   wide?: boolean;
-  sheet?: boolean | "full";
+  sheet?: boolean;
   attention?: boolean;
   component?: URL;
   files?: string;
@@ -81,6 +87,8 @@ interface Offer {
     title?: string;
     doing?: string;
     asleep?: boolean;
+    turn?: string;
+    pointer?: { x: number; y: number };
     size: { width: number };
     frame: number;
     steps: { n: number; picture: number; what: string; at?: { x: number; y: number }; problems: string[] }[];
@@ -119,10 +127,13 @@ export function session(dir: string, images = true) {
       }),
     },
     ui: {
-      ask: async (title: string, { data }: { data: (typeof asked)[number]["data"] }) => {
+      ask: async (title: string, { data, signal }: { data: (typeof asked)[number]["data"]; signal?: AbortSignal }) => {
         asked.push({ title, data });
         const answer = answers.shift();
-        return typeof answer === "function" ? answer() : answer;
+        if (typeof answer !== "function") return answer;
+        // Stopped, it is dismissed, as PiSpark does.
+        const stopped = new Promise<undefined>((resolve) => signal?.addEventListener("abort", () => resolve(undefined)));
+        return Promise.race([answer(), stopped]);
       },
       place(point: string, placement: Omit<Offer, "point">) {
         const made = offer({ point, ...placement });
@@ -136,7 +147,7 @@ export function session(dir: string, images = true) {
   } as unknown as PiSpark;
   const pi = {
     on(event: string, handler: (event?: object, ctx?: object) => Promise<void> | void) {
-      assert.ok(["session_start", "session_shutdown"].includes(event), event);
+      assert.ok(["session_start", "session_shutdown", "agent_start"].includes(event), event);
       heard.set(event, handler);
     },
     registerCommand(name: string, command: { handler(args: string, ctx: object): Promise<void> }) {
@@ -168,14 +179,38 @@ export function session(dir: string, images = true) {
     allowed,
     /** A command the person types, such as `/browser`. */
     command: (name: string, args = "") => commands.get(name)!.handler(args, ctx),
+    /** Something Pi tells the extension, such as a message the person sent. */
+    hear: (event: string) => heard.get(event)?.(),
     end: () => heard.get("session_shutdown")?.(),
+    /** The view's open line to the page: what the person does goes up it, and what came down it is in `heard`. */
+    line() {
+      const heard: unknown[] = [];
+      const { heard: say, closed } = offers.at(-1)!.lines!.page!({ waiting: 0, close() {}, send: (message) => void heard.push(message) });
+      const told = async <T>(key: string) => {
+        for (;;) {
+          const at = heard.findIndex((each) => typeof each === "object" && each !== null && key in each);
+          if (at >= 0) return (heard.splice(at, 1)[0] as Record<string, T>)[key]!;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      };
+      return {
+        say,
+        closed: () => closed?.(),
+        /** A tap, and what the page says of it. */
+        tap(at: { x: number; y: number }) {
+          say({ on: "touchStart", ...at });
+          say({ on: "touchEnd", ...at, tap: true });
+          return told<{ field?: { type: string; value: string; letters: boolean; lines: boolean; caret?: number } }>("pressed");
+        },
+      };
+    },
     /** The middle of an element, where a person would click it. */
     async middle(selector: string) {
       const { text } = await this.run("act", {
         action: "run",
         value: `JSON.stringify((({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()))`,
       });
-      return JSON.parse(text.split("\n")[1]!) as { x: number; y: number };
+      return JSON.parse(text.split("\n").find((line) => line.startsWith("{"))!) as { x: number; y: number };
     },
     async run(name: "open" | "look" | "act" | "hand_over", input: object, signal?: AbortSignal) {
       const result = await tools.get(`browser_${name}`)!.execute("call", input, signal, undefined, ctx);

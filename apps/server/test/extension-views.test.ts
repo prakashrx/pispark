@@ -8,6 +8,7 @@ import test from "node:test";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { WebSocket } from "ws";
 import { compileView, viewBundle } from "../src/core/extensions/view-compiler.js";
 import { SessionRuntime } from "../src/core/runtime/session-runtime.js";
 import { SessionHttp } from "../src/http/session-http.js";
@@ -141,6 +142,55 @@ test("extensions show components with Pi's bus: points, props, calls back, entri
 
     await runtime.shutdown();
   } finally {
+    await h.remove();
+  }
+});
+
+test("host.line stays open both ways, only for a page of PiSpark's own, and closes with the session", async () => {
+  const h = await testHome("pispark-views-line-");
+  const runtime = new SessionRuntime(h.configuration);
+  const server = createAppServer({ sessions: new SessionHttp(runtime) });
+  try {
+    await h.agent("default", { name: "Default" });
+    await addViewExtension(h.home, "default");
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const session = await runtime.create({ folder: await h.folder("work") });
+    const counter = () => runtime.session(session.id).extensions.views.find((view) => view.key === "counter");
+    await eventually(() => !!counter());
+    const open = (name: string, origin: string | undefined = `http://${host}`) => {
+      const query = new URLSearchParams({ point: "session.input.above", key: "counter", name });
+      const web = new WebSocket(`ws://${host}/api/sessions/${session.id}/line?${query}`, origin ? { origin } : {});
+      const heard: unknown[] = [];
+      web.on("message", (data, binary) => heard.push(binary ? [...(data as Buffer)] : JSON.parse(String(data))));
+      web.on("error", () => {});
+      return { web, heard, closed: new Promise<number>((resolve) => web.on("close", resolve)) };
+    };
+    const line = open("echo");
+    await once(line.web, "open");
+    line.web.send(JSON.stringify("one"));
+    line.web.send(JSON.stringify({ two: 2 }));
+    await eventually(() => line.heard.length === 3);
+    assert.deepEqual(line.heard, [[1, 2, 3], { said: "one" }, { said: { two: 2 } }]);
+    line.web.send(JSON.stringify("bye"));
+    await line.closed;
+    await eventually(() => (counter()!.props as { count: number }).count === 100);
+
+    assert.equal(await open("nothing").closed, 1008, "only a line of its own placement");
+    for (const origin of ["https://elsewhere.example", ""]) assert.equal(await open("echo", origin).closed, 1006, "turned away");
+    const wrong = open("echo");
+    await once(wrong.web, "open");
+    wrong.web.send("{");
+    assert.equal(await wrong.closed, 1011);
+
+    const last = open("echo");
+    await once(last.web, "open");
+    await runtime.shutdown();
+    await last.closed;
+  } finally {
+    server.closeAllConnections();
+    server.close();
     await h.remove();
   }
 });

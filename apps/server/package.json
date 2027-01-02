@@ -12,6 +12,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.16"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
     "esbuild": "^0.28.2",
     "playwright-core": "1.66.1",
     "svelte": "^5.61.1",
-    "typebox": "1.4.10"
+    "typebox": "1.4.10",
+    "ws": "^8.23.4"
   }
 }

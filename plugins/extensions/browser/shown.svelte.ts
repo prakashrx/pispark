@@ -16,12 +16,16 @@ export interface Spot {
   x: number;
   y: number;
 }
+/** Whose turn it is on the page (`turns.ts`). */
+export type Turn = "agent" | "person" | "paused";
 /** What the Browser view was last given (`pane.ts`): the page as it is now. */
 interface Page {
   url: string;
   size: Size;
   frame: number;
   doing?: string;
+  turn: Turn;
+  asleep: boolean;
   steps: { n: number; picture: number; at?: Spot }[];
 }
 
@@ -33,11 +37,14 @@ export interface Sent {
   value?: string;
   files?: { name: string; picture?: string }[];
 }
-/** A field of the page, to type into beside the keyboard. */
+/** A field of the page that is being typed into. */
 export interface Field {
-  label: string;
   type: string;
   value: string;
+  /** Where in it the next letter goes; none where the page does not say. */
+  caret?: number;
+  /** It holds several lines. */
+  lines: boolean;
   /** It takes one letter and goes on to the next, as the boxes of a code do. */
   letters: boolean;
   box: Spot & Size;

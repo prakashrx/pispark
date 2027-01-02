@@ -38,6 +38,17 @@ export type Point = `item.tool:${string}` | `item.custom:${string}` | Family<(ty
 /** A function a component may call: `host.call(name, data)` runs it in the extension, with a signal that ends with the call. */
 export type Call = (data: Json | undefined, context: { signal: AbortSignal }) => unknown;
 
+/** An open line to one component on screen: what either end sends reaches the other at once, in order. */
+export interface Line {
+  /** JSON, or bytes, which the component hears as an ArrayBuffer. */
+  send(message: unknown): void;
+  /** How many bytes sent have not left yet: a live picture skips one while the last is still on its way. */
+  readonly waiting: number;
+  close(): void;
+}
+/** Run when a component opens the line (`host.line(name, …)`): what to do with what it says, and when it is gone. */
+export type OpenLine = (line: Line) => { heard(message: unknown): void; closed?(): void };
+
 export interface Placement {
   /** The `.svelte` file, inside the extension's folder: `new URL("./Mic.svelte", import.meta.url)`. */
   component: URL | string;
@@ -47,6 +58,8 @@ export interface Placement {
   props?: Record<string, unknown>;
   /** What the component may call (`host.call`). */
   calls?: Record<string, Call>;
+  /** The lines the component may open (`host.line`), for what is live both ways: a picture that moves, a pointer. */
+  lines?: Record<string, OpenLine>;
   /** A folder the component may read files from (`host.file`). */
   files?: URL | string;
   /** The component may also write into `files` (`host.put`). */
@@ -57,8 +70,8 @@ export interface Placement {
   badge?: string | number;
   /** At `session.view`: about half the screen beside the conversation, not a column. */
   wide?: boolean;
-  /** At `session.view`: on a phone it rises as a sheet over the conversation, instead of taking its place; `"full"` covers the whole screen. */
-  sheet?: boolean | "full";
+  /** At `session.view`: on a phone it rises as a sheet over the conversation, instead of taking its place. */
+  sheet?: boolean;
   /**
    * At `item.tool:<name>`: keep the tool's calls in the conversation's activity line, in these
    * words, with the component as what a call's row shows once opened. Without it the component is
@@ -391,6 +404,8 @@ export interface Session {
 export interface Host {
   /** Runs one of the placement's `calls` in the extension, on the server. */
   call(name: string, data?: unknown): Promise<unknown>;
+  /** Opens one of the placement's `lines`, until either end closes it. */
+  line(name: string, on: { heard(message: unknown): void; closed?(): void }): { send(message: unknown): void; close(): void };
   /** The address of a file in the placement's `files` folder. */
   file(path: string): string;
   /** Writes a file into that folder, when the placement is `writable`. */

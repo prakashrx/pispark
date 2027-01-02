@@ -29,6 +29,12 @@ export default extension((pi, pispark) => {
       key: "counter",
       component: file("./Counter.svelte"),
       props: { count },
+      lines: {
+        echo: (line) => {
+          line.send(new Uint8Array([1, 2, 3]));
+          return { heard: (said) => (said === "bye" ? line.close() : line.send({ said })), closed: () => ((count += 100), counter()) };
+        },
+      },
       calls: {
         add: (by) => {
           count += by ?? 1;
@@ -127,7 +133,7 @@ export default extension((pi, pispark) => {
       ...(how === "show" ? { attention: true } : {}),
       // The second page says two things wait in it.
       ...(second ? { badge: 2, wide: true } : {}),
-      ...(how === "sheet" ? { sheet: true } : how === "full" ? { sheet: "full" } : {}),
+      ...(how === "sheet" ? { sheet: true } : {}),
     });
   };
   pi.registerCommand("page", {

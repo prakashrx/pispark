@@ -4,10 +4,9 @@
    * A sheet that rises from the bottom of a phone's screen over what is there, which dims behind it.
    * Escape, Back (its owner closes it), a tap outside or dragging its handle down closes it; focus
    * stays inside while it is open and returns where it was. It keeps a little of the screen above
-   * it in view, so it reads as on top of the screen rather than in its place; `full` covers it all,
-   * for work that needs the room.
+   * it in view, so it reads as on top of the screen rather than in its place.
    */
-  let { label, full = false, onclose, children }: { label: string; full?: boolean; onclose: () => void; children: Snippet } = $props();
+  let { label, onclose, children }: { label: string; onclose: () => void; children: Snippet } = $props();
   let dialog: HTMLDialogElement;
   let panel: HTMLDivElement;
   let pulled = $state(0);
@@ -50,14 +49,8 @@
   }}
   onclick={(event) => event.target === dialog && onclose()}
 >
-  <div
-    class="panel"
-    class:full
-    bind:this={panel}
-    style:transform={pulled ? `translateY(${pulled}px)` : undefined}
-    class:pulling={pulled > 0}
-  >
-    {#if !full}<div class="handle" role="presentation" onpointerdown={drag}><span></span></div>{/if}
+  <div class="panel" bind:this={panel} style:transform={pulled ? `translateY(${pulled}px)` : undefined} class:pulling={pulled > 0}>
+    <div class="handle" role="presentation" onpointerdown={drag}><span></span></div>
     {@render children()}
   </div>
 </dialog>
@@ -93,11 +86,6 @@
     padding-bottom: env(safe-area-inset-bottom);
     transition: transform 0.2s ease;
     animation: rise 0.2s ease;
-  }
-  .panel.full {
-    max-height: 100dvh;
-    border-radius: 0;
-    padding-top: env(safe-area-inset-top);
   }
   .panel.pulling {
     transition: none;

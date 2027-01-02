@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
-import { controls, find, fit, near } from "./outline.js";
+import { controls, find, fit, hidden, near } from "./outline.js";
 import { sizeName } from "./visit.js";
 
 const OUTLINE_BYTES = 6 * 1024;
@@ -45,6 +45,14 @@ export async function overlay(page: Page): Promise<Locator | undefined> {
   });
   return at < 0 ? undefined : open.nth(at);
 }
+
+/** The page, or a part of it, as an outline. What is typed in its password fields stays out of it. */
+export async function outlined(page: Page, part?: Locator, depth?: number): Promise<string> {
+  const outline = await (part ?? page).ariaSnapshot({ mode: "ai", ...(depth ? { depth } : {}) });
+  const typed = page.frames().map((frame) => frame.evaluate<string[]>(PASSWORDS).catch(() => []));
+  return hidden(outline, (await Promise.all(typed)).flat());
+}
+const PASSWORDS = `[...document.querySelectorAll("input[type=password]")].map((field) => field.value.replace(/\\s+/g, " ").trim()).filter(Boolean)`;
 
 /** What is known about the page besides what it shows. */
 export interface Known {
@@ -184,7 +192,7 @@ export async function look(page: Page, part: Locator | undefined, asked: Asked, 
   );
   const over = part ? undefined : await overlay(page);
   if (over) lines.push('This is open over the page. Read what is behind it with in: "body".');
-  const whole = await (part ?? over ?? page).ariaSnapshot({ mode: "ai", ...(asked.depth ? { depth: asked.depth } : {}) });
+  const whole = await outlined(page, part ?? over, asked.depth);
   const [outline, name] = asked.read === "controls" ? [controls(whole), "Controls"] : [whole, "Outline"];
   if (asked.find) {
     const found = find(outline, asked.find);

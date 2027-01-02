@@ -35,11 +35,12 @@ live("the person uses the page from the view and points at it, and the agent is 
   await tools.run("open", { url: `${origin}/kit` });
   const calls = tools.view()!.calls!;
   const [field, button, said] = [await tools.middle("#note"), await tools.middle("button"), await tools.middle("#said")];
-  await calls.click!(field);
-  await calls.type!("hi");
-  await calls.press!("Backspace");
-  await assert.rejects(calls.press!("Tab"), /stays with PiSpark/);
-  await assert.rejects(calls.click!({ x: "left" }), /Give a point/);
+  const line = tools.line();
+  await line.tap(field);
+  line.say({ on: "type", text: "hi" });
+  line.say({ on: "press", text: "Backspace" });
+  line.say({ on: "press", text: "Tab" });
+  assert.throws(() => line.say({ on: "touchStart", x: "left" }), /Give a point/);
 
   const pointed = (await calls.point!(button)) as { name: string; words: string; box: { x: number; width: number } };
   assert.equal(pointed.name, 'button "Delete"');
@@ -54,21 +55,45 @@ live("the person uses the page from the view and points at it, and the agent is 
   await calls.go!(`${origin}/next`);
   await calls.back!(undefined);
   await assert.rejects(calls.go!("file:///etc/passwd"), /Only web addresses/);
-  assert.deepEqual(
-    tools
-      .view()!
-      .props!.steps.slice(-5)
-      .map((step) => step.what),
-    ['You clicked textbox "Note"', "You typed", "You pressed Backspace", `You opened ${origin}/next`, "You went back"],
-  );
+  const [before, yours] = tools.view()!.props!.steps.slice(-2);
+  assert.match(before!.what, /^Opened /);
+  assert.equal(yours!.what, "You used the page", "all they did in one go is one step");
   await calls.watching!(undefined);
   const told = await tools.run("look", { depth: 1 });
   assert.match(
     told.text,
     // Told again only if the view went quiet since an earlier test watched it, which depends on how fast this machine is.
-    /^(The person has the Browser view open and sees what you do\.\n)?Since you last looked, the person: clicked textbox "Note"; typed; pressed Backspace; opened http:\/\/127\.0\.0\.1:\d+\/next; went back\.\nPage: Kit\n/,
+    /^(The person has the Browser view open and sees what you do\.\n)?Since you last looked, the person: clicked textbox "Note"; typed; opened http:\/\/127\.0\.0\.1:\d+\/next; went back\.\nPage: Kit\n/,
   );
+  assert.equal((told.details!.yours as { picture: number }).picture, yours!.picture, "the conversation shows it before this call");
   assert.doesNotMatch((await tools.run("look", { depth: 1 })).text, /the person/i, "told once");
+});
+
+live("a field says what the phone's keyboard says, which may correct what it wrote", async ({ tools, origin }) => {
+  await tools.run("open", { url: `${origin}/fields` });
+  const line = tools.line();
+  const says = async (selector: string, want: string) => {
+    for (let tries = 0; ; tries++) {
+      const { text } = await tools.run("act", { action: "run", value: `document.querySelector("${selector}").value` });
+      if (text.includes(`returned:\n${want}\n`)) return;
+      if (tries > 20) assert.fail(`${selector} should say ${JSON.stringify(want)}: ${text}`);
+      await setTimeout(50);
+    }
+  };
+  const { field } = await line.tap(await tools.middle("#text"));
+  assert.deepEqual([field?.value, field?.lines, typeof field?.caret], ["hello", false, "number"]);
+  for (const text of ["hello t", "hello te", "hello teh", "hello the ", "help the "]) line.say({ on: "write", text });
+  await says("#text", "help the ");
+  assert.equal((await line.tap(await tools.middle("#email"))).field?.type, "email");
+  for (const text of ["a@b", "a@b.co", "a@c.co"]) line.say({ on: "write", text });
+  await says("#email", "a@c.co");
+  assert.equal((await line.tap(await tools.middle("#lines"))).field?.lines, true);
+  line.say({ on: "write", text: "one\ntwo" });
+  await says("#lines", "one\ntwo");
+  line.closed();
+  // The typing is told once it rests.
+  await tools.run("act", { action: "wait", seconds: 1 });
+  await tools.run("open", { url: `${origin}/kit` });
 });
 
 live("an unused browser sleeps: the view stays, and any use wakes it where it was", async ({ tools, origin }) => {
@@ -98,7 +123,7 @@ live("/browser shows the view, or opens an address in it", async ({ tools, origi
   assert.equal(shown(), before + 1, "the view asks to be put on screen");
   await tools.command("browser", ` ${origin}/article `);
   assert.equal(tools.view()!.props!.url, `${origin}/article`);
-  assert.equal(tools.view()!.props!.steps.at(-1)!.what, `You opened ${origin}/article`);
+  assert.equal(tools.view()!.props!.steps.at(-1)!.what, "You used the page");
   await tools.command("browser", "not a web address at all");
   assert.match(tools.notices.at(-1)!, /Give a web address/);
 

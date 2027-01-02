@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Duplex } from "node:stream";
 import { McpHttp } from "./mcp-http.js";
 import { McpServers } from "../core/runtime/mcp-servers.js";
 import { McpRegistry } from "../core/runtime/mcp-registry.js";
@@ -25,6 +26,7 @@ import { validAgentId } from "../core/agents/format.js";
 import { listAgents } from "../core/agents/resolve.js";
 import { HostHttp } from "./host-http.js";
 import { body, failure, isLoopbackHost, logFailure, routeShape, sendJson, statusOf } from "./io.js";
+import { Lines } from "./lines.js";
 import { LiveStreams, MAX_FOLLOWED } from "./live-streams.js";
 import { exact, shaped, Uuid, type Same } from "./shape.js";
 import { Notifications } from "./notifications.js";
@@ -96,6 +98,7 @@ export class SessionHttp {
   private readonly commands: Commands;
   private readonly files: SessionFiles;
   private readonly live: LiveStreams;
+  private readonly lines: Lines;
   private readonly workspace: WorkspaceLive;
   private readonly notifications: Notifications;
   private readonly secrets: SecretsHttp;
@@ -156,6 +159,7 @@ export class SessionHttp {
       processes: () => this.runtime.runningProcesses(),
       host: () => this.host.changes(),
     });
+    this.lines = new Lines(this.runtime);
     this.live = new LiveStreams(runtime, this.workspace, this.logger);
     this.untouch = runtime.onTouched(() => this.workspace.poke());
     this.notifications = new Notifications(join(runtime.dataFolder, "notifications"), () => this.runtime.list());
@@ -166,8 +170,18 @@ export class SessionHttp {
     return correlated({ requestId: requestId() }, () => this.handleRequest(request, response));
   }
 
+  /** A component's open line (`host.line`): let in as any request is, and only from a page of PiSpark's own. */
+  upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+    const who = this.admit(request);
+    if (!who || !request.headers.origin) return void socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+    if (!who.local && !who.device) return void socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    if (this.closed) return void socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+    this.lines.open(request, socket, head);
+  }
+
   async shutdown() {
     this.closed = true;
+    this.lines.close();
     this.untouch();
     this.workspace.close();
     this.live.endAll();

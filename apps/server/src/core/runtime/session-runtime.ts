@@ -14,6 +14,7 @@ import { copyFile, readdir, rm, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Provider } from "@earendil-works/pi-ai";
+import type { Line } from "../../contract/extension.js";
 import type { AppData, CompactKeep, HostSettings, ItemsPage, LiveDoc, PartPage, SessionDoc, SessionFile } from "../../contract/protocol.js";
 import type { AgentSummary, AgentTarget, ExtensionSettingValue, SessionAgent } from "../../contract/agent-protocol.js";
 import type { AppAnswer } from "../../contract/app.js";
@@ -1723,6 +1724,10 @@ export class SessionRuntime {
   /** An extension component's `host.call`: a function of its own placement, and its result. */
   call(id: string, point: string, key: string, name: string, data?: Json): Promise<Json | undefined> {
     return this.get(id).call(point, key, name, data);
+  }
+  /** An extension component's `host.line`: an open line to its own placement. */
+  line(id: string, point: string, key: string, name: string, line: Line) {
+    return this.get(id).line(point, key, name, line);
   }
   /** An extension component's `host.file`: the path of a file in the folder its own placement named. */
   file(id: string, point: string, key: string, path: string): string {

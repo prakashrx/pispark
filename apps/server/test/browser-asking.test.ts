@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout } from "node:timers/promises";
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -77,19 +78,16 @@ live("a page handed to the person is theirs: they type into its fields, and no p
   const steps = () => tools.view()!.props!.steps.length;
   const before = steps();
   tools.answers.push(async () => {
-    const { calls, sheet } = tools.view()!;
-    assert.equal(sheet, "full");
-    const box = await tools.middle("#name_");
-    const { field } = (await calls!.click!(box)) as { field: { label: string } };
-    assert.equal(field.label, "Name *");
-    await calls!.write!("Alex");
-    await calls!.write!("Alex M");
-    // On through the fields after it, to the password.
-    await calls!.next!(undefined);
-    await calls!.next!(undefined);
-    const last = (await calls!.next!(undefined)) as { field: { type: string; value: string } };
-    assert.deepEqual([last.field.type, last.field.value], ["password", ""]);
-    await calls!.write!("hunter2");
+    const line = tools.line();
+    const [name, password] = [await tools.middle("#name_"), await tools.middle("[type=password]")];
+    assert.equal((await line.tap(name)).field?.type, "text");
+    line.say({ on: "write", text: "Alex" });
+    line.say({ on: "write", text: "Alex M" });
+    const { field } = await line.tap(password);
+    assert.deepEqual([field?.type, field?.value], ["password", ""]);
+    line.say({ on: "write", text: "hunter2" });
+    await setTimeout(500);
+    line.closed();
     assert.equal(steps(), before);
     return "done";
   });
@@ -97,6 +95,35 @@ live("a page handed to the person is theirs: they type into its fields, and no p
   assert.deepEqual(tools.asked.at(-1)!.data, { browser: "hands", site: "shop.localhost." });
   assert.match(text, /The person says it is done[^]*password they left in a field was cleared[^]*Alex M/);
   assert.doesNotMatch(text, /hunter2|the person: /);
-  assert.equal(tools.view()!.sheet, true);
-  assert.match((await tools.run("hand_over", { doing: "Sign in" })).text, /The person skipped this/);
+});
+
+live("a page handed over comes back by itself once they are through, or when they skip it", async ({ tools, site }) => {
+  await tools.run("open", { url: `${site}/login` });
+  let through = false;
+  tools.answers.push(async () => {
+    const line = tools.line();
+    await line.tap(await tools.middle("#next"));
+    await setTimeout(2_500);
+    assert.equal(through, false, "a password is still asked for");
+    await line.tap(await tools.middle("#next"));
+    return new Promise(() => {});
+  });
+  const { text } = await tools.run("hand_over", { doing: "Sign in" }).finally(() => (through = true));
+  assert.match(text, /^The person is through it[^]*Welcome back/);
+
+  await tools.run("open", { url: `${site}/login` });
+  tools.answers.push("skip");
+  assert.match((await tools.run("hand_over", { doing: "Sign in" })).text, /^The person skipped this/);
+});
+
+live("a password on the page is not told to the agent, whoever typed it", async ({ tools, site }) => {
+  await tools.run("open", { url: `${site}/quote` });
+  const filled = await tools.run("act", { action: "fill", target: "#pass", value: "hunter2" });
+  const { text } = await tools.run("look", {});
+  for (const told of [filled.text, text]) {
+    assert.match(told, /textbox "Password"[^\n]*: ••••••••/);
+    assert.doesNotMatch(told, /hunter2/);
+  }
+  const pointed = (await tools.view()!.calls!.point!(await tools.middle("#pass"))) as { words: string };
+  assert.doesNotMatch(pointed.words, /hunter2/);
 });
