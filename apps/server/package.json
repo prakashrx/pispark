@@ -22,8 +22,8 @@
     "@earendil-works/pi-tui": "1.10.0",
     "esbuild": "^0.28.2",
     "playwright-core": "1.66.1",
-    "svelte": "^5.61.1",
-    "typebox": "1.4.10",
+    "svelte": "^5.63.0",
+    "typebox": "1.4.12",
     "ws": "^8.23.4"
   }
 }
