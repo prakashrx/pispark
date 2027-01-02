@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Call, PiSpark, Placed } from "@pispark/extension";
+import type { Call, Line, OpenLine, PiSpark, Placed } from "@pispark/extension";
 import type { Page } from "playwright-core";
 import { SIZES, type Size } from "./visit.js";
 
@@ -46,6 +46,9 @@ export interface Step {
 export class Pane {
   /** What the view's controls may ask of the extension. */
   calls: Record<string, Call> = {};
+  lines: Record<string, OpenLine> = {};
+  /** The views open now: each gets every live picture as it comes, except one still busy with the last. */
+  private readonly lookers = new Set<Line>();
   /** Where the pictures are kept: the extension's folder for the session (`keepIn`). */
   folder = "";
   /** Told when that folder is made, with the first page. */
@@ -106,6 +109,14 @@ export class Pane {
     clearTimeout(this.unwatched);
     this.unwatched = setTimeout(() => void this.sized(), WATCHED_MS);
     await this.sized();
+  }
+
+  /** A view opened its line: it has the page as it is now, and each picture after. Gives what to do when it closes. */
+  looking(line: Line): () => void {
+    this.lookers.add(line);
+    if (this.latest) line.send(this.latest);
+    void this.watching("view");
+    return () => void this.lookers.delete(line);
   }
 
   /** What the agent is about to do, in its words: it shows until the next. */
@@ -215,6 +226,7 @@ export class Pane {
   /** A live picture from the browser. The newest one is written every so often, each under its own name. */
   private live(data: Buffer): void {
     this.latest = data;
+    for (const line of this.lookers) if (!line.waiting) line.send(data);
     this.writing ??= setTimeout(
       () => {
         this.writing = undefined;
@@ -234,7 +246,7 @@ export class Pane {
           () => {},
         );
       },
-      this.watched ? VIEW_FRAME_MS : CHAT_FRAME_MS,
+      this.watched && !this.lookers.size ? VIEW_FRAME_MS : CHAT_FRAME_MS,
     );
   }
 
@@ -276,6 +288,7 @@ export class Pane {
       files: this.folder,
       props: { ...this.at, title: this.title, doing: this.doing, frame: this.frame, steps: this.steps, asleep },
       calls: this.calls,
+      lines: this.lines,
     });
     if (show) this.view.ask();
   }

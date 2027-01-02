@@ -34,6 +34,7 @@
   // effect that calls its extension does not start again with each update.
   const hostFor = (key: string): Host => ({
     call: (name: string, payload?: unknown) => untrack(() => session.call(point, key, name, payload)),
+    line: (name, on) => untrack(() => session.line(point, key, name, on)),
     file: (path: string) => session.fileUrl(point, key, path),
     put: (path: string, data: Blob | BufferSource | string) => session.putFile(point, key, path, data),
     Markdown,

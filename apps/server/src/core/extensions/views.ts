@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Line, OpenLine } from "../../contract/extension.js";
 import type { ExtensionContribution, ToolWords } from "../../contract/protocol.js";
 import type { Json } from "../../contract/stream-ops.js";
 import { RuntimeError } from "../runtime/errors.js";
@@ -27,6 +28,8 @@ const KEY = /^[\w.:-]{0,64}$/;
 const MAX_JSON = 64 * 1024;
 const MAX_CONTRIBUTIONS = 64;
 const MAX_CALLS = 32;
+/** Lines open at once in a session, over all its components and the devices showing them. */
+const MAX_LINES = 16;
 const MAX_PENDING = 16;
 /** Where a contribution is kept: one point and key holds one component. */
 const placement = (point: string, key: string) => `${point}\u0000${key}`;
@@ -42,6 +45,7 @@ interface Placed {
   file: string;
   props?: Json;
   calls: Record<string, Call>;
+  lines: Record<string, OpenLine>;
   /** A folder whose files the component may read (`host.file(path)`). */
   files?: string;
   /** The component may also write files into that folder (`host.put(path, data)`). */
@@ -134,14 +138,15 @@ function propsOf(value: unknown): Json | undefined {
 }
 const GIVEN = ["session", "data", "host"];
 
-function calls(value: unknown): Record<string, Call> {
+/** The functions a placement gives its component, as `calls` or as `lines`. */
+function functions<F>(what: "calls" | "lines", value: unknown): Record<string, F> {
   if (value === undefined) return {};
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("calls must be an object of functions");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${what} must be an object of functions`);
   const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length > MAX_CALLS) throw new Error("too many calls");
+  if (entries.length > MAX_CALLS) throw new Error(`too many ${what}`);
   for (const [name, fn] of entries)
-    if (!NAME.test(name) || typeof fn !== "function") throw new Error(`calls.${name} must be a function with a short name`);
-  return Object.fromEntries(entries) as Record<string, Call>;
+    if (!NAME.test(name) || typeof fn !== "function") throw new Error(`${what}.${name} must be a function with a short name`);
+  return Object.fromEntries(entries) as Record<string, F>;
 }
 
 /**
@@ -154,6 +159,7 @@ export class ExtensionViews {
   private readonly placed = new Map<string, Placed>();
   private readonly compiled = new Map<string, Promise<string>>();
   private readonly running = new Set<AbortController>();
+  private readonly open = new Set<Line>();
   private readonly roots: string[];
   private readonly points: ReadonlySet<string>;
   private closed = false;
@@ -255,7 +261,7 @@ export class ExtensionViews {
     if (this.closed) return;
     if (!data || typeof data !== "object" || Array.isArray(data))
       throw new Error(
-        "expected { point, component, props?, calls?, files?, writable?, key?, title?, attention?, badge?, wide?, sheet?, activity?, group? }",
+        "expected { point, component, props?, calls?, lines?, files?, writable?, key?, title?, attention?, badge?, wide?, sheet?, activity?, group? }",
       );
     const {
       point,
@@ -268,6 +274,7 @@ export class ExtensionViews {
       component,
       props,
       calls: given,
+      lines,
       files,
       writable,
       activity,
@@ -317,7 +324,8 @@ export class ExtensionViews {
       key,
       file,
       props: propsOf(props),
-      calls: calls(given),
+      calls: functions<Call>("calls", given),
+      lines: functions<OpenLine>("lines", lines),
       files: folder,
       ...(writable ? { writable } : {}),
       // New props for the same file show at once; the compiled component is reused.
@@ -413,6 +421,21 @@ export class ExtensionViews {
     }
   }
 
+  /** A component's `host.line(name)`: that line of its own placement, open until either end closes it or the session does. */
+  line(point: string, key: string, name: string, line: Line): { heard(message: unknown): void; closed(): void } {
+    const open = this.placed.get(placement(point, key))?.lines[name];
+    if (this.closed || !open) throw new RuntimeError("not-found");
+    if (this.open.size >= MAX_LINES) throw new RuntimeError("limit");
+    const ends = open(line);
+    this.open.add(line);
+    return {
+      heard: (message) => ends.heard(message),
+      closed: () => {
+        if (this.open.delete(line)) ends.closed?.();
+      },
+    };
+  }
+
   /**
    * A component's `host.file(path)`: the real path of a file inside the folder its own placement
    * named. Nothing outside that folder, and nothing when the placement named none.
@@ -477,5 +500,6 @@ export class ExtensionViews {
     this.closed = true;
     this.placed.clear();
     for (const controller of this.running) controller.abort();
+    for (const line of this.open) line.close();
   }
 }

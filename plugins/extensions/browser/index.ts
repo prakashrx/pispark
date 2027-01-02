@@ -9,6 +9,7 @@ import { ACTIONS, act, isStep, middle, present, reason, told, type Request } fro
 import { PROBLEMS, READS, REFUSED, look, overlay, picture, type Asked } from "./look.js";
 import { changed, fit } from "./outline.js";
 import { Pane, type Step } from "./pane.js";
+import { pageLine } from "./line.js";
 import { person } from "./person.js";
 import { givesFiles, sending, type Sending } from "./sending.js";
 import type { Asking } from "./shown.svelte.js";
@@ -123,6 +124,7 @@ export function browser(pi: ExtensionAPI, pispark: PiSpark, given?: Visit): void
     },
   };
   pane.calls = calls;
+  pane.lines = { page: pageLine(visit, pane, calls) };
   visit.onClose = (asleep) => (asleep ? pane.asleep() : pane.gone());
   pi.on("session_shutdown", async () => {
     await visit.close();

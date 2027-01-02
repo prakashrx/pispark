@@ -155,6 +155,7 @@
   let owed = 0;
   let scrolling: ReturnType<typeof setTimeout> | undefined;
   function scroll(where: Spot, by: number) {
+    if (line) return tell("wheel", where, { by });
     owed += by;
     scrolling ??= setTimeout(() => {
       scrolling = undefined;
@@ -184,6 +185,54 @@
     };
   }
 
+  /** The line to the page while it shows live: pictures come down it, and fingers and the mouse go up it as they move. */
+  let line: ReturnType<Host["line"]> | undefined;
+  let canvas = $state<HTMLCanvasElement>();
+  let streaming = $state(false);
+  async function paint(bytes: ArrayBuffer) {
+    const picture = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+    if (canvas) {
+      if (canvas.width !== picture.width || canvas.height !== picture.height)
+        [canvas.width, canvas.height] = [picture.width, picture.height];
+      canvas.getContext("2d")!.drawImage(picture, 0, 0);
+      streaming = true;
+    }
+    picture.close();
+  }
+  $effect(() => {
+    if (!live) return;
+    let over = false;
+    let again: ReturnType<typeof setTimeout>;
+    const open = () => {
+      line = host.line("page", {
+        heard: (message) => {
+          if (message instanceof ArrayBuffer) return void paint(message);
+          heardPress((message as { pressed: Pressed }).pressed);
+        },
+        closed: () => {
+          line = undefined;
+          streaming = false;
+          if (!over) again = setTimeout(open, 1000);
+        },
+      });
+    };
+    open();
+    return () => {
+      over = true;
+      clearTimeout(again);
+      line?.close();
+    };
+  });
+  /** The press has gone to the page, so its release must too. */
+  let through = false;
+  const tell = (on: string, where: Spot, more = {}) => line?.send({ on, ...where, finger: touch, ...more });
+  type Pressed = { at: Spot; asked?: string[]; field?: Field };
+  function heardPress({ at: where, asked: questions, field: into }: Pressed) {
+    void typeInto(into);
+    const [first] = questions ?? [];
+    if (first) asked = { what: first.replace(/^\w+ /, "").replace(/: declined$/, ""), at: where };
+  }
+
   /** A press that moves is a drag, which scrolls; one that stays put is a click, or a pick while pointing. */
   let press: { x: number; y: number; dragged: boolean } | undefined;
   /** The fingers on the page; with two, where they were and how the picture was. */
@@ -203,9 +252,15 @@
     fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     sheet!.setPointerCapture(event.pointerId);
     if (fingers.size === 2) {
+      if (through) tell("touchCancel", spot(event));
+      through = false;
       press = undefined;
       pinch = { ...between(), from: zoom };
-    } else press = { x: event.clientX, y: event.clientY, dragged: false };
+    } else {
+      press = { x: event.clientX, y: event.clientY, dragged: false };
+      through = !!line && !pointing;
+      if (through) tell("touchStart", spot(event));
+    }
   }
   function drag(event: PointerEvent) {
     if (fingers.has(event.pointerId)) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -219,6 +274,10 @@
     const [across, by] = [press.x - event.clientX, press.y - event.clientY];
     if (!press.dragged && Math.hypot(across, by) < 8) return;
     press = { x: event.clientX, y: event.clientY, dragged: true };
+    // At its own size the page has the finger; enlarged, the finger moves the picture first.
+    if (through && zoom.k === 1) return tell("touchMove", spot(event));
+    if (through) tell("touchCancel", spot(event));
+    through = false;
     // The picture moves as far as it goes; then the page itself scrolls.
     const was = zoom.y;
     place({ k: zoom.k, x: zoom.x - across, y: zoom.y - by });
@@ -233,6 +292,11 @@
     const was = press;
     lift(event);
     press = undefined;
+    if (through) {
+      through = false;
+      if (!was?.dragged) keys?.focus({ preventScroll: true });
+      return tell("touchEnd", spot(event), { tap: !was?.dragged });
+    }
     if (!was || was.dragged) return;
     if (pointing) return void pick(spot(event));
     keys?.focus({ preventScroll: true });
@@ -473,6 +537,8 @@
         onpointermove={drag}
         onpointerup={up}
         onpointercancel={(event) => {
+          if (through) tell("touchCancel", spot(event));
+          through = false;
           lift(event);
           press = undefined;
         }}
@@ -482,7 +548,9 @@
           src={picture}
           alt={step ? `The page after this step: ${step.what}` : asleep ? "The page as it last was" : "The page as it is now"}
           draggable="false"
+          hidden={live && streaming}
         />
+        <canvas bind:this={canvas} hidden={!(live && streaming)}></canvas>
         {#if mark}
           <span
             class="mark"
@@ -805,11 +873,15 @@
       0 0 0 2px var(--ring),
       0 1px 4px rgb(0 0 0 / 0.1);
   }
-  img {
+  img,
+  canvas {
     display: block;
     width: 100%;
     height: 100%;
     user-select: none;
+  }
+  .page > [hidden] {
+    display: none;
   }
   .page.asleep img {
     opacity: 0.55;

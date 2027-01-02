@@ -82,7 +82,7 @@ export function createAppServer({
   instance?: string;
 } = {}): Server {
   const root = webRoot ? resolve(webRoot) : undefined;
-  return createServer(async (request, response) => {
+  const server = createServer(async (request, response) => {
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("Cache-Control", "no-store");
     try {
@@ -136,4 +136,10 @@ export function createAppServer({
       else sendJson(response, 500, { error: "execution" });
     }
   });
+  server.on("upgrade", (request, socket, head) => {
+    socket.on("error", () => socket.destroy());
+    if (sessions) sessions.upgrade(request, socket, head);
+    else socket.destroy();
+  });
+  return server;
 }

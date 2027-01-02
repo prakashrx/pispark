@@ -181,6 +181,19 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
       await done(`You clicked ${what?.name ?? "the page"}`, at);
       return { asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")), field: await field(await visit.showing()) };
     },
+    /** What is under a point, in words, for a press that is about to change it. */
+    under: async (data: unknown) => (await place(await visit.showing(), point(data)).catch(() => undefined))?.name,
+    /** After a press the page already had (`line.ts`): a step of it, a question the page asked, and the field now chosen. */
+    pressed: async (data: unknown) => {
+      const here = await visit.showing();
+      const chosen = await field(here);
+      void done(`You clicked ${(data as { name?: string }).name ?? "the page"}`, point(data)).catch(() => {});
+      return {
+        at: point(data),
+        asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")),
+        ...(chosen ? { field: chosen } : {}),
+      };
+    },
     /** What the field the keyboard is in should say. A one-letter field, as codes have, passes the rest on to those after it. */
     write: async (text) => {
       if (typeof text !== "string" || text.length > MAX_TEXT) throw new Error("Give the text to type.");

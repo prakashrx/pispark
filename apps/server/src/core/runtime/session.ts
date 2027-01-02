@@ -56,7 +56,7 @@ import { looked, type SessionMetadata, type SessionStorage } from "./storage.js"
 import { STATUS_ENTRY, WOKEN_ENTRY, type StatusDetails, type WokenDetails } from "../../contract/wake-protocol.js";
 import type { Schedule, ScheduleInput } from "../../contract/schedule-protocol.js";
 import { toolOf, type Answer, type Verb } from "../../contract/verbs.js";
-import type { Arrival, Place, SelfInfo } from "../../contract/extension.js";
+import type { Arrival, Line, Place, SelfInfo } from "../../contract/extension.js";
 
 /**
  * A session started by another one is a worker. It keeps the seven verbs a worker needs (start a
@@ -536,6 +536,13 @@ export class Session {
     this.touch();
     if (!this.views) throw new RuntimeError("not-found");
     return this.views.call(point, key, name, data);
+  }
+  /** An extension component's `host.line`: an open line to its own placement. */
+  line(point: string, key: string, name: string, line: Line) {
+    this.loaded();
+    this.touch();
+    if (!this.views) throw new RuntimeError("not-found");
+    return this.views.line(point, key, name, line);
   }
   /** An extension component's `host.file`: a file in the folder its own placement named. */
   file(point: string, key: string, path: string): string {

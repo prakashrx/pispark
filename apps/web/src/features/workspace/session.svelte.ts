@@ -305,6 +305,25 @@ export class Session implements ComponentSession {
     if (answer.error) throw new Error(answer.detail ?? answer.error);
     return answer.result;
   }
+  /** An extension component's `host.line(name, on)`: a line to its extension that stays open. What is sent before it is open waits. */
+  line(point: string, key: string, name: string, on: { heard(message: unknown): void; closed?(): void }) {
+    const address = new URL(`/api/sessions/${this.id}/line?${new URLSearchParams({ point, key, name })}`, location.href);
+    address.protocol = address.protocol.replace("http", "ws");
+    const web = new WebSocket(address);
+    web.binaryType = "arraybuffer";
+    const early: string[] = [];
+    web.onopen = () => early.splice(0).forEach((message) => web.send(message));
+    web.onmessage = ({ data }) => on.heard(typeof data === "string" ? JSON.parse(data) : data);
+    web.onclose = () => on.closed?.();
+    return {
+      send: (message: unknown) => {
+        const text = JSON.stringify(message);
+        if (web.readyState === WebSocket.CONNECTING) early.push(text);
+        else if (web.readyState === WebSocket.OPEN) web.send(text);
+      },
+      close: () => web.close(),
+    };
+  }
   /** An extension component's `host.file(path)`: the address of a file in the folder its placement named. */
   fileUrl(point: string, key: string, path: string): string {
     return `/api/sessions/${this.id}/files?${new URLSearchParams({ point, key, path })}`;
