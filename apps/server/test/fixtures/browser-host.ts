@@ -90,7 +90,10 @@ const interval = setInterval(() => {
 }, 20);
 server.listen(Number(process.env.PORT ?? 4182), "127.0.0.1");
 console.log(`PISPARK_TEST_WORKSPACE=${workspace}`);
+let stopping = false;
 async function shutdown() {
+  if (stopping) return;
+  stopping = true;
   clearInterval(interval);
   await sessions.shutdown();
   server.closeAllConnections();
@@ -102,6 +105,11 @@ process.on("SIGTERM", () => {
   void shutdown();
 });
 process.on("SIGINT", () => {
+  void shutdown();
+});
+// Playwright and isolated-host.ts hold our stdin open. It closes when they are gone, even if killed.
+process.stdin.resume();
+process.stdin.on("close", () => {
   void shutdown();
 });
 
