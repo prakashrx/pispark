@@ -144,6 +144,13 @@ test("a picture a tool returned is served by its part, as inert bytes", async (t
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(PIXEL, "base64"));
   // A part that is not a picture, or not there, is not served as one.
   assert.notEqual((await fetch(`${f.base}/api/sessions/${id}/items/${result.id}/parts/99`)).status, 200);
+  // Saved under the name asked for, with the picture's extension; other letters in the form that carries them.
+  const saved = async (name: string) =>
+    (await fetch(`${f.base}/api/sessions/${id}/items/${result.id}/parts/${part}?download=${encodeURIComponent(name)}`)).headers.get(
+      "content-disposition",
+    );
+  assert.equal(await saved("A bird"), 'attachment; filename="A bird.png"');
+  assert.equal(await saved("Ä\r\nb.png"), "attachment; filename=\"___b.png\"; filename*=UTF-8''%C3%84%0D%0Ab.png");
 });
 
 test("notification test and pending need the device's push endpoint", async (t) => {

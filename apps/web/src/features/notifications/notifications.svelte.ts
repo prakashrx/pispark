@@ -5,6 +5,7 @@ import {
   type NotifyEvent,
 } from "../../../../server/src/contract/notification-protocol";
 import { RequestFailed, requestJson } from "../workspace/transport";
+import { isIos } from "../../lib/platform";
 
 /**
  * Notifications on this device (design set 9): whether this browser can show them, whether it may,
@@ -30,12 +31,11 @@ class DeviceNotifications {
 
   constructor() {
     if (typeof window === "undefined") return;
-    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const standalone =
       (typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches) ||
       (navigator as { standalone?: boolean }).standalone === true;
     const capable = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && window.isSecureContext;
-    this.support = capable ? "yes" : ios && !standalone ? "home-screen" : "no";
+    this.support = capable ? "yes" : isIos() && !standalone ? "home-screen" : "no";
     this.permission = "Notification" in window ? Notification.permission : "denied";
     // Browser storage may be blocked (some private modes): then the offer simply isn't remembered.
     try {

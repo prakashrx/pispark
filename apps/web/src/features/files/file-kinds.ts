@@ -53,6 +53,21 @@ function settled(parts: string[]): string[] | undefined {
 }
 
 /**
+ * Where a picture is saved from, under a name worth keeping: one in the history has only a number for
+ * an address, so the server is told what to call it. A file already has its name in its address.
+ */
+export function savedFrom(src: string, name: string): string {
+  const url = new URL(src, location.href);
+  if (!/\/items\/[^/]+\/parts\/\d+$/.test(url.pathname)) return src;
+  const plain = name
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  url.searchParams.set("download", [...plain].slice(0, 80).join("").trim() || "image");
+  return url.href;
+}
+
+/**
  * One of a session's files that a text names, in any of the ways an agent writes one: `files/<path>`,
  * the file's absolute path on the server, or its address; in one of the session's files, also relative
  * to the folder that file sits in (`beside`). Undefined for anything else, which PiSpark doesn't serve.
