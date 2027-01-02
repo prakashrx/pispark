@@ -2,10 +2,27 @@ import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { THINKING_LEVELS, type ThinkingLevel } from "../../contract/agent-protocol.js";
 import { UUID } from "../../contract/ids.js";
 import type { Ask } from "../../contract/protocol.js";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  ftruncateSync,
+  futimesSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  type Stats,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { RuntimeError } from "./errors.js";
 import { writeAtomic } from "../files.js";
+import { silentLogger, type SafeLogger } from "../logger.js";
 import { validChoice } from "./provider-storage.js";
 import type { ModelChoice } from "../../contract/provider-protocol.js";
 import { validSessionTitle } from "../../contract/session-title.js";
@@ -14,26 +31,30 @@ import { validAgentId } from "../agents/format.js";
 /**
  * Calls `each` with every non-blank line of a file, read a piece at a time: a transcript of any size
  * is checked without holding it whole. A newline byte never occurs inside a UTF-8 character.
+ * `start` is the byte the line starts at; only the last line can be not `ended` by a newline.
  */
-function forEachLine(path: string, each: (line: string) => void): void {
+function forEachLine(path: string, each: (line: string, start: number, ended: boolean) => void): void {
   const fd = openSync(path, "r");
   try {
     const chunk = Buffer.alloc(1024 * 1024);
     let pending: Buffer[] = [];
-    const flush = (end: Buffer) => {
-      const line = Buffer.concat([...pending, end]).toString("utf8");
+    let lineStart = 0;
+    const flush = (end: Buffer, ended: boolean) => {
+      const bytes = Buffer.concat([...pending, end]);
+      const line = bytes.toString("utf8");
       pending = [];
-      if (line.trim()) each(line);
+      if (line.trim()) each(line, lineStart, ended);
+      lineStart += bytes.length + 1;
     };
     for (let read; (read = readSync(fd, chunk, 0, chunk.length, null)) > 0;) {
       let start = 0;
       for (let at = chunk.indexOf(10, 0); at !== -1 && at < read; at = chunk.indexOf(10, start)) {
-        flush(chunk.subarray(start, at));
+        flush(chunk.subarray(start, at), true);
         start = at + 1;
       }
       if (start < read) pending.push(Buffer.from(chunk.subarray(start, read)));
     }
-    flush(Buffer.alloc(0));
+    flush(Buffer.alloc(0), false);
   } finally {
     closeSync(fd);
   }
@@ -125,7 +146,10 @@ export class SessionStorage {
   /** Transcripts found whole, by path, with the size and time they had then: unchanged, they aren't read again. */
   private readonly validated = new Map<string, string>();
   unreadable = 0;
-  constructor(root: string) {
+  constructor(
+    root: string,
+    private readonly logger: SafeLogger = silentLogger,
+  ) {
     this.root = resolve(root);
     try {
       mkdirSync(this.root, { recursive: true, mode: 0o700 });
@@ -310,7 +334,11 @@ export class SessionStorage {
   hasHistory(id: string): boolean {
     return this.transcript(id) !== undefined;
   }
-  /** Pi skips malformed lines; refuse a corrupted transcript rather than silently lose history. */
+  /**
+   * The session's transcript, once it is known to be whole. Pi skips malformed lines; a damaged one is
+   * refused rather than silently lost. A last line that was never finished is what a server stopped in
+   * the middle of a save leaves: it is set aside, and every entry before it is kept.
+   */
   validateHistory(metadata: SessionMetadata): string | undefined {
     const path = this.transcript(metadata.id);
     if (!path) return undefined;
@@ -320,15 +348,43 @@ export class SessionStorage {
       const seen = `${stats.size}:${stats.mtimeMs}`;
       if (this.validated.get(path) === seen) return path;
       let header: Record<string, unknown> | undefined;
-      forEachLine(path, (line) => {
-        const entry = JSON.parse(line) as Record<string, unknown>;
-        header ??= entry;
+      let unfinished: number | undefined;
+      forEachLine(path, (line, start, ended) => {
+        try {
+          const entry = JSON.parse(line) as Record<string, unknown>;
+          header ??= entry;
+        } catch (error) {
+          if (ended) throw error;
+          unfinished = start;
+        }
       });
       if (header?.type !== "session" || header.id !== metadata.id || header.version !== 3) throw new Error();
-      this.validated.set(path, seen);
+      if (unfinished === undefined) this.validated.set(path, seen);
+      else {
+        this.setAside(path, unfinished, stats);
+        this.validated.set(path, `${unfinished}:${statSync(path).mtimeMs}`);
+        this.logger.event("session.repair", { sessionId: metadata.id, outcome: "completed" });
+      }
       return path;
     } catch {
       throw new RuntimeError("storage");
+    }
+  }
+  /**
+   * Moves a transcript's unfinished end, from byte `from`, to a file beside it. Cut off rather than
+   * skipped: the next entry would land after it. The transcript keeps its time, as nothing happened in it.
+   */
+  private setAside(path: string, from: number, { size, atime, mtime }: Stats): void {
+    const fd = openSync(path, "r+");
+    try {
+      const end = Buffer.alloc(size - from);
+      if (readSync(fd, end, 0, end.length, from) !== end.length) throw new Error();
+      writeFileSync(join(dirname(path), `unfinished-${Date.now()}.part`), end, { flag: "wx", mode: 0o600, flush: true });
+      ftruncateSync(fd, from);
+      futimesSync(fd, atime, mtime);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
     }
   }
 }

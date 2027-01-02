@@ -189,7 +189,7 @@ export class SessionRuntime {
     this.name = stored.name;
     this.timeout = configuration.operationTimeoutMs ?? 10_000;
     if (![this.maxLive, this.timeout].every((value) => Number.isSafeInteger(value) && value > 0)) throw new RuntimeError("configuration");
-    this.storage = new SessionStorage(paths.sessions);
+    this.storage = new SessionStorage(paths.sessions, logger);
     this.foldSessions(foldDrafts(paths), paths);
     this.agents = new AgentStore(
       paths.agents,

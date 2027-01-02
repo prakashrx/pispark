@@ -915,7 +915,7 @@ export class Session {
 
   /**
    * Opens the session for reading only: its history from Pi's transcript, with no agent session, no
-   * extensions and no model. Nothing about the session is written; reloading tries the full open again.
+   * extensions and no model. Nothing is added to the session; reloading tries the full open again.
    */
   private openReadOnly(reason: ReadOnlyReason): SessionDoc {
     const { metadata, host } = this;

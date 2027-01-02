@@ -16,6 +16,7 @@ const events = [
   "agent.save",
   "session.create",
   "session.recover",
+  "session.repair",
   "session.start",
   "session.settle",
   "session.cancel",

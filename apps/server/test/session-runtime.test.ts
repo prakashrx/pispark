@@ -388,7 +388,17 @@ test("SessionRuntime: interrupted marker retains native history without replay, 
     await f.runtime.stop(a.id);
     const native = await f.transcript(a.id);
     const original = await readFile(native, "utf8");
+    // An unfinished end is set aside, and the conversation goes on.
     await writeFile(native, `${original}{broken`);
+    await f.runtime.open(a.id);
+    assert.match(sessionText(f.runtime, a.id), /saved/);
+    assert.equal((await f.runtime.start(a.id, "and on").completion).outcome, "completed");
+    await f.runtime.stop(a.id);
+    await f.runtime.open(a.id);
+    assert.match(sessionText(f.runtime, a.id), /and on/);
+    await f.runtime.stop(a.id);
+    // A finished entry that is damaged is not.
+    await writeFile(native, `${original}{broken\n`);
     await assert.rejects(f.runtime.open(a.id), hasCode("storage"));
   } finally {
     await f.cleanup();
