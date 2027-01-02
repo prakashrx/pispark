@@ -11,6 +11,13 @@ const MAX_IMAGE = 20 * 1024 * 1024;
 /** The largest file an extension component may read through `host.file`. */
 const MAX_FILE = 64 * 1024 * 1024;
 const typeOf = (name: string) => FILE_TYPES[extname(name).toLowerCase()] ?? "application/octet-stream";
+/** Saves a picture as `name`, with its type's extension. A plain name is sent alone: Android reads only that form. */
+function savedAs(name: string, mimeType: string): string {
+  const extension = mimeType.split("/")[1]?.replace("svg+xml", "svg").replace("jpeg", "jpg") ?? "png";
+  const file = extname(name).toLowerCase() in FILE_TYPES ? name : `${name}.${extension}`;
+  const plain = file.replace(/[^\x20-\x7e]|["\\%]/g, "_");
+  return `attachment; filename="${plain}"${plain === file ? "" : `; filename*=UTF-8''${encodeURIComponent(file)}`}`;
+}
 /** Which placement's folder, and which file in it: `?point&key&path`, and nothing else. */
 function placed(query: URLSearchParams): { point: string; key: string; path: string } {
   const { point, key, path } = Object.fromEntries(query);
@@ -90,10 +97,15 @@ export class SessionFiles {
     return { size: await this.runtime.put(id, point, key, path, request) };
   }
 
-  /** An image part's bytes, or a chunk of a clipped text part (`?offset=`). */
+  /** An image part's bytes, to show or to save under a name (`?download=`), or a chunk of a clipped text part (`?offset=`). */
   part(id: string, itemId: string, part: number, query: URLSearchParams, response: ServerResponse) {
     const offset = query.get("offset");
-    if ([...query.keys()].some((key) => key !== "offset") || (offset !== null && !/^\d{1,9}$/.test(offset)))
+    const name = query.get("download");
+    if (
+      query.size > 1 ||
+      [...query.keys()].some((key) => key !== "offset" && key !== "download") ||
+      (offset !== null && !/^\d{1,9}$/.test(offset))
+    )
       throw new RuntimeError("invalid-input");
     if (offset !== null) return sendJson(response, 200, this.runtime.text(id, itemId, part, Number(offset)));
     const { mimeType, data } = this.runtime.image(id, itemId, part);
@@ -102,6 +114,7 @@ export class SessionFiles {
       "Content-Type": mimeType,
       "Content-Length": data.length,
       "Cache-Control": "private, max-age=31536000, immutable",
+      ...(name !== null ? { "Content-Disposition": savedAs(name, mimeType) } : {}),
       // An SVG is only ever drawn as an image; nothing in it may run or load.
       ...INERT,
     });

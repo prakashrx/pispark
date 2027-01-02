@@ -40,6 +40,11 @@ hostedTest("an opened picture answers the mouse: arrows move, a double click zoo
   await expect(viewer(3)).toBeVisible();
   await expect(shown).not.toHaveClass(/zoomed/);
 
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await download).suggestedFilename()).toBe("three.png");
+  await expect(page.locator("dialog").getByText("Saving the image")).toBeVisible();
+
   await shown.dblclick();
   await expect(shown).toHaveClass(/zoomed/);
   const before = await shown.evaluate((element) => element.style.transform);

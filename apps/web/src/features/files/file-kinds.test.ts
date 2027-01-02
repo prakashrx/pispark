@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { formatBytes as fileSize } from "../../lib/bytes";
-import { codeLanguage, fileKind, sessionFile } from "./file-kinds";
+import { codeLanguage, fileKind, sessionFile, savedFrom } from "./file-kinds";
 
 test("a file is shown by what its name says it is", () => {
   expect(fileKind("photo.PNG")).toBe("image");
@@ -50,4 +50,12 @@ test("a session's file is found however a text names it, and nothing outside its
     "files/a/b/c/d/e/f/g/h/i.txt",
   ])
     expect(found(nowhere), nowhere).toBeUndefined();
+});
+
+test("a picture in the history is saved under its description, a file under its own name", () => {
+  const part = "/api/sessions/s1/items/r1/parts/0";
+  expect(new URL(savedFrom(part, 'A "bird": dawn/dusk')).searchParams.get("download")).toBe("A bird dawn dusk");
+  expect(new URL(savedFrom(part, "???")).searchParams.get("download")).toBe("image");
+  const file = "/api/sessions/s1/attachments/bird.png";
+  expect(savedFrom(file, "A bird")).toBe(file);
 });

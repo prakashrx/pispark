@@ -21,11 +21,14 @@
    * The image viewer: the images it is given (all a conversation shows, or one file), over the
    * screen, never in a new tab. ← → or a swipe moves; a double click or tap zooms; Esc, × or a swipe
    * down closes, and the page lands on the image last looked at: scrolled to, focused and ringed for a moment.
-   * Save is a download on a computer and the share sheet on a phone (Photos, Files).
+   * Save is a download; on an iPhone it is the share sheet, which is where Photos is.
    */
   import { onMount, tick } from "svelte";
   import Icon from "../../lib/ui/Icon.svelte";
+  import { isIos } from "../../lib/platform";
+  import { savedFrom } from "./file-kinds";
   import { attention } from "../../shell/attention.svelte";
+  import ToastHost from "../../shell/ToastHost.svelte";
 
   let { images, start, onclose }: { images: Shown[]; start: number; onclose: () => void } = $props();
   // svelte-ignore state_referenced_locally
@@ -78,26 +81,28 @@
       : `${shown.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "image"}.${extension}`;
     return new File([blob], name, { type: blob.type });
   }
-  function download(file: File) {
-    const url = URL.createObjectURL(file);
-    const link = Object.assign(document.createElement("a"), { href: url, download: file.name });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
-  /** On a phone the share sheet (to Photos or Files); elsewhere a download. */
-  async function save(all = false) {
+  const sharing = touch && "share" in navigator && "canShare" in navigator;
+  async function share(chosen: Shown[]) {
     menu = false;
     try {
-      const files = await Promise.all((all ? images : [image!]).map(blobOf));
-      if (touch && navigator.canShare?.({ files })) {
-        await navigator.share({ files });
-        return;
-      }
-      for (const file of files) download(file);
-      attention.say(all ? `Saving ${files.length} images` : `Saved ${files[0]!.name}`);
+      await navigator.share({ files: await Promise.all(chosen.map(blobOf)) });
     } catch (error) {
-      if ((error as Error).name !== "AbortError") attention.say("Couldn’t save the image.");
+      if ((error as Error).name !== "AbortError") attention.say("Couldn’t share the image.");
     }
+  }
+  /**
+   * Downloads from the picture's own address, which a phone app's downloads can fetch too. Shared instead
+   * where a download can't reach Photos (an iPhone), or on a phone when the picture is only in the page.
+   */
+  async function save(chosen: Shown[]) {
+    menu = false;
+    if (sharing && (isIos() || chosen.some((shown) => !/^https?:/.test(new URL(shown.src, location.href).protocol)))) return share(chosen);
+    for (const shown of chosen) {
+      Object.assign(document.createElement("a"), { href: savedFrom(shown.src, shown.name), download: shown.name }).click();
+      // A browser drops all but the last of several downloads started at once.
+      if (chosen.length > 1) await new Promise((done) => setTimeout(done, 200));
+    }
+    attention.say(chosen.length > 1 ? `Saving ${chosen.length} images` : "Saving the image");
   }
   async function copy() {
     menu = false;
@@ -234,7 +239,7 @@
     {#if !touch}<button type="button" class="ctl text" title="Close, at this image in the conversation" onclick={close}>
         Show in conversation
       </button>{/if}
-    <button type="button" class="ctl" aria-label="Save" title="Save" onclick={() => void save()}>
+    <button type="button" class="ctl" aria-label="Save" title="Save" onclick={() => void save([image!])}>
       <Icon name="arrowUp" class="h-5 w-5 rotate-180" />
     </button>
     <button type="button" class="ctl" aria-label="More" aria-expanded={menu} onclick={() => (menu = !menu)}>
@@ -243,8 +248,9 @@
     {#if menu}
       <ul class="menu" role="menu">
         {#if images.length > 1}<li>
-            <button type="button" role="menuitem" onclick={() => void save(true)}>Save all {images.length}</button>
+            <button type="button" role="menuitem" onclick={() => void save(images)}>Save all {images.length}</button>
           </li>{/if}
+        {#if sharing && !isIos()}<li><button type="button" role="menuitem" onclick={() => void share([image!])}>Share…</button></li>{/if}
         <li><button type="button" role="menuitem" onclick={() => void copy()}>Copy image</button></li>
         <li>
           <a role="menuitem" href={image?.src} target="_blank" rel="noopener noreferrer" onclick={() => (menu = false)}>Open original</a>
@@ -290,6 +296,8 @@
       {/each}
     </div>
   {/if}
+  <!-- The page's own toast is behind this dialog, and silent while it is open. -->
+  <ToastHost bottom="calc(5rem + env(safe-area-inset-bottom))" />
 </dialog>
 
 <style>
@@ -332,6 +340,7 @@
     padding: 0 0.25rem;
   }
   .count {
+    flex: none;
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
     color: rgb(255 255 255 / 0.65);
