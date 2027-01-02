@@ -47,6 +47,11 @@
     index = next;
     unzoom();
   }
+  /** An arrow goes away at the first and last image: the keys keep working from the viewer itself. */
+  function arrow(step: number) {
+    go(step);
+    box?.focus();
+  }
   function unzoom() {
     zoom = 1;
     pan = { x: 0, y: 0 };
@@ -119,7 +124,9 @@
     zoom = z;
     pan = z === 1 ? { x: 0, y: 0 } : { x: now.x - c.x - u.x * z, y: now.y - c.y - u.y * z };
   }
-  function toggleZoom(event: MouseEvent) {
+  /** The stage holds the press, so the double click arrives there: it zooms when the picture is under it. */
+  function doubleclick(event: MouseEvent) {
+    if (touch || !document.elementFromPoint(event.clientX, event.clientY)?.matches(".stage img")) return;
     zoomAt({ x: event.clientX, y: event.clientY }, zoom > 1 ? 1 : 2.5);
   }
   // Fingers on the stage: one swipes (sideways moves, down closes) or, zoomed in, moves the picture;
@@ -136,6 +143,7 @@
   }
   function pointerdown(event: PointerEvent) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    if ((event.target as Element).closest(".nav")) return; // Capturing the press would take the arrow's click away.
     try {
       // Moves keep coming here when a finger slides off the picture.
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -254,6 +262,7 @@
     onpointerup={pointerup}
     onpointercancel={pointercancel}
     onwheel={wheel}
+    ondblclick={doubleclick}
   >
     {#if image}
       <img
@@ -263,13 +272,12 @@
         class:zoomed={zoom > 1}
         class:gesturing
         style:transform={`translate(${pan.x}px, ${pan.y + dragY}px) scale(${zoom})`}
-        ondblclick={(event) => !touch && toggleZoom(event)}
       />
     {/if}
-    {#if !touch && index > 0}<button type="button" class="nav prev" aria-label="Previous image" onclick={() => go(-1)}>
+    {#if !touch && index > 0}<button type="button" class="nav prev" aria-label="Previous image" onclick={() => arrow(-1)}>
         <Icon name="chevronRight" class="h-6 w-6 rotate-180" />
       </button>{/if}
-    {#if !touch && index < images.length - 1}<button type="button" class="nav next" aria-label="Next image" onclick={() => go(1)}>
+    {#if !touch && index < images.length - 1}<button type="button" class="nav next" aria-label="Next image" onclick={() => arrow(1)}>
         <Icon name="chevronRight" class="h-6 w-6" />
       </button>{/if}
   </div>
