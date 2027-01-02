@@ -61,7 +61,7 @@ interface Placed {
   /** A whole view that asks for half the screen, not a column. */
   wide?: true;
   /** A whole view that rises as a sheet on a phone. */
-  sheet?: true | "full";
+  sheet?: true;
   /** A tool's calls kept in the activity line, in these words. */
   activity?: ToolWords;
   /** A tool's calls drawn as one component with those around them of the same group. */
@@ -316,7 +316,7 @@ export class ExtensionViews {
       if (typeof title !== "string" || !TITLE.test(title.trim())) throw new Error("a view needs a title of 1 to 40 characters");
       if (attention !== undefined && typeof attention !== "boolean") throw new Error("attention must be true or false");
       if (wide !== undefined && typeof wide !== "boolean") throw new Error("wide must be true or false");
-      if (sheet !== undefined && typeof sheet !== "boolean" && sheet !== "full") throw new Error('sheet must be true, false or "full"');
+      if (sheet !== undefined && typeof sheet !== "boolean") throw new Error("sheet must be true or false");
       if (!previous && this.count(point) >= MAX_VIEWS) throw new Error(`at most ${MAX_VIEWS} views at ${point}`);
     }
     const entry: Placed = {
@@ -335,7 +335,7 @@ export class ExtensionViews {
       ...(view ? { attention: (previous?.attention ?? 0) + (attention ? 1 : 0) } : {}),
       ...(view ? { badge: badgeOf(badge) } : {}),
       ...(wide === true ? { wide } : {}),
-      ...(sheet === true || sheet === "full" ? { sheet } : {}),
+      ...(sheet === true ? { sheet } : {}),
       ...(words ? { activity: words } : {}),
       ...(typeof group === "string" ? { group } : {}),
     };
@@ -431,7 +431,12 @@ export class ExtensionViews {
     return {
       heard: (message) => ends.heard(message),
       closed: () => {
-        if (this.open.delete(line)) ends.closed?.();
+        if (!this.open.delete(line)) return;
+        try {
+          ends.closed?.();
+        } catch {
+          // The line is gone either way, and nobody is there to tell.
+        }
       },
     };
   }

@@ -6,6 +6,13 @@
     fields: Sent[];
   }
 
+  /** A step as a picture: what the person did before a call, or what the call did. */
+  interface Shot {
+    picture: number;
+    size: Size;
+    at?: Spot;
+  }
+
   /** One call of a browser tool, as the conversation has it. */
   export interface Call {
     id: string;
@@ -13,7 +20,7 @@
     args?: { doing?: string; url?: string };
     status: "running" | "done" | "error" | "blocked" | "unfinished";
     result?: {
-      details?: { url?: string; step?: { picture: number; size: Size; at?: Spot }; sent?: Going & { always?: true }; kept?: Going };
+      details?: { url?: string; yours?: Shot; step?: Shot; sent?: Going & { always?: true }; kept?: Going };
       parts?: { type: string; text?: string }[];
     };
   }
@@ -21,8 +28,8 @@
 
 <script lang="ts">
   /**
-   * What the agent did in the browser without a word in between. While it works: one small live
-   * picture with what it is doing, which opens the page. Afterwards: one line, which opens the page too,
+   * What the agent and the person did in the browser without a word in between. While it goes on: one
+   * small live picture with what is happening, which opens the page; with the page open, only the words. Afterwards: one line, which opens the page too,
    * and how many steps it took, which unfolds to them as pictures.
    */
   import type { Host, Session } from "@pispark/extension";
@@ -51,14 +58,31 @@
   let shown = $state<string>();
   const current = $derived(calls.at(-1)!);
   const done = $derived(calls.filter((call) => call.status === "done"));
-  /** What changed the page: a reading of it is not a step. */
-  const steps = $derived(done.filter((call) => call.result?.details?.step || call.name === "browser_open"));
-  const last = $derived(steps.at(-1)?.result?.details?.step);
+  /** What changed the page, by the agent or the person: a reading of it is not a step. */
+  const steps = $derived(
+    done.flatMap(({ id, name, args, result }) => {
+      const { yours, step } = result?.details ?? {};
+      const label = args?.doing ?? `Opened ${siteOf(args?.url ?? "")}`;
+      return [
+        ...(yours ? [{ id: `${id}-yours`, label: "You used the page", shot: yours }] : []),
+        ...(step || name === "browser_open" ? [{ id, label, shot: step }] : []),
+      ];
+    }),
+  );
+  const last = $derived(steps.at(-1)?.shot);
   const sites = $derived([...new Set(done.flatMap((call) => call.result?.details?.url ?? call.args?.url ?? []).map(siteOf))]);
   /** Where the picture was taken: an address still being opened is not there yet. */
   const site = $derived(siteOf(page?.url ?? ""));
   const size = $derived(page?.size ?? last?.size ?? { width: innerWidth, height: innerHeight });
-  const doing = $derived(calls.findLast((call) => call.args?.doing)?.args?.doing ?? "Opening the page");
+  const doing = $derived(
+    page?.turn === "person"
+      ? "You're using the page"
+      : page?.turn === "paused"
+        ? "Paused"
+        : (calls.findLast((call) => call.args?.doing)?.args?.doing ?? "Opening the page"),
+  );
+  /** The page itself is open beside this: its picture would show twice. */
+  const beside = $derived(session.shownView === "browser" && !question);
   const newestPicture = $derived(page?.frame ? `page-${page.frame}.jpg` : last && `step-${last.picture}.jpg`);
   const why = $derived(
     current.result?.parts
@@ -137,7 +161,15 @@
   </svg>
 {/snippet}
 
-{#if live}
+{#snippet globe()}
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+  </svg>
+{/snippet}
+
+{#if live && beside}
+  <p class="line" role="status">{@render globe()}<span class="words">{doing}</span></p>
+{:else if live}
   <button type="button" class="live" id={blockId(session)} title="Show the page" bind:this={block} onclick={show}>
     <span class="box" class:upright={size.height > size.width}>
       <Picture
@@ -148,27 +180,20 @@
     </span>
     <span class="said">
       <span class="doing" role="status">{question?.title ?? doing}</span>
-      <span class="where">{question?.asking.site ?? site}</span>
+      <span class="where">{question?.asking.browser === "hands" ? "Needs you · " : ""}{question?.asking.site ?? site}</span>
     </span>
+    {#if question?.asking.browser === "hands"}{@render chevron(false)}{/if}
   </button>
-  {#if question}
+  {#if question?.asking.browser === "send"}
     {@const { id, asking } = question}
     {@const answer = (said: string) => void session.answer(id, said)}
     <div class="asks">
-      {#if asking.browser === "send"}
-        <Fields fields={asking.fields} {host} />
-        <p class="answers">
-          <button type="button" class="ui-button" data-variant="primary" onclick={() => answer("send")}>Send</button>
-          <button type="button" class="ui-button" onclick={() => answer("no")}>Don't send</button>
-        </p>
-        <button type="button" class="line" onclick={() => answer("always")}>Always send to this site</button>
-      {:else}
-        <p>I can't do this part. Do it on the page, then I'll carry on.</p>
-        <p class="answers">
-          <button type="button" class="ui-button" data-variant="primary" onclick={show}>Open the page</button>
-          <button type="button" class="ui-button" onclick={() => answer("skip")}>Skip this</button>
-        </p>
-      {/if}
+      <Fields fields={asking.fields} {host} />
+      <p class="answers">
+        <button type="button" class="ui-button" data-variant="primary" onclick={() => answer("send")}>Send</button>
+        <button type="button" class="ui-button" onclick={() => answer("no")}>Don't send</button>
+      </p>
+      <button type="button" class="line" onclick={() => answer("always")}>Always send to this site</button>
     </div>
   {/if}
 {:else if !done.length}
@@ -181,9 +206,7 @@
 {:else}
   <div class="browsed">
     <button type="button" class="line" title="Show the page" onclick={show}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-      </svg>
+      {@render globe()}
       <span class="words">{words}</span>
     </button>
     {#if steps.length > 1}
@@ -192,13 +215,11 @@
   </div>
   {#if open}
     <ul class="film" bind:this={film}>
-      {#each steps as call (call.id)}
-        {@const step = call.result?.details?.step}
-        {@const label = call.args?.doing ?? `Opened ${siteOf(call.args?.url ?? "")}`}
-        <li class:upright={step && step.size.height > step.size.width} class:large={large === call.id}>
-          {#if step}
-            <button type="button" aria-pressed={large === call.id} onclick={(event) => enlarge(call.id, event.currentTarget)}>
-              <span class="box"><Picture src={host.file(`step-${step.picture}.jpg`)} size={step.size} at={step.at} /></span>
+      {#each steps as { id, label, shot } (id)}
+        <li class:upright={shot && shot.size.height > shot.size.width} class:large={large === id}>
+          {#if shot}
+            <button type="button" aria-pressed={large === id} onclick={(event) => enlarge(id, event.currentTarget)}>
+              <span class="box"><Picture src={host.file(`step-${shot.picture}.jpg`)} size={shot.size} at={shot.at} /></span>
               {label}
             </button>
           {:else}{label}{/if}

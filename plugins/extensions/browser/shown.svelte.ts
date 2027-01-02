@@ -16,12 +16,15 @@ export interface Spot {
   x: number;
   y: number;
 }
+/** Whose turn it is on the page (`turns.ts`). */
+export type Turn = "agent" | "person" | "paused";
 /** What the Browser view was last given (`pane.ts`): the page as it is now. */
 interface Page {
   url: string;
   size: Size;
   frame: number;
   doing?: string;
+  turn: Turn;
   asleep: boolean;
   steps: { n: number; picture: number; at?: Spot }[];
 }

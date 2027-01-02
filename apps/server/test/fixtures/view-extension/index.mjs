@@ -29,6 +29,12 @@ export default extension((pi, pispark) => {
       key: "counter",
       component: file("./Counter.svelte"),
       props: { count },
+      lines: {
+        echo: (line) => {
+          line.send(new Uint8Array([1, 2, 3]));
+          return { heard: (said) => (said === "bye" ? line.close() : line.send({ said })), closed: () => ((count += 100), counter()) };
+        },
+      },
       calls: {
         add: (by) => {
           count += by ?? 1;

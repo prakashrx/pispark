@@ -2,6 +2,7 @@ import type { ElementHandle, Frame, Page } from "playwright-core";
 import { back, inPage } from "./act.js";
 import { named } from "./outline.js";
 import type { Pane, Point } from "./pane.js";
+import { TYPING_MS, type Turns } from "./turns.js";
 import type { Field } from "./shown.svelte.js";
 import { SIZES, address, sizeOf, touch, type Size, type Visit } from "./visit.js";
 
@@ -44,7 +45,7 @@ const PLACE = `([x, y]) => {
   return {
     selector: parts.join(" > "),
     tag: element.tagName.toLowerCase(),
-    text: (element.getAttribute("aria-label") || element.innerText || element.value || "").trim().replace(/\\s+/g, " ").slice(0, 60),
+    text: (element.getAttribute("aria-label") || element.innerText || (element.type === "password" ? "" : element.value) || "").trim().replace(/\\s+/g, " ").slice(0, 60),
     box: { x: box.x, y: box.y, width: box.width, height: box.height },
     source: written ? written.file + ":" + written.line : undefined,
   };
@@ -129,11 +130,10 @@ async function field(page: Page): Promise<Field | undefined> {
 
 /**
  * What the person does to the page from the Browser view: go somewhere, click, type, scroll, and
- * point at something to talk about. Each thing done is a step in the view, and `did` keeps it for
- * the agent, who is told at its next look. Nobody holds the page: the person and the agent take
- * turns as they come.
+ * point at something to talk about. It makes it their turn (`turns.ts`). What they do in one go is one
+ * step in the view, and `did` keeps each thing for the agent, who is told at its next look.
  */
-export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
+export function person(visit: Visit, pane: Pane, turns: Turns, did: (what: string) => void) {
   /** The page, awake and followed. */
   const page = async () => {
     const page = await visit.showing();
@@ -141,11 +141,11 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
     return page;
   };
   /** A step of theirs: the view shows it, and the agent will be told. */
-  const step = async (what: string, at?: Point) => {
+  const step = async (what: string) => {
     // What they do on a page handed to them, such as signing in, is theirs: no picture is kept and the agent isn't told.
-    if (pane.theirs) return;
-    await pane.step(what, [], at);
-    did(what.replace(/^You /, ""));
+    if (pane.handed) return;
+    await pane.yours();
+    did(what);
   };
   /** Letters go to the page as they are typed; the typing is one step, once it rests or something else is done. */
   let resting: ReturnType<typeof setTimeout> | undefined;
@@ -160,19 +160,20 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
     if (!resting) return;
     clearTimeout(resting);
     resting = undefined;
-    void keep(() => step("You typed")).catch(() => {});
+    void keep(() => step("typed")).catch(() => {});
   };
   const typed = () => {
+    turns.used(TYPING_MS);
     clearTimeout(resting);
     resting = setTimeout(rested, TYPED_MS);
   };
   /** Something the person did, once the page has settled. */
-  const done = (what: string, at?: Point) => {
+  const done = (what: string) => {
     rested();
     return keep(async () => {
       await visit.settle();
       await pane.follow(await visit.showing());
-      await step(what, at);
+      await step(what);
     });
   };
 
@@ -205,40 +206,23 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
     size: async (name) => {
       await pane.follow(await visit.showing(sizeOf(typeof name === "string" ? name : undefined)));
     },
+    /** Keeps the agent off the page until the person lets it carry on. */
+    pause: async (on) => turns.pause(on === true),
     go: async (url) => {
       if (typeof url !== "string") throw new Error("Give a web address.");
+      turns.used();
       await pane.follow(await visit.open(address(url)));
-      await done(`You opened ${address(url)}`);
+      await done(`opened ${address(url)}`);
     },
     back: async () => {
+      turns.used();
       await back(await page());
-      await done("You went back");
+      await done("went back");
     },
     reload: async () => {
+      turns.used();
       await (await page()).reload({ waitUntil: "load" });
-      await done("You reloaded the page");
-    },
-    /**
-     * A click where the person clicked. A question the page asks of it (a confirm) is declined and
-     * handed back, so the view can ask the person and click again with `accept`.
-     */
-    click: async (data) => {
-      const at = point(data);
-      const here = await page();
-      const what = await place(here, at);
-      visit.answer = (data as { accept?: unknown }).accept === true ? "accept" : undefined;
-      await here.mouse.click(at.x, at.y).finally(() => (visit.answer = undefined));
-      await done(`You clicked ${what?.name ?? "the page"}`, at);
-      return { asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")), field: await field(await visit.showing()) };
-    },
-    /** Scrolling is not a step: the page looks different at every notch. */
-    scroll: async (data) => {
-      const at = point(data);
-      const by = (data as { by?: unknown }).by;
-      if (typeof by !== "number" || !Number.isFinite(by)) throw new Error("Give how far to scroll.");
-      const here = await page();
-      await here.mouse.move(at.x, at.y);
-      await here.mouse.wheel(0, Math.max(-5_000, Math.min(5_000, by)));
+      await done("reloaded the page");
     },
     /**
      * What the person points at, to talk about: where it is on the page, and words for their
@@ -255,13 +239,22 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
 
   /** What it sends down its open line as it happens (`line.ts`). */
   const live = {
+    /** The same click again, with yes to what the page asked of it. */
+    accept: async (data: unknown) => {
+      const at = point(data);
+      const here = await visit.showing();
+      visit.answer = "accept";
+      await here.mouse.click(at.x, at.y).finally(() => (visit.answer = undefined));
+      visit.asked();
+      await done("said yes to what the page asked");
+    },
     /** What is under a point, in words, for a press that is about to change it. */
     under: async (data: unknown) => (await place(await visit.showing(), point(data)).catch(() => undefined))?.name,
     /** After a press the page already had (`line.ts`): a step of it, a question the page asked, and the field now chosen. */
     pressed: async (data: unknown) => {
-      const here = await visit.showing();
-      const chosen = await field(here);
-      void done(`You clicked ${(data as { name?: string }).name ?? "the page"}`, point(data)).catch(() => {});
+      const chosen = await field(await visit.showing());
+      if (chosen) turns.used(TYPING_MS);
+      void done(`clicked ${(data as { name?: string }).name ?? "the page"}`).catch(() => {});
       return {
         at: point(data),
         asked: visit.asked().filter((dialog) => dialog.endsWith(": declined")),
@@ -285,11 +278,17 @@ export function person(visit: Visit, pane: Pane, did: (what: string) => void) {
     press: async (key: string) => {
       if (!KEYS.includes(key)) throw new Error("That key stays with PiSpark.");
       await (await visit.showing()).keyboard.press(key);
-      if (key === "Enter") void done("You pressed Enter").catch(() => {});
-      else typed();
+      if (key !== "Enter") return typed();
+      turns.used();
+      void done("pressed Enter").catch(() => {});
     },
   };
-  return { calls, live };
+  /** Resolves once all they did so far is known. */
+  const known = async () => {
+    rested();
+    await kept;
+  };
+  return { calls, live, known };
 }
 
 export type Live = ReturnType<typeof person>["live"];

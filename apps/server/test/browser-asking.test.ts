@@ -78,9 +78,7 @@ live("a page handed to the person is theirs: they type into its fields, and no p
   const steps = () => tools.view()!.props!.steps.length;
   const before = steps();
   tools.answers.push(async () => {
-    const { sheet } = tools.view()!;
     const line = tools.line();
-    assert.equal(sheet, "full");
     const [name, password] = [await tools.middle("#name_"), await tools.middle("[type=password]")];
     assert.equal((await line.tap(name)).field?.type, "text");
     line.say({ on: "write", text: "Alex" });
@@ -97,6 +95,36 @@ live("a page handed to the person is theirs: they type into its fields, and no p
   assert.deepEqual(tools.asked.at(-1)!.data, { browser: "hands", site: "shop.localhost." });
   assert.match(text, /The person says it is done[^]*password they left in a field was cleared[^]*Alex M/);
   assert.doesNotMatch(text, /hunter2|the person: /);
-  assert.equal(tools.view()!.sheet, true);
-  assert.match((await tools.run("hand_over", { doing: "Sign in" })).text, /The person skipped this/);
+});
+
+live("a page handed over comes back by itself once they are through, or when they write instead", async ({ tools, site }) => {
+  const never = () => new Promise<string>(() => {});
+  await tools.run("open", { url: `${site}/login` });
+  let through = false;
+  tools.answers.push(async () => {
+    const line = tools.line();
+    await line.tap(await tools.middle("#next"));
+    await setTimeout(2_500);
+    assert.equal(through, false, "a password is still asked for");
+    await line.tap(await tools.middle("#next"));
+    return never();
+  });
+  const { text } = await tools.run("hand_over", { doing: "Sign in" }).finally(() => (through = true));
+  assert.match(text, /^The person is through it[^]*Welcome back/);
+
+  await tools.run("open", { url: `${site}/login` });
+  tools.answers.push(async () => (void tools.hear("input"), never()));
+  assert.match((await tools.run("hand_over", { doing: "Sign in" })).text, /^The person wrote to you instead/);
+});
+
+live("a password on the page is not told to the agent, whoever typed it", async ({ tools, site }) => {
+  await tools.run("open", { url: `${site}/quote` });
+  const filled = await tools.run("act", { action: "fill", target: "#pass", value: "hunter2" });
+  const { text } = await tools.run("look", {});
+  for (const told of [filled.text, text]) {
+    assert.match(told, /textbox "Password"[^\n]*: ••••••••/);
+    assert.doesNotMatch(told, /hunter2/);
+  }
+  const pointed = (await tools.view()!.calls!.point!(await tools.middle("#pass"))) as { words: string };
+  assert.doesNotMatch(pointed.words, /hunter2/);
 });

@@ -41,7 +41,6 @@ live("the person uses the page from the view and points at it, and the agent is 
   line.say({ on: "press", text: "Backspace" });
   line.say({ on: "press", text: "Tab" });
   assert.throws(() => line.say({ on: "touchStart", x: "left" }), /Give a point/);
-  await assert.rejects(calls.click!({ x: "left" }), /Give a point/);
 
   const pointed = (await calls.point!(button)) as { name: string; words: string; box: { x: number; width: number } };
   assert.equal(pointed.name, 'button "Delete"');
@@ -56,13 +55,9 @@ live("the person uses the page from the view and points at it, and the agent is 
   await calls.go!(`${origin}/next`);
   await calls.back!(undefined);
   await assert.rejects(calls.go!("file:///etc/passwd"), /Only web addresses/);
-  assert.deepEqual(
-    tools
-      .view()!
-      .props!.steps.slice(-4)
-      .map((step) => step.what),
-    ['You clicked textbox "Note"', "You typed", `You opened ${origin}/next`, "You went back"],
-  );
+  const [before, yours] = tools.view()!.props!.steps.slice(-2);
+  assert.match(before!.what, /^Opened /);
+  assert.equal(yours!.what, "You used the page", "all they did in one go is one step");
   await calls.watching!(undefined);
   const told = await tools.run("look", { depth: 1 });
   assert.match(
@@ -70,6 +65,7 @@ live("the person uses the page from the view and points at it, and the agent is 
     // Told again only if the view went quiet since an earlier test watched it, which depends on how fast this machine is.
     /^(The person has the Browser view open and sees what you do\.\n)?Since you last looked, the person: clicked textbox "Note"; typed; opened http:\/\/127\.0\.0\.1:\d+\/next; went back\.\nPage: Kit\n/,
   );
+  assert.equal((told.details!.yours as { picture: number }).picture, yours!.picture, "the conversation shows it before this call");
   assert.doesNotMatch((await tools.run("look", { depth: 1 })).text, /the person/i, "told once");
 });
 
@@ -127,7 +123,7 @@ live("/browser shows the view, or opens an address in it", async ({ tools, origi
   assert.equal(shown(), before + 1, "the view asks to be put on screen");
   await tools.command("browser", ` ${origin}/article `);
   assert.equal(tools.view()!.props!.url, `${origin}/article`);
-  assert.equal(tools.view()!.props!.steps.at(-1)!.what, `You opened ${origin}/article`);
+  assert.equal(tools.view()!.props!.steps.at(-1)!.what, "You used the page");
   await tools.command("browser", "not a web address at all");
   assert.match(tools.notices.at(-1)!, /Give a web address/);
 

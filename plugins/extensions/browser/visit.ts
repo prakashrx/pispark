@@ -308,7 +308,6 @@ export class Visit {
     if (this.page) this.rest();
   }
 
-  /** Closes the window and remembers where it was. */
   /** Empties the password fields of the page and its frames; says whether any had something in it. */
   async blank(): Promise<boolean> {
     const emptied = await Promise.all(
@@ -323,6 +322,7 @@ export class Visit {
     return emptied.includes(true);
   }
 
+  /** Closes the window and remembers where it was. */
   async sleep(): Promise<void> {
     clearTimeout(this.idle);
     const context = this.context;

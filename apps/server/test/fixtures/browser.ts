@@ -62,6 +62,10 @@ const PAGES: Record<string, string> = {
 <button>Get a quote</button></form>
 <div><label>Message <textarea id="message"></textarea></label><button onclick="said.textContent = 'Messaged'">Clear</button><button onclick="said.textContent = 'Posted'">Post</button></div>
 <p id="said">Nothing sent</p>`,
+  // Signing in takes a name, then a password on another page, then a check that only shows a button.
+  "/login": `<!doctype html>${FITS}<title>Sign in</title><label>Email <input id="email"></label><a id="next" href="/login/password">Next</a>`,
+  "/login/password": `<!doctype html>${FITS}<title>Password</title><label>Password <input type="password" id="pass"></label><a id="next" href="/home">Sign in</a>`,
+  "/home": `<title>Home</title><h1>Welcome back</h1>`,
   "/files": `<title>Files</title><a href="/report.pdf">Report</a>`,
   // It leaves with a request still open.
   "/leaving": `<title>Leaving</title><p>Bye</p><script>fetch("/never")</script>`,
@@ -73,7 +77,7 @@ interface Offer {
   point: string;
   key: string;
   wide?: boolean;
-  sheet?: boolean | "full";
+  sheet?: boolean;
   attention?: boolean;
   component?: URL;
   files?: string;
@@ -83,6 +87,8 @@ interface Offer {
     title?: string;
     doing?: string;
     asleep?: boolean;
+    turn?: string;
+    pointer?: { x: number; y: number };
     size: { width: number };
     frame: number;
     steps: { n: number; picture: number; what: string; at?: { x: number; y: number }; problems: string[] }[];
@@ -121,10 +127,13 @@ export function session(dir: string, images = true) {
       }),
     },
     ui: {
-      ask: async (title: string, { data }: { data: (typeof asked)[number]["data"] }) => {
+      ask: async (title: string, { data, signal }: { data: (typeof asked)[number]["data"]; signal?: AbortSignal }) => {
         asked.push({ title, data });
         const answer = answers.shift();
-        return typeof answer === "function" ? answer() : answer;
+        if (typeof answer !== "function") return answer;
+        // Stopped, it is dismissed, as PiSpark does.
+        const stopped = new Promise<undefined>((resolve) => signal?.addEventListener("abort", () => resolve(undefined)));
+        return Promise.race([answer(), stopped]);
       },
       place(point: string, placement: Omit<Offer, "point">) {
         const made = offer({ point, ...placement });
@@ -138,7 +147,7 @@ export function session(dir: string, images = true) {
   } as unknown as PiSpark;
   const pi = {
     on(event: string, handler: (event?: object, ctx?: object) => Promise<void> | void) {
-      assert.ok(["session_start", "session_shutdown"].includes(event), event);
+      assert.ok(["session_start", "session_shutdown", "agent_start", "input"].includes(event), event);
       heard.set(event, handler);
     },
     registerCommand(name: string, command: { handler(args: string, ctx: object): Promise<void> }) {
@@ -170,6 +179,8 @@ export function session(dir: string, images = true) {
     allowed,
     /** A command the person types, such as `/browser`. */
     command: (name: string, args = "") => commands.get(name)!.handler(args, ctx),
+    /** Something Pi tells the extension, such as a message the person sent. */
+    hear: (event: string) => heard.get(event)?.(),
     end: () => heard.get("session_shutdown")?.(),
     /** The view's open line to the page: what the person does goes up it, and what came down it is in `heard`. */
     line() {
